@@ -1,0 +1,456 @@
+"""
+web.py - 本地 Web 回测界面后端
+
+启动：
+    python3 -m quant.web            # 默认 http://127.0.0.1:5000
+    python3 -m quant.web --port 8080
+
+提供 REST API：
+    GET  /api/config       策略列表、标的池、默认参数、数据状态
+    POST /api/backtest     运行回测并返回图表/指标/信号数据
+    POST /api/sim          仅生成模拟盘信号
+    GET  /api/kline        单只 ETF 的 OHLCV + 均线数据（K 线图）
+    GET  /api/health       健康检查
+
+说明：本服务仅在本地运行，回测引擎与数据源完全复用 quant 包。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from flask import Flask, jsonify, request, send_from_directory
+
+from . import analysis, benchmarks, config, data, dividends, engine, strategies
+
+app = Flask(__name__, static_folder=None)
+WEB_DIR = Path(__file__).resolve().parent / "web"
+
+
+# ---------------------------------------------------------------------------
+# 序列化工具
+# ---------------------------------------------------------------------------
+def _sample_idx(n: int, max_points: int = 600) -> np.ndarray:
+    if n <= max_points:
+        return np.arange(n)
+    return np.unique(np.linspace(0, n - 1, max_points).astype(int))
+
+
+def _jsonable(obj):
+    """把 numpy / pandas / Timestamp 转为可 JSON 序列化类型。"""
+    if isinstance(obj, dict):
+        return {str(k): _jsonable(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_jsonable(v) for v in obj]
+    if isinstance(obj, (np.integer,)):
+        return int(obj)
+    if isinstance(obj, (np.floating,)):
+        return float(obj)
+    if isinstance(obj, (np.bool_,)):
+        return bool(obj)
+    if isinstance(obj, (pd.Timestamp,)):
+        return str(obj.date())
+    if isinstance(obj, np.ndarray):
+        return [_jsonable(v) for v in obj.tolist()]
+    return obj
+
+
+def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = None) -> dict:
+    eq = result["equity_curve"].astype(float)
+    dd = result["daily"]["drawdown"].astype(float)
+    metrics = analysis.compute_metrics(result)
+    ts = analysis.trade_stats(result["trades"])
+    metrics.update({k: ts[k] for k in ("trade_count", "trade_win_rate", "profit_factor", "total_fees")})
+
+    daily = result["daily"]
+    hidx = np.unique(np.linspace(0, len(daily) - 1, min(180, len(daily))).astype(int))
+    # 热力图权重矩阵必须与前端 d.codes（用户勾选的标的及顺序）严格一致，
+    # 否则列标签与数据错位。未传时用完整白名单顺序兜底。
+    heat_codes = list(codes) if codes else list(config.SECTOR_ETFS.keys())
+    weights = []
+    for i in hidx:
+        w = daily["weights"].iloc[i]
+        weights.append([round(float(w.get(c, 0.0)), 4) for c in heat_codes])
+
+    div = result.get("dividends")
+    div_rows = []
+    if div is not None and not div.empty:
+        for _, row in div.iterrows():
+            div_rows.append({
+                "date": str(row["date"].date()) if hasattr(row["date"], "date") else str(row["date"]),
+                "code": row["code"], "name": row["name"],
+                "shares": int(row["shares"]), "per_share": round(float(row["per_share"]), 4),
+                "income": round(float(row["income"]), 2),
+            })
+
+    # 调仓明细：用于净值与 K 线图标注买卖点。成交日 t+1 开盘，落在净值曲线 category 轴上。
+    trades = result.get("trades")
+    trade_rows = []
+    if trades is not None and not trades.empty:
+        from datetime import date as _date
+
+        for _, row in trades.iterrows():
+            d = row["date"]
+            trade_rows.append({
+                "date": str(d.date()) if hasattr(d, "date") else str(d),
+                "code": row["code"], "name": row["name"],
+                "side": row["side"], "shares": int(row["shares"]),
+                "price": round(float(row["price"]), 4), "amount": round(float(row["amount"]), 2),
+                "fee": round(float(row["fee"]), 2),
+                "cash_after": round(float(row.get("cash_after", 0.0)), 2),
+                "reason": row.get("reason") if row["side"] == "SELL" else None,
+                "pnl": None, "hold_days": None, "price_qfq": None,
+            })
+        # FIFO 配对：给每笔卖出补上已实现盈亏与持有天数，
+        # 口径与 analysis.trade_stats 的胜率/盈亏因子一致（不含现金分红）。
+        queues: dict[str, list[dict]] = {}
+        for tr in trade_rows:
+            q = queues.setdefault(tr["code"], [])
+            if tr["side"] == "BUY":
+                q.append({
+                    "shares": tr["shares"], "price": tr["price"],
+                    "fee_per": tr["fee"] / max(1, tr["shares"]), "date": tr["date"],
+                })
+                continue
+            need = tr["shares"]
+            sell_fee_per = tr["fee"] / max(1, tr["shares"])
+            pnl = 0.0
+            buy_date = None
+            while need > 0 and q:
+                lot = q[0]
+                use = min(need, lot["shares"])
+                pnl += (tr["price"] - lot["price"] - sell_fee_per - lot["fee_per"]) * use
+                if buy_date is None:
+                    buy_date = lot["date"]
+                lot["shares"] -= use
+                need -= use
+                if lot["shares"] <= 1e-9:
+                    q.pop(0)
+            tr["pnl"] = round(pnl, 2)
+            if buy_date:
+                try:
+                    tr["hold_days"] = (_date.fromisoformat(tr["date"])
+                                       - _date.fromisoformat(buy_date)).days
+                except ValueError:
+                    pass
+
+        # 前复权等价价：K 线已改为前复权，而成交价是未复权实际成交价。
+        # 附带同一天的前复权因子换算价，供 K 线悬停与操作详情对照（两者显示同一组数字）。
+        qfq_factors: dict[str, pd.Series] = {}
+        for tr in trade_rows:
+            code = tr["code"]
+            if code not in qfq_factors:
+                raw_full, _ = data.load_full_history(code)
+                qfq_full = data.to_qfq(raw_full, code)
+                qfq_factors[code] = qfq_full["close"] / raw_full["close"].replace(0, np.nan)
+            factor = qfq_factors[code].get(pd.Timestamp(tr["date"]), np.nan)
+            if pd.notna(factor):
+                tr["price_qfq"] = round(tr["price"] * float(factor), 4)
+
+    # 每月末持仓：按月聚合，取每月最后一个交易日的权重与持仓市值。
+    # 与日频热力图互补，月度视图更清晰地展示两只 ETF 各月的持仓结构。
+    wdf = pd.DataFrame(
+        [{c: float(w.get(c, 0.0)) for c in heat_codes} for w in daily["weights"]],
+        index=daily.index,
+    )
+    if len(wdf):
+        month_last = wdf.groupby([wdf.index.year, wdf.index.month]).tail(1)
+        monthly_months = [f"{ts.year}-{ts.month:02d}" for ts in month_last.index]
+        monthly_weights = [
+            [round(float(month_last.iloc[i].get(c, 0.0)), 4) for c in heat_codes]
+            for i in range(len(month_last))
+        ]
+        monthly_values = [
+            [round(float(month_last.iloc[i].get(c, 0.0)) *
+                   float(daily["equity"].loc[month_last.index[i]]), 2)
+             for c in heat_codes]
+            for i in range(len(month_last))
+        ]
+    else:
+        monthly_months, monthly_weights, monthly_values = [], [], []
+
+    return {
+        "dates": [str(eq.index[i].date()) for i in idx],
+        "equity": [round(float(eq.iloc[i]), 4) for i in idx],
+        "drawdown": [round(float(dd.iloc[i]) * 100, 4) for i in idx],
+        "heat_dates": [str(daily.index[i].date()) for i in hidx],
+        "weights": weights,
+        "monthly_holdings": {
+            "months": monthly_months,
+            "codes": heat_codes,
+            "weights": monthly_weights,
+            "values": monthly_values,
+        },
+        "metrics": metrics,
+        "dividend_income": round(float(result.get("dividend_income", 0.0)), 2),
+        "dividends": div_rows,
+        "trades": trade_rows,
+    }
+
+
+def _kline_payload(code: str, start: str, end: str) -> dict:
+    """构造单只 ETF 的 K 线数据：日期 + OHLCV + 成交量 + 多条均线。"""
+    valid, rejected = config.validate_codes([code])
+    if rejected or not valid:
+        raise ValueError(f"非白名单 ETF 代码：{code}")
+    code = valid[0]
+
+    # 用全历史计算复权与均线，再切片到请求区间：窄区间也能看到正确的年线(MA250)，
+    # 且复权因子始终以真实的除息前收盘价为基准，不受用户选择的结束日影响。
+    raw_full, source = data.load_full_history(code)
+    # K 线统一展示前复权价格：本地缓存为未复权行情，按配置的分红事件还原，
+    # 消除除息日跳空；回测仍按未复权价成交并单独计入现金分红，口径互不干扰。
+    full = data.to_qfq(raw_full, code)
+    closes = full["close"].astype(float)
+    ma_series = {w: closes.rolling(window=w, min_periods=w).mean() for w in (5, 10, 20, 60, 250)}
+    df = full.loc[(full.index >= pd.Timestamp(start)) & (full.index <= pd.Timestamp(end))]
+
+    dates = [str(ts.date()) for ts in df.index]
+    ohlc = [[round(float(df[c].iloc[i]), 4) for c in ("open", "close", "low", "high")]
+            for i in range(len(df))]
+    ma = {}
+    for w, s in ma_series.items():
+        sliced = s.reindex(df.index)
+        ma[str(w)] = [None if pd.isna(v) else round(float(v), 4) for v in sliced]
+
+    div_rows = [
+        {"date": str(ts.date()), "per_share": float(v)}
+        for ts, v in dividends.events_for(code, df.index)
+    ]
+    return {
+        "code": code,
+        "name": config.SECTOR_ETFS[code],
+        "dates": dates,
+        "ohlc": ohlc,                       # [open, close, low, high] —— ECharts candlestick 顺序
+        "volume": [round(float(v), 2) for v in df["volume"].astype(float)],
+        "ma": ma,
+        "dividends": div_rows,
+        "adjust": "qfq",
+        "source": source,
+        "adjust_note": "前复权（按现金分红还原，最新价不变）",
+        "start": dates[0] if dates else start,
+        "end": dates[-1] if dates else end,
+    }
+
+
+def _comparison_row(row, name: str, is_benchmark: bool = False) -> dict:
+    """把 analysis.compute_metrics/compare 的一行转成前端对比表结构。"""
+    return {
+        "strategy": name,
+        "is_benchmark": is_benchmark,
+        "total_return": round(float(row["total_return"]), 6),
+        "annual_return": round(float(row["annual_return"]), 6),
+        "annual_vol": round(float(row["annual_vol"]), 6),
+        "sharpe": round(float(row["sharpe"]), 4),
+        "sortino": round(float(row["sortino"]), 4),
+        "max_drawdown": round(float(row["max_drawdown"]), 6),
+        "calmar": round(float(row["calmar"]), 4),
+        "daily_win_rate": round(float(row["daily_win_rate"]), 6),
+        "trade_count": int(row["trade_count"]),
+        "trade_win_rate": round(float(row["trade_win_rate"]), 6),
+        "total_fees": round(float(row["total_fees"]), 2),
+    }
+
+
+def _run_backtest(payload: dict) -> dict:
+    """核心回测流程，供 API 调用。"""
+    names = payload.get("strategies") or []
+    if not isinstance(names, list) or not names:
+        raise ValueError("strategies 必须是非空数组；当前已注册策略："
+                         f"{list(strategies.STRATEGY_REGISTRY) or '（空）'}")
+
+    # 白名单校验：只接受已注册的策略
+    names = [n for n in names if n in strategies.STRATEGY_REGISTRY]
+    if not names:
+        raise ValueError("没有有效的策略；当前已注册策略："
+                         f"{list(strategies.STRATEGY_REGISTRY) or '（空）'}")
+
+    codes = payload.get("codes") or list(config.SECTOR_ETFS.keys())
+    valid, rejected = config.validate_codes(codes)
+    if rejected:
+        raise ValueError(f"非白名单 ETF 代码被拒绝：{rejected}")
+    if not valid:
+        raise ValueError("标的池为空")
+
+    start = payload.get("start") or config.DATA_CONFIG["start"]
+    end = payload.get("end") or config.DATA_CONFIG["end"]
+    initial = float(payload.get("initial_capital") or config.TRADE_CONFIG["initial_capital"])
+    if initial <= 0:
+        raise ValueError("初始资金必须大于 0")
+
+    trade_cfg = {**config.TRADE_CONFIG, "initial_capital": initial}
+    risk_cfg = dict(config.RISK_CONFIG)
+    # 允许前端覆盖风控参数（已移除最多持仓数与组合回撤熔断）
+    for key in ("max_single_weight", "max_total_position", "stop_loss", "min_rebalance_diff"):
+        if key in payload:
+            risk_cfg[key] = float(payload[key])
+
+    universe, meta = data.load_universe(valid, start, end)
+
+    results = {}
+    for name in names:
+        params = (payload.get("params") or {}).get(name)
+        strat = strategies.build_strategy(name, params)
+        bt = engine.BacktestEngine(universe, strat, trade_cfg, risk_cfg)
+        results[name] = bt.run()
+
+    # 多基准对照：与策略共用引擎/成本/初始资金，但不叠加主动风控（benchmarks 模块内部处理）
+    bench_results = (benchmarks.run_benchmarks(universe, trade_cfg)
+                     if payload.get("with_benchmark", True) else {})
+
+    idx = _sample_idx(len(next(iter(results.values()))["equity_curve"]))
+    # 把所有策略的成交日索引并入采样点，保证前端能把调仓标记精确落到净值曲线 category 轴上
+    eq_index = next(iter(results.values()))["equity_curve"].index
+    trade_positions = set()
+    for r in results.values():
+        t = r.get("trades")
+        if t is not None and not t.empty:
+            for d in t["date"]:
+                loc = eq_index.get_indexer([d], method="nearest")
+                if len(loc) and loc[0] >= 0:
+                    trade_positions.add(int(loc[0]))
+    if trade_positions:
+        idx = np.union1d(idx, np.array(sorted(trade_positions), dtype=int))
+    serial_results = {n: _serialize_result(r, idx, valid) for n, r in results.items()}
+
+    bm_labels = benchmarks.label_map()
+    serial_benchmarks = []
+    for key, res in bench_results.items():
+        bq = res["equity_curve"].astype(float)
+        bdd = res["daily"]["drawdown"].astype(float)
+        serial_benchmarks.append({
+            "key": key,
+            "label": bm_labels.get(key, key),
+            "dates": [str(bq.index[i].date()) for i in idx],
+            "equity": [round(float(bq.iloc[i]), 4) for i in idx],
+            "drawdown": [round(float(bdd.iloc[i]) * 100, 4) for i in idx],
+            "metrics": analysis.compute_metrics(res),
+        })
+    # 保留主基准别名，供「超额(vs基准)」KPI 与旧版前端逻辑使用
+    serial_benchmark = next(
+        (b for b in serial_benchmarks if b["key"] == config.PRIMARY_BENCHMARK), None
+    )
+
+    # 对比表：策略行 + 基准行（基准标记为 is_benchmark，前端不参与最优策略排名）
+    cmp = analysis.compare(results)
+    comparison = [_comparison_row(row, name) for name, row in cmp.iterrows()]
+    comparison += [_comparison_row(r, r["strategy"], True)
+                   for r in benchmarks.metric_rows(bench_results)]
+
+    # 模拟盘信号（可选）
+    signals = {}
+    if payload.get("with_signals"):
+        for name in names:
+            params = (payload.get("params") or {}).get(name)
+            sim = engine.SimAccount(
+                universe, strategies.build_strategy(name, params), trade_cfg, risk_cfg
+            )
+            signals[name] = sim.get_signal()
+
+    return _jsonable({
+        "meta": {k: meta[k] for k in ("source", "start", "end", "trading_days", "codes",
+                                      "names", "is_synthetic", "adjust_note", "note", "fetched_at")},
+        "codes": codes,
+        "etf_names": {c: config.SECTOR_ETFS[c] for c in codes},
+        "results": serial_results,
+        "benchmarks": serial_benchmarks,
+        "benchmark": serial_benchmark,
+        "comparison": comparison,
+        "signals": signals,
+        "risk_config": risk_cfg,
+    })
+
+
+# ---------------------------------------------------------------------------
+# 路由
+# ---------------------------------------------------------------------------
+@app.route("/")
+def index():
+    return send_from_directory(WEB_DIR, "index.html")
+
+
+@app.route("/echarts.min.js")
+def echarts_js():
+    """本地 ECharts 静态文件，避免离线环境 CDN 不可达导致图表空白。"""
+    return send_from_directory(WEB_DIR, "echarts.min.js")
+
+
+@app.route("/api/health")
+def health():
+    return jsonify({"ok": True, "service": "quant-web"})
+
+
+@app.route("/api/config")
+def api_config():
+    return jsonify(_jsonable({
+        "strategies": [
+            {"key": k, "label": {
+                "cycle_rotation": "牛熊风格轮动(创业板↔能源)",
+                "monthly_rebalance": "月末再平衡(创业板+能源 50/50)",
+            }.get(k, k),
+             "params": config.STRATEGY_PARAMS.get(k, {}),
+             "param_meta": config.STRATEGY_PARAM_META.get(k, {})}
+            for k in strategies.STRATEGY_REGISTRY
+        ],
+        "etfs": [{"code": c, "name": n} for c, n in config.SECTOR_ETFS.items()],
+        "benchmarks": [{"key": s["key"], "label": s["label"]} for s in benchmarks.benchmark_specs()],
+        "primary_benchmark": config.PRIMARY_BENCHMARK,
+        "defaults": {
+            "start": config.DATA_CONFIG["start"],
+            "end": config.DATA_CONFIG["end"],
+            "initial_capital": config.TRADE_CONFIG["initial_capital"],
+            "risk": config.RISK_CONFIG,
+        },
+    }))
+
+
+@app.route("/api/kline")
+def api_kline():
+    """返回指定 ETF 的 K 线数据（OHLCV + 均线），供前端 K 线图使用。"""
+    try:
+        code = request.args.get("code", "")
+        start = request.args.get("start") or config.DATA_CONFIG["start"]
+        end = request.args.get("end") or config.DATA_CONFIG["end"]
+        payload = _kline_payload(code, start, end)
+        return jsonify({"success": True, "data": payload})
+    except Exception as exc:  # noqa: BLE001 - 统一返回错误信息给前端
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
+@app.route("/api/backtest", methods=["POST"])
+def api_backtest():
+    try:
+        payload = request.get_json(force=True) or {}
+        result = _run_backtest(payload)
+        return jsonify({"success": True, "data": result})
+    except Exception as exc:  # noqa: BLE001 - 统一返回错误信息给前端
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
+@app.route("/api/sim", methods=["POST"])
+def api_sim():
+    try:
+        payload = request.get_json(force=True) or {}
+        payload["with_signals"] = True
+        result = _run_backtest(payload)
+        return jsonify({"success": True, "data": {"signals": result["signals"], "meta": result["meta"]}})
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
+def main():
+    parser = argparse.ArgumentParser(description="ETF 量化交易系统 Web 界面")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=5000)
+    parser.add_argument("--debug", action="store_true")
+    args = parser.parse_args()
+    print(f"启动 Web 服务：http://{args.host}:{args.port}")
+    app.run(host=args.host, port=args.port, debug=args.debug, threaded=True)
+
+
+if __name__ == "__main__":
+    main()

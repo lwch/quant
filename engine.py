@@ -1,0 +1,356 @@
+"""
+engine.py - 回测引擎与模拟盘
+
+回测口径
+--------
+- 信号在 t 日 **收盘后** 生成，t+1 日 **开盘价** 成交，杜绝未来函数。
+- A 股 T+1：当日买入的 ETF 次日才能卖出。
+- ETF 免印花税，仅计佣金（万 2.5，最低 5 元）+ 单边滑点（万 5）。
+- 现金分红：新浪未复权行情在除息日价格自然跳空，引擎按持仓份额把现金分红
+  计入现金，并同步下调持仓成本价，避免把除权当亏损、避免止损误触发。
+- 风控：单标的权重上限、无杠杆、个股止损（组合回撤熔断已移除，持仓数由策略目标决定）。
+
+模拟盘基于同一引擎，输出「最新持仓 + 次日目标权重 + 待执行订单」，不接真实交易接口。
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import config, dividends
+
+
+class BacktestEngine:
+    """事件驱动回测引擎。"""
+
+    def __init__(self, data, strategy, trade_config=None, risk_config=None, window: int = 300):
+        self.data = data
+        self.strategy = strategy
+        self.dates = next(iter(data.values())).index
+        self.tc = {**config.TRADE_CONFIG, **(trade_config or {})}
+        self.rc = {**config.RISK_CONFIG, **(risk_config or {})}
+        self.window = window  # 传给策略的最大历史窗口，兼顾性能与无未来函数
+
+    # ---------- 交易成本 ----------
+    def _fee(self, amount: float) -> float:
+        commission = max(abs(amount) * self.tc["commission_rate"], self.tc["min_commission"])
+        stamp = abs(amount) * self.tc["stamp_duty"]
+        return commission + stamp
+
+    # ---------- 风控约束 ----------
+    def _apply_risk(self, target: dict[str, float]) -> dict[str, float]:
+        if not target:
+            return {}
+        valid = {c: w for c, w in target.items() if c in config.SECTOR_ETFS and w > 0}
+        # 单标的上限
+        cap = float(self.rc["max_single_weight"])
+        valid = {c: min(w, cap) for c, w in valid.items()}
+        # 持仓数由策略目标权重自然决定，不再单独限制「最多持仓数」。
+        # 总仓位无杠杆
+        total = sum(valid.values())
+        max_total = float(self.rc["max_total_position"])
+        if total > max_total:
+            valid = {c: w / total * max_total for c, w in valid.items()}
+        return valid
+
+    # ---------- 下单执行 ----------
+    def _execute(self, date, target, cash, positions, open_prices,
+                 stop_loss_codes=None):
+        """
+        stop_loss_codes: 当日因个股止损被强制剔除的标的集合，用于标注卖出原因。
+        组合回撤熔断已移除，不再有 liquidating 强制清仓路径。
+        """
+        trades = []
+        stop_loss_codes = stop_loss_codes or set()
+        equity = cash + sum(p["shares"] * open_prices.get(c, 0.0) for c, p in positions.items())
+        target = self._apply_risk(target)
+        target_value = {c: equity * w for c, w in target.items()}
+
+        slip = float(self.tc["slippage"])
+        lots = int(self.tc["lots"])
+        # 调仓阈值（买卖对称）：目标权重偏离超过该金额（按总资产占比）才交易，
+        # 避免小幅漂移带来的成本侵蚀。卖出端与买入端共用同一口径。
+        min_diff = float(self.rc["min_rebalance_diff"]) * equity
+
+        # 1) 卖出（受 T+1 约束）
+        for c in list(positions.keys()):
+            pos = positions[c]
+            px = open_prices.get(c)
+            if px is None:
+                continue
+            held_value = pos["shares"] * px
+            # 彻底调出目标 → 全额卖出；仍在目标内但超配超过 min_diff → 只卖超出部分。
+            # 与买入端对称：两端都用 min_rebalance_diff（默认 2% 总资产）作为阈值。
+            should_sell = (c not in target_value) or (held_value - target_value[c] >= min_diff)
+            if not should_sell:
+                continue
+            if pos["buy_date"] >= date:  # T+1：当日买入不可卖
+                continue
+            exec_px = px * (1 - slip)
+            # 合并同日往返：标的仍在目标内（仅超配）时，只卖超出目标的部分，
+            # 避免「全额清仓 → 买入阶段又买回」造成的双倍佣金与滑点。
+            # 彻底调出目标（c not in target_value）才全额清仓。
+            if c in target_value and target_value[c] > 0:
+                excess_value = held_value - target_value[c]
+                sell_shares = int(excess_value / exec_px / lots) * lots
+                sell_shares = min(sell_shares, pos["shares"])
+            else:
+                sell_shares = pos["shares"]
+            if sell_shares <= 0:
+                continue
+            amount = sell_shares * exec_px
+            fee = self._fee(amount)
+            cash += amount - fee
+            # 卖出原因（优先级：个股止损 > 策略调仓）。
+            # 策略可实现 describe_sell 钩子，给出更具体的文本（如「转熊切防御」）。
+            if c in stop_loss_codes:
+                reason = "个股止损"
+            else:
+                desc = getattr(self.strategy, "describe_sell", None)
+                reason = (desc(date, c, target, held_value) if callable(desc) else None) or "策略调仓"
+            trades.append({
+                "date": date, "code": c, "name": config.SECTOR_ETFS[c],
+                "side": "SELL", "shares": sell_shares, "price": round(exec_px, 4),
+                "amount": round(amount, 2), "fee": round(fee, 2), "cash_after": round(cash, 2),
+                "reason": reason,
+            })
+            pos["shares"] -= sell_shares
+            if pos["shares"] <= 0:
+                del positions[c]
+
+        # 2) 买入 / 加仓（min_diff 已在上文按总资产口径算好，与卖出端共用）
+        for c, tv in target_value.items():
+            px = open_prices.get(c)
+            if px is None:
+                continue
+            current_shares = positions[c]["shares"] if c in positions else 0
+            diff = tv - current_shares * px
+            if diff < min_diff:
+                continue
+            exec_px = px * (1 + slip)
+            shares = int(diff / exec_px / lots) * lots
+            if shares <= 0:
+                continue
+            amount = shares * exec_px
+            fee = self._fee(amount)
+            # 现金不足则按比例缩减
+            if amount + fee > cash:
+                shares = int(max(0.0, (cash - fee) / exec_px) / lots) * lots
+                if shares <= 0:
+                    continue
+                amount = shares * exec_px
+                fee = self._fee(amount)
+                if amount + fee > cash:
+                    continue
+            cash -= amount + fee
+            if c in positions:
+                pos = positions[c]
+                total_cost = pos["cost"] * pos["shares"] + exec_px * shares
+                pos["shares"] += shares
+                pos["cost"] = total_cost / pos["shares"]
+            else:
+                positions[c] = {"shares": shares, "cost": exec_px, "buy_date": date}
+            trades.append({
+                "date": date, "code": c, "name": config.SECTOR_ETFS[c],
+                "side": "BUY", "shares": shares, "price": round(exec_px, 4),
+                "amount": round(amount, 2), "fee": round(fee, 2), "cash_after": round(cash, 2),
+            })
+
+        return cash, positions, trades
+
+    # ---------- 主循环 ----------
+    def run(self) -> dict:
+        cash = float(self.tc["initial_capital"])
+        positions: dict[str, dict] = {}
+        trades: list[dict] = []
+        records: list[dict] = []
+
+        pending_target: dict[str, float] = {}
+        # 自定义调仓日历（如月末再平衡）的目标只在信号次日交易一次；
+        # 普通策略每天都生成新目标，因此始终允许交易。
+        pending_fresh = False
+        last_rebalance_idx = -10**9
+        rebalance_days = int(self.strategy.params.get("rebalance_days", 1))
+        peak_all = cash      # 回撤统计用：全局历史最高，永不重置，保证报告=真实峰谷回撤
+        forced_sell: set[str] = set()
+
+        div_schedule = dividends.schedule(self.data)
+        dividend_records: list[dict] = []
+
+        for i, date in enumerate(self.dates):
+            # point-in-time：跳过尚未上市（价格为 NaN）的标的，绝不交易不存在的行情
+            open_prices, close_prices = {}, {}
+            for c, df in self.data.items():
+                o, cl = df["open"].iloc[i], df["close"].iloc[i]
+                if pd.notna(o):
+                    open_prices[c] = float(o)
+                if pd.notna(cl):
+                    close_prices[c] = float(cl)
+
+            # 除息日：按昨日收盘持仓派发现金分红并下调成本价。
+            # 未复权价格当天已自然除权下跌，把现金加回后权益连续；成本同步下调，
+            # 使「现价/成本」的止损判断不受除权跳空干扰。
+            for c, per_share in div_schedule.get(date, []):
+                pos = positions.get(c)
+                if not pos or pos["shares"] <= 0:
+                    continue
+                income = pos["shares"] * per_share
+                cash += income
+                pos["cost"] = max(0.0, pos["cost"] - per_share)
+                dividend_records.append({
+                    "date": date, "code": c, "name": config.SECTOR_ETFS[c],
+                    "shares": pos["shares"], "per_share": per_share,
+                    "income": round(income, 2), "cash_after": round(cash, 2),
+                })
+
+            # 当日生效目标。自定义日历策略（如月末再平衡）只在「信号次日」用调仓目标交易；
+            # 其余日子用「当前持仓权重」作为目标，使高买/低卖差额为 0 → 维持持仓不动。
+            # 注意：不能传空目标，_execute 中 c not in target_value 会触发全额卖出。
+            # 普通策略（如轮动）每天生成目标，pending_fresh 永远为 True。
+            custom_calendar = self.strategy.is_rebalance_day(date, self.dates) is not None
+            if custom_calendar and not pending_fresh:
+                eq_open = cash + sum(
+                    p["shares"] * open_prices.get(c, 0.0) for c, p in positions.items()
+                )
+                effective_target = {
+                    c: p["shares"] * open_prices[c] / eq_open
+                    for c, p in positions.items() if c in open_prices and eq_open > 0
+                }
+            else:
+                effective_target = dict(pending_target)
+
+            # 止损覆盖当日目标，并同步修正待执行目标
+            # 否则次日会按旧目标立刻买回刚止损的标的，造成「止损-买回」循环与费用侵蚀
+            if forced_sell:
+                effective_target = {c: w for c, w in effective_target.items() if c not in forced_sell}
+                pending_target = dict(effective_target)  # 等下次调仓日重新评估
+
+            # 传入本日生效的强制卖出状态，供成交明细标注卖出原因
+            cash, positions, day_trades = self._execute(
+                date, effective_target, cash, positions, open_prices,
+                stop_loss_codes=forced_sell,
+            )
+            # 目标已用过一次，标记为非新鲜，避免后续日子反复按旧目标交易
+            pending_fresh = False
+            trades.extend(day_trades)
+            forced_sell.clear()
+
+            # 收盘净值
+            position_value = sum(p["shares"] * close_prices.get(c, 0.0) for c, p in positions.items())
+            equity = cash + position_value
+            peak_all = max(peak_all, equity)
+            drawdown = equity / peak_all - 1.0 if peak_all > 0 else 0.0
+            weights = {
+                c: round(p["shares"] * close_prices.get(c, 0.0) / equity, 6)
+                for c, p in positions.items()
+            } if equity > 0 else {}
+            records.append({
+                "date": date, "cash": cash, "position_value": position_value,
+                "equity": equity, "drawdown": drawdown, "weights": weights,
+            })
+
+            # 收盘后：个股止损检查（次日执行）。
+            # 已移除组合回撤熔断：满仓单只时熔断线总是先于个股止损触发，
+            # 使止损参数形同虚设；现只保留个股止损作为唯一主动风控。
+            # 机械再平衡类策略（use_stop_loss = False）不做择时，跌了补仓而非割肉，
+            # 故跳过止损；轮动等策略保持默认开启。
+            stop_loss = float(self.rc["stop_loss"])
+            if getattr(self.strategy, "use_stop_loss", True):
+                for c, pos in positions.items():
+                    px = close_prices.get(c)
+                    if px and px / pos["cost"] - 1.0 <= -stop_loss:
+                        forced_sell.add(c)
+
+            # 收盘后：按调仓频率生成次日目标（无未来函数）
+            # 策略可实现 is_rebalance_day 自定义调仓日历（如每月最后交易日）；
+            # 返回 None 则沿用 rebalance_days 间隔逻辑，兼容所有既有策略。
+            custom_day = self.strategy.is_rebalance_day(date, self.dates)
+            if custom_day is not None:
+                do_rebalance = bool(custom_day)
+            else:
+                do_rebalance = i - last_rebalance_idx >= rebalance_days
+            if do_rebalance:
+                start = max(0, i + 1 - self.window)
+                sliced = {c: df.iloc[start:i + 1] for c, df in self.data.items()}
+                pending_target = self.strategy.generate(date, sliced, positions and weights or {})
+                pending_fresh = True  # 明日持仓执行本次调仓目标
+                last_rebalance_idx = i
+
+        daily = pd.DataFrame(records).set_index("date")
+        equity_curve = daily["equity"]
+        div_df = pd.DataFrame(dividend_records)
+        return {
+            "daily": daily,
+            "equity_curve": equity_curve,
+            "trades": pd.DataFrame(trades),
+            "dividends": div_df,
+            "dividend_income": float(div_df["income"].sum()) if not div_df.empty else 0.0,
+            "final_positions": positions,
+            "final_cash": cash,
+            "final_equity": float(equity_curve.iloc[-1]) if len(equity_curve) else cash,
+            "strategy": self.strategy.name,
+            "params": self.strategy.params,
+        }
+
+
+class SimAccount:
+    """
+    模拟盘：复用回测引擎跑完整历史，输出最新持仓、次日目标权重与待执行订单。
+
+    这是「模拟」账户：不连接券商、不真实下单，仅用于跟踪策略状态与练习执行。
+    """
+
+    def __init__(self, data, strategy, trade_config=None, risk_config=None, state_file=None):
+        self.data = data
+        self.strategy = strategy
+        self.tc = {**config.TRADE_CONFIG, **(trade_config or {})}
+        self.rc = {**config.RISK_CONFIG, **(risk_config or {})}
+        self.state_file = Path(state_file) if state_file else config.OUTPUT_DIR / "sim_state.json"
+
+    def get_signal(self) -> dict:
+        """用截至最新交易日的数据生成次日目标，并给出相对当前持仓的加减仓建议。"""
+        engine = BacktestEngine(self.data, self.strategy, self.tc, self.rc)
+        result = engine.run()
+        dates = engine.dates
+        i = len(dates) - 1
+        start = max(0, i + 1 - engine.window)
+        sliced = {c: df.iloc[start:i + 1] for c, df in self.data.items()}
+        target = engine._apply_risk(
+            self.strategy.generate(dates[i], sliced, result["final_positions"] and {
+                c: round(p["shares"] * float(self.data[c]["close"].iloc[i]) / result["final_equity"], 6)
+                for c, p in result["final_positions"].items()
+            } or {})
+        )
+        last_close = {c: float(df["close"].iloc[i]) for c, df in self.data.items()}
+        current = {
+            c: {"shares": p["shares"], "cost": round(p["cost"], 4),
+                "market_value": round(p["shares"] * last_close.get(c, 0), 2)}
+            for c, p in result["final_positions"].items()
+        }
+        orders = []
+        for c, w in target.items():
+            if c not in current:
+                orders.append({"code": c, "name": config.SECTOR_ETFS[c], "action": "买入", "target_weight": w})
+        for c in current:
+            if c not in target:
+                orders.append({"code": c, "name": config.SECTOR_ETFS[c], "action": "卖出", "target_weight": 0.0})
+        return {
+            "as_of": str(dates[i].date()),
+            "source": "simulation",
+            "final_equity": round(result["final_equity"], 2),
+            "cash": round(result["final_cash"], 2),
+            "current_positions": current,
+            "target_weights_next_day": target,
+            "orders": orders,
+            "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+    def save_signal(self, signal: dict) -> Path:
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        self.state_file.write_text(json.dumps(signal, ensure_ascii=False, indent=2), encoding="utf-8")
+        return self.state_file

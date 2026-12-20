@@ -5,7 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ETF 量化交易系统 · Web 回测</title>
 <script src="/echarts.min.js"></script>
-<script>if(typeof echarts==='undefined'){document.write('<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"><\/script>');}</script>
+<script>if(typeof echarts==='undefined'){document.write('<script src="https://cdn.jsdelivr.net/npm/echarts@6/dist/echarts.min.js"><\/script>');}</script>
+<script>
+// ECharts 6 默认主题配色已变更，注册 v5 配色以保持净值/回撤曲线原有视觉
+if (typeof echarts !== 'undefined') {
+  echarts.registerTheme('quantV5', {
+    color: ['#5470c6','#91cc75','#fac858','#ee6666','#73c0de','#3ba272','#fc8452','#9a60b4','#ea7ccc']
+  });
+}
+</script>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1d2129;--muted:#86909c;--line:#e5e6eb;--up:#c0392b;--down:#1e8e5a;--accent:#2c5282;--accent2:#3b82f6}
 *{box-sizing:border-box}
@@ -790,9 +798,8 @@ function renderKline(k){
       showSymbol:false, smooth:false, lineStyle:{width:1.2,color:m.color}, itemStyle:{color:m.color}});
   });
 
-  // 默认展示最近约 120 根 K 线，避免长区间过密
+  // 默认显示全部 K 线；如需细看可用下方滑块或滚轮缩放
   var total = dates.length;
-  var zoomStart = total > 120 ? Math.max(0, (total-120)/total*100) : 0;
 
   setChart('chartKline', {
     animation:false,
@@ -830,15 +837,15 @@ function renderKline(k){
       {scale:true,gridIndex:1,splitNumber:2,axisLabel:{color:'#86909c',formatter:function(v){return (v/1e6).toFixed(0)+'M';}}}
     ],
     dataZoom:[
-      {type:'inside',xAxisIndex:[0,1],start:zoomStart,end:100},
-      {type:'slider',xAxisIndex:[0,1],start:zoomStart,end:100,bottom:4,height:18,borderColor:'#e5e6eb'}
+      {type:'inside',xAxisIndex:[0,1],start:0,end:100},
+      {type:'slider',xAxisIndex:[0,1],start:0,end:100,bottom:4,height:18,borderColor:'#e5e6eb'}
     ],
     series:series
   });
 }
 
 function setChart(id, option){
-  if(!CHARTS[id]){ CHARTS[id] = echarts.init(document.getElementById(id)); }
+  if(!CHARTS[id]){ CHARTS[id] = echarts.init(document.getElementById(id), 'quantV5'); }
   CHARTS[id].setOption(option, true);
 }
 

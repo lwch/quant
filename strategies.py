@@ -36,10 +36,19 @@ class Strategy(ABC):
 
     name = "base"
 
-    # 风控开关（类属性，子类可覆盖）：默认开启个股止损。
+    # 风控开关（类属性，子类可覆盖）：默认开启个股止损、关闭移动止盈。
     # 机械再平衡类策略不做择时，跌了应补仓而非止损割肉，故关闭止损。
     # 组合回撤熔断已移除，不再需要对应开关。
     use_stop_loss = True
+    use_take_profit = False
+
+    def take_profit_codes(self) -> set[str]:
+        """返回需要移动止盈监控的标的集合。默认空集（不启用）。"""
+        return set()
+
+    def take_profit_target(self, code: str) -> dict[str, float]:
+        """止盈卖出后切换到的目标持仓。默认空仓，由子类指定防御端。"""
+        return {}
 
     def __init__(self, params: dict | None = None):
         defaults = config.STRATEGY_PARAMS.get(self.name, {})
@@ -106,15 +115,28 @@ class CycleRotation(Strategy):
       2. 防御标的尚未上市时，转熊信号下降为「空仓持币」，不交易不存在的行情。
       3. 缓冲带 buffer：跌破年线 (1-buffer) 才确认转熊，减少均线附近来回切换。
 
-    4. 入场质量过滤（可选，默认关闭）：新建仓时若年线趋势仍向下、或价格过度偏离年线
+      4. 入场质量过滤（可选，默认关闭）：新建仓时若年线趋势仍向下、或价格过度偏离年线
        （暴涨追高），则暂不切入创业板、先待在防御端 ETF。已持有创业板时不过滤，出场规则不变，
        避免把大级别牛市的持仓洗出去。仅用决策日及之前数据，无未来函数。
+      5. 移动止盈（由引擎执行）：追踪创业板持仓期最高收盘价，若处于盈利状态且从峰值回撤
+       达到 RISK_CONFIG["take_profit_trail"]（默认 15%，0=关闭），则次日开盘提前切到防御端
+       ETF 锁定利润，并在 take_profit_cooldown 个交易日内禁止买回，避免刚止盈就接回。
 
     参数：ma_window=250, buffer=0.0, bull_code=159915, bear_code=512800, rebalance_days=5,
           slope_min=-1.0(年线斜率下限，默认关闭), gap_max=10.0(距年线上限，默认关闭)
     """
 
     name = "cycle_rotation"
+    # 牛市端涨高后见顶回落时提前止盈锁定利润，切换防御端并冷却，避免立刻买回
+    use_take_profit = True
+
+    def take_profit_codes(self) -> set[str]:
+        return {str(self.params["bull_code"])}
+
+    def take_profit_target(self, code: str) -> dict[str, float]:
+        if code == str(self.params["bull_code"]):
+            return {str(self.params["bear_code"]): 1.0}
+        return {}
 
     def generate(self, date, data, current_weights=None):
         p = self.params

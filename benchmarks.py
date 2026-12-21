@@ -63,6 +63,7 @@ def run_benchmarks(universe: dict, trade_config: dict | None = None,
         **config.RISK_CONFIG,
         # 关闭主动风控，保证基准是纯买入持有（组合熔断已移除）
         "stop_loss": 99.0,
+        "take_profit_trail": 0.0,
         "max_single_weight": 1.0,
         **(risk_config or {}),
     }

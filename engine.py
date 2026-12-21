@@ -8,7 +8,9 @@ engine.py - 回测引擎与模拟盘
 - ETF 免印花税，仅计佣金（万 2.5，最低 5 元）+ 单边滑点（万 5）。
 - 现金分红：新浪未复权行情在除息日价格自然跳空，引擎按持仓份额把现金分红
   计入现金，并同步下调持仓成本价，避免把除权当亏损、避免止损误触发。
-- 风控：单标的权重上限、无杠杆、个股止损（组合回撤熔断已移除，持仓数由策略目标决定）。
+- 风控：单标的权重上限、无杠杆、个股止损与移动止盈（组合回撤熔断已移除，持仓数由策略目标决定）。
+- 移动止盈：追踪持仓期最高收盘价，盈利且从峰值回撤达标时次日开盘卖出并切防御端，
+  冷却期内禁止买回；除息日与成本价同步下调峰值，避免除权造成假止盈。
 
 模拟盘基于同一引擎，输出「最新持仓 + 次日目标权重 + 待执行订单」，不接真实交易接口。
 """
@@ -60,13 +62,15 @@ class BacktestEngine:
 
     # ---------- 下单执行 ----------
     def _execute(self, date, target, cash, positions, open_prices,
-                 stop_loss_codes=None):
+                 stop_loss_codes=None, take_profit_codes=None):
         """
         stop_loss_codes: 当日因个股止损被强制剔除的标的集合，用于标注卖出原因。
+        take_profit_codes: 当日因移动止盈被强制剔除的标的集合，用于标注卖出原因。
         组合回撤熔断已移除，不再有 liquidating 强制清仓路径。
         """
         trades = []
         stop_loss_codes = stop_loss_codes or set()
+        take_profit_codes = take_profit_codes or set()
         equity = cash + sum(p["shares"] * open_prices.get(c, 0.0) for c, p in positions.items())
         target = self._apply_risk(target)
         target_value = {c: equity * w for c, w in target.items()}
@@ -106,10 +110,12 @@ class BacktestEngine:
             amount = sell_shares * exec_px
             fee = self._fee(amount)
             cash += amount - fee
-            # 卖出原因（优先级：个股止损 > 策略调仓）。
+            # 卖出原因（优先级：个股止损 > 移动止盈 > 策略调仓）。
             # 策略可实现 describe_sell 钩子，给出更具体的文本（如「转熊切防御」）。
             if c in stop_loss_codes:
                 reason = "个股止损"
+            elif c in take_profit_codes:
+                reason = "移动止盈"
             else:
                 desc = getattr(self.strategy, "describe_sell", None)
                 reason = (desc(date, c, target, held_value) if callable(desc) else None) or "策略调仓"
@@ -153,8 +159,10 @@ class BacktestEngine:
                 total_cost = pos["cost"] * pos["shares"] + exec_px * shares
                 pos["shares"] += shares
                 pos["cost"] = total_cost / pos["shares"]
+                pos["peak"] = max(pos.get("peak", pos["cost"]), exec_px)
             else:
-                positions[c] = {"shares": shares, "cost": exec_px, "buy_date": date}
+                positions[c] = {"shares": shares, "cost": exec_px, "buy_date": date,
+                                "peak": exec_px}
             trades.append({
                 "date": date, "code": c, "name": config.SECTOR_ETFS[c],
                 "side": "BUY", "shares": shares, "price": round(exec_px, 4),
@@ -178,6 +186,12 @@ class BacktestEngine:
         rebalance_days = int(self.strategy.params.get("rebalance_days", 1))
         peak_all = cash      # 回撤统计用：全局历史最高，永不重置，保证报告=真实峰谷回撤
         forced_sell: set[str] = set()
+        take_profit_sells: set[str] = set()
+        # 止盈冷却：code -> 解锁交易日索引，期间禁止策略生成买回该标的的目标
+        cooldown: dict[str, int] = {}
+        tp_codes = set(self.strategy.take_profit_codes()) if getattr(self.strategy, "use_take_profit", False) else set()
+        tp_trail = float(self.rc.get("take_profit_trail", 0.0))
+        tp_cooldown = max(0, int(self.rc.get("take_profit_cooldown", 0)))
 
         div_schedule = dividends.schedule(self.data)
         dividend_records: list[dict] = []
@@ -202,6 +216,8 @@ class BacktestEngine:
                 income = pos["shares"] * per_share
                 cash += income
                 pos["cost"] = max(0.0, pos["cost"] - per_share)
+                # 峰值同步下调，避免除权跳空被误判为「从高点回撤」而假止盈
+                pos["peak"] = max(0.0, pos.get("peak", pos["cost"]) - per_share)
                 dividend_records.append({
                     "date": date, "code": c, "name": config.SECTOR_ETFS[c],
                     "shares": pos["shares"], "per_share": per_share,
@@ -230,15 +246,26 @@ class BacktestEngine:
                 effective_target = {c: w for c, w in effective_target.items() if c not in forced_sell}
                 pending_target = dict(effective_target)  # 等下次调仓日重新评估
 
+            # 移动止盈覆盖当日目标：卖出的权重转给策略指定的防御端，并进入冷却期
+            if take_profit_sells:
+                for c in take_profit_sells:
+                    freed = effective_target.pop(c, 0.0)
+                    alt = self.strategy.take_profit_target(c)
+                    for ac, aw in alt.items():
+                        effective_target[ac] = effective_target.get(ac, 0.0) + freed * aw
+                    cooldown[c] = i + tp_cooldown
+                pending_target = dict(effective_target)
+
             # 传入本日生效的强制卖出状态，供成交明细标注卖出原因
             cash, positions, day_trades = self._execute(
                 date, effective_target, cash, positions, open_prices,
-                stop_loss_codes=forced_sell,
+                stop_loss_codes=forced_sell, take_profit_codes=take_profit_sells,
             )
             # 目标已用过一次，标记为非新鲜，避免后续日子反复按旧目标交易
             pending_fresh = False
             trades.extend(day_trades)
             forced_sell.clear()
+            take_profit_sells.clear()
 
             # 收盘净值
             position_value = sum(p["shares"] * close_prices.get(c, 0.0) for c, p in positions.items())
@@ -266,6 +293,21 @@ class BacktestEngine:
                     if px and px / pos["cost"] - 1.0 <= -stop_loss:
                         forced_sell.add(c)
 
+            # 收盘后：移动止盈检测（次日执行）。仅对盈利持仓生效：
+            # 必须现价高于成本（亏损交给止损），且从持仓期最高收盘价回撤超过阈值。
+            # 检测用「更新前的 peak」，避免今日收盘价把峰值抬高而漏报。
+            if tp_codes and tp_trail > 0:
+                for c in tp_codes & positions.keys():
+                    pos = positions[c]
+                    px = close_prices.get(c)
+                    peak = pos.get("peak", pos["cost"])
+                    if px and peak > 0 and px > pos["cost"] and px / peak - 1.0 <= -tp_trail:
+                        take_profit_sells.add(c)
+            for c, pos in positions.items():
+                cl = close_prices.get(c)
+                if cl is not None:
+                    pos["peak"] = max(pos.get("peak", pos["cost"]), cl)
+
             # 收盘后：按调仓频率生成次日目标（无未来函数）
             # 策略可实现 is_rebalance_day 自定义调仓日历（如每月最后交易日）；
             # 返回 None 则沿用 rebalance_days 间隔逻辑，兼容所有既有策略。
@@ -280,6 +322,16 @@ class BacktestEngine:
                 pending_target = self.strategy.generate(date, sliced, positions and weights or {})
                 pending_fresh = True  # 明日持仓执行本次调仓目标
                 last_rebalance_idx = i
+
+            # 冷却期内：策略生成的目标若仍包含刚止盈的标的，把权重转给防御端，
+            # 避免「高位止盈 → 次日/下周立刻买回」的来回打脸与手续费侵蚀。
+            for c, until in list(cooldown.items()):
+                if i >= until:
+                    del cooldown[c]
+                elif pending_fresh and c in pending_target:
+                    w = pending_target.pop(c)
+                    for ac, aw in self.strategy.take_profit_target(c).items():
+                        pending_target[ac] = pending_target.get(ac, 0.0) + w * aw
 
         daily = pd.DataFrame(records).set_index("date")
         equity_curve = daily["equity"]

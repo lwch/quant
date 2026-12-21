@@ -183,33 +183,11 @@ def _build_payload(results: dict, cmp: pd.DataFrame, bench_results: dict | None 
         ],
     }
 
-    # 持仓热力图（最优策略，按周采样）
     best = str(cmp.index[0])
-    best_daily = results[best]["daily"]
-    hidx = np.unique(np.linspace(0, len(best_daily) - 1, min(180, len(best_daily))).astype(int))
-    codes = list(config.SECTOR_ETFS.keys())
-    etf_names = [config.SECTOR_ETFS[c] for c in codes]
-    hdates = [str(best_daily.index[i].date()) for i in hidx]
-    heat = []
-    for ti, i in enumerate(hidx):
-        w = best_daily["weights"].iloc[i]
-        for ci, c in enumerate(codes):
-            # ECharts heatmap data = [xIndex, yIndex, value]；x轴=日期，y轴=标的
-            heat.append([ti, ci, round(float(w.get(c, 0.0)), 4)])
-    heat_max = max((p[2] for p in heat), default=0.3)
-    opt_heat = {
-        "tooltip": {"position": "top"},
-        "grid": {"left": "11%", "right": "4%", "top": 16, "bottom": "18%"},
-        "xAxis": {"type": "category", "data": hdates, "axisLabel": {"interval": max(1, len(hdates) // 8), "color": "#86909c", "rotate": 30}},
-        "yAxis": {"type": "category", "data": etf_names, "axisLabel": {"color": "#4e5969"}},
-        "visualMap": {"min": 0, "max": max(0.3, heat_max), "calculable": True, "orient": "horizontal", "left": "center", "bottom": 0,
-                      "inRange": {"color": ["#f5f6f7", "#f5b7b1", "#c0392b"]}},
-        "series": [{"name": "持仓权重", "type": "heatmap", "data": heat, "progressive": 5000}],
-    }
 
     return {
         "optEquity": opt_equity, "optDrawdown": opt_drawdown,
-        "optBar": opt_bar, "optHeat": opt_heat,
+        "optBar": opt_bar,
         "best": best,
     }
 
@@ -393,9 +371,6 @@ __BENCH_HTML__
 <h2>关键指标对比</h2>
 <div class="card"><div id="chartBar" class="chart" style="height:340px"></div></div>
 
-<h2>持仓权重分布（最优策略 · 按周采样）</h2>
-<div class="card"><div id="chartHeat" class="chart" style="height:460px"></div><p class="muted">颜色越深表示该 ETF 的目标权重越高。</p></div>
-
 __SIGNAL_HTML__
 
 __DIV_HTML__
@@ -403,7 +378,7 @@ __DIV_HTML__
 <h2>风控与交易约束</h2>
 <div class="card">
 <p>本系统 <b>仅允许交易白名单内的 ETF</b>，标的池白名单共 __N_CODES__ 只，任何非白名单代码在数据层被直接拒绝。</p>
-<p>约束：单标的权重 ≤ __SINGLE_CAP__ ｜ 总仓位 ≤ 100%（无杠杆）｜ 个股止损 __STOP_LOSS__。持仓数由策略目标权重决定，不设上限；组合回撤熔断已移除，仅保留个股止损作为主动风控。</p>
+<p>约束：单标的权重 ≤ __SINGLE_CAP__ ｜ 总仓位 ≤ 100%（无杠杆）｜ 个股止损 __STOP_LOSS__ ｜ 移动止盈 __TP_TRAIL__（仅轮动策略，冷却 __TP_COOLDOWN__ 个交易日）。持仓数由策略目标权重决定，不设上限；组合回撤熔断已移除，主动风控为个股止损与移动止盈。</p>
 <p class="muted">提示：历史回测收益通常偏乐观，实盘收益常见折扣约 3–5 成；策略拥挤、流动性变化与市场制度改变均可能导致失效。回测拟合度 80–90% 较合理，超过 95% 需警惕过拟合。</p>
 </div>
 
@@ -417,12 +392,6 @@ var PAYLOAD = __PAYLOAD__;
 echarts.init(document.getElementById('chartEquity')).setOption(PAYLOAD.optEquity);
 echarts.init(document.getElementById('chartDrawdown')).setOption(PAYLOAD.optDrawdown);
 echarts.init(document.getElementById('chartBar')).setOption(PAYLOAD.optBar);
-var heatChart = echarts.init(document.getElementById('chartHeat'));
-heatChart.setOption(PAYLOAD.optHeat);
-heatChart.setOption({tooltip:{formatter:function(p){
-  var o = PAYLOAD.optHeat;
-  return o.xAxis.data[p.value[0]]+' · '+o.yAxis.data[p.value[1]]+'<br/>权重: '+(p.value[2]*100).toFixed(1)+'%';
-}}});
 </script>
 </body>
 </html>
@@ -446,6 +415,9 @@ heatChart.setOption({tooltip:{formatter:function(p){
         "__N_CODES__": str(len(meta["codes"])),
         "__SINGLE_CAP__": _pct(config.RISK_CONFIG["max_single_weight"]),
         "__STOP_LOSS__": _pct(config.RISK_CONFIG["stop_loss"]),
+        "__TP_TRAIL__": (_pct(config.RISK_CONFIG["take_profit_trail"])
+                         if config.RISK_CONFIG["take_profit_trail"] > 0 else "关闭"),
+        "__TP_COOLDOWN__": str(int(config.RISK_CONFIG["take_profit_cooldown"])),
         "__DISCLAIMER__": DISCLAIMER,
         "__CODE_LIST__": ", ".join(f"{c} {config.SECTOR_ETFS[c]}" for c in meta["codes"]),
         "__PAYLOAD__": json.dumps(payload, ensure_ascii=False),

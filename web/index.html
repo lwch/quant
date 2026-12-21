@@ -134,9 +134,11 @@ header .tag{font-size:12px;color:var(--muted)}
     <div class="field">
       <label>风控参数</label>
       <div class="row">
-        <input type="number" id="stopLoss" step="0.01" title="个股止损比例">
+        <input type="number" id="stopLoss" step="0.01" title="个股止损比例" placeholder="止损">
+        <input type="number" id="tpTrail" step="0.01" title="移动止盈：盈利且从持仓峰值回撤达此比例时卖出，0=关闭" placeholder="止盈回撤">
+        <input type="number" id="tpCooldown" step="1" title="止盈后冷却交易日数，期间不买回" placeholder="冷却日">
       </div>
-      <div class="muted" style="margin-top:4px">个股止损比例（0.12=12%）；组合熔断已移除，仅保留个股止损</div>
+      <div class="muted" style="margin-top:4px">依次为个股止损（0.10=10%）、移动止盈回撤（0.15=15%，0=关闭）、止盈冷却交易日（40）。仅轮动策略启用移动止盈：盈利且从持仓最高价回撤达标时次日切防御端，冷却期内不买回。</div>
     </div>
     <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:8px 0">
       <input type="checkbox" id="withBench" checked> <span id="benchHint">显示基准对照</span>
@@ -184,10 +186,6 @@ header .tag{font-size:12px;color:var(--muted)}
       <div class="card">
         <h2>📊 策略对比</h2>
         <div id="cmpTable"></div>
-      </div>
-      <div class="card">
-        <h2>🔥 持仓权重热力图 <span id="heatStrategy" class="muted"></span></h2>
-        <div id="chartHeat" class="chart" style="height:440px"></div>
       </div>
       <div class="card">
         <h2>📅 每月持仓 <span id="monthlyStrategy" class="muted"></span></h2>
@@ -294,6 +292,8 @@ function loadConfig(){
     document.getElementById('endDate').value = cfg.defaults.end;
     document.getElementById('capital').value = cfg.defaults.initial_capital;
     document.getElementById('stopLoss').value = cfg.defaults.risk.stop_loss;
+    document.getElementById('tpTrail').value = cfg.defaults.risk.take_profit_trail;
+    document.getElementById('tpCooldown').value = cfg.defaults.risk.take_profit_cooldown;
     // K 线图标签页（独立于回测，可随时查看）
     initKlineTabs();
     if(KLINE_ACTIVE){ loadKline(KLINE_ACTIVE); }
@@ -330,6 +330,8 @@ function collectPayload(){
     initial_capital: parseFloat(document.getElementById('capital').value),
     codes: codes,
     stop_loss: parseFloat(document.getElementById('stopLoss').value),
+    take_profit_trail: parseFloat(document.getElementById('tpTrail').value),
+    take_profit_cooldown: parseFloat(document.getElementById('tpCooldown').value),
     with_benchmark: document.getElementById('withBench').checked,
     with_signals: document.getElementById('withSim').checked
   };
@@ -394,7 +396,7 @@ function renderTrades(d){
       var nm = allRows.filter(function(r){return r.code===c;})[0].name;
       return '<button class="fchip'+(on?' on':'')+'" data-c="'+c+'" style="padding:4px 10px;font-size:11px;border:1px solid var(--line);border-radius:7px;cursor:pointer;background:'+(on?'#eef2ff':'#fff')+'">'+c+' '+nm+'</button>';
     }).join('')+'</div>';
-  h += '<div class="muted" style="margin-bottom:10px">'+(TRADE_FILTER_CODE?'仅显示 '+TRADE_FILTER_CODE+' · ':'')+'筛选后 '+rows.length+' / 全部 '+allRows.length+' 笔 · 买入 '+buys+' 笔 · 卖出 '+sells+' 笔 · 平仓 '+closed+' 笔（胜率 '+(closed?((wins/closed)*100).toFixed(1):'0.0')+'%） · 总费用 ¥'+Number(fees).toLocaleString()+' · 已实现盈亏 <span class="'+cls(pnl)+'">¥'+Number(pnl).toLocaleString()+'</span> <br>切换上方 K 线标签会自动筛选对应标的；点「全部标的」看完整清单。成交价为 t+1 开盘价（含滑点，未复权实际成交价）；「前复权价」按同一天复权因子换算，与 K 线图坐标一致。已实现盈亏按 FIFO 配对、含双边费用，不含现金分红；持有天数按自然日计算。卖出原因区分「个股止损 / 策略调仓」两类，策略调仓附带具体切换方向。</div>';
+  h += '<div class="muted" style="margin-bottom:10px">'+(TRADE_FILTER_CODE?'仅显示 '+TRADE_FILTER_CODE+' · ':'')+'筛选后 '+rows.length+' / 全部 '+allRows.length+' 笔 · 买入 '+buys+' 笔 · 卖出 '+sells+' 笔 · 平仓 '+closed+' 笔（胜率 '+(closed?((wins/closed)*100).toFixed(1):'0.0')+'%） · 总费用 ¥'+Number(fees).toLocaleString()+' · 已实现盈亏 <span class="'+cls(pnl)+'">¥'+Number(pnl).toLocaleString()+'</span> <br>切换上方 K 线标签会自动筛选对应标的；点「全部标的」看完整清单。成交价为 t+1 开盘价（含滑点，未复权实际成交价）；「前复权价」按同一天复权因子换算，与 K 线图坐标一致。已实现盈亏按 FIFO 配对、含双边费用，不含现金分红；持有天数按自然日计算。卖出原因区分「个股止损 / 移动止盈 / 策略调仓」三类，策略调仓附带具体切换方向。</div>';
   h += '<div style="max-height:620px;overflow:auto"><table class="data-table"><thead><tr>'+
     '<th>成交日期</th><th>方向</th><th>标的</th><th>成交价(未复权)</th><th>前复权价</th><th>数量</th><th>成交金额</th><th>费用</th><th>卖出原因</th><th>持有天数</th><th>已实现盈亏</th><th>成交后现金</th>'+
     '</tr></thead><tbody>';
@@ -574,29 +576,9 @@ function render(d){
   html+='</tbody></table>';
   document.getElementById('cmpTable').innerHTML=html;
 
-  // 热力图（最优策略）
-  document.getElementById('heatStrategy').textContent='（'+(LABELS[bestKey]||bestKey)+'）';
-  var bestResult = d.results[bestKey];
-  var codes = d.codes;
-  var names = codes.map(function(c){return d.etf_names[c];});
-  var heat=[];
-  for(var ti=0;ti<bestResult.weights.length;ti++){
-    for(var ci=0;ci<codes.length;ci++){
-      // ECharts heatmap data = [xIndex, yIndex, value]；x轴=日期，y轴=标的
-      heat.push([ti,ci,bestResult.weights[ti][ci]]);
-    }
-  }
-  setChart('chartHeat', {
-    tooltip:{position:'top',formatter:function(p){return bestResult.heat_dates[p.value[0]]+' · '+names[p.value[1]]+'<br/>权重: '+(p.value[2]*100).toFixed(1)+'%';}},
-    grid:{left:'12%',right:'4%',top:16,bottom:'18%'},
-    xAxis:{type:'category',data:bestResult.heat_dates,axisLabel:{interval:Math.max(1,Math.floor(bestResult.heat_dates.length/8)),color:'#86909c',rotate:30}},
-    yAxis:{type:'category',data:names,axisLabel:{color:'#4e5969'}},
-    visualMap:{min:0,max:Math.max(0.3, Math.max.apply(null, heat.map(function(p){return p[2];}))),calculable:true,orient:'horizontal',left:'center',bottom:0,inRange:{color:['#f5f6f7','#f5b7b1','#c0392b']}},
-    series:[{name:'持仓权重',type:'heatmap',data:heat,progressive:5000}]
-  });
-
   // 每月持仓（最优策略）：100% 堆叠柱状图，悬停显示权重与持仓市值
   document.getElementById('monthlyStrategy').textContent='（'+(LABELS[bestKey]||bestKey)+'）';
+  var bestResult = d.results[bestKey];
   var mh = bestResult.monthly_holdings;
   if(mh && mh.months.length){
     var mNames = mh.codes.map(function(c){return d.etf_names[c];});

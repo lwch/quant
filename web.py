@@ -83,14 +83,9 @@ def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = N
     metrics.update({k: ts[k] for k in ("trade_count", "trade_win_rate", "profit_factor", "total_fees")})
 
     daily = result["daily"]
-    hidx = np.unique(np.linspace(0, len(daily) - 1, min(180, len(daily))).astype(int))
-    # 热力图权重矩阵必须与前端 d.codes（用户勾选的标的及顺序）严格一致，
+    # 月度持仓图的标的顺序须与前端 d.codes（用户勾选的标的及顺序）一致，
     # 否则列标签与数据错位。未传时用完整白名单顺序兜底。
     heat_codes = list(codes) if codes else list(config.SECTOR_ETFS.keys())
-    weights = []
-    for i in hidx:
-        w = daily["weights"].iloc[i]
-        weights.append([round(float(w.get(c, 0.0)), 4) for c in heat_codes])
 
     div = result.get("dividends")
     div_rows = []
@@ -168,7 +163,6 @@ def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = N
                 tr["price_qfq"] = round(tr["price"] * float(factor), 4)
 
     # 每月末持仓：按月聚合，取每月最后一个交易日的权重与持仓市值。
-    # 与日频热力图互补，月度视图更清晰地展示两只 ETF 各月的持仓结构。
     wdf = pd.DataFrame(
         [{c: float(w.get(c, 0.0)) for c in heat_codes} for w in daily["weights"]],
         index=daily.index,
@@ -193,8 +187,6 @@ def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = N
         "dates": [str(eq.index[i].date()) for i in idx],
         "equity": [round(float(eq.iloc[i]), 4) for i in idx],
         "drawdown": [round(float(dd.iloc[i]) * 100, 4) for i in idx],
-        "heat_dates": [str(daily.index[i].date()) for i in hidx],
-        "weights": weights,
         "monthly_holdings": {
             "months": monthly_months,
             "codes": heat_codes,
@@ -301,7 +293,8 @@ def _run_backtest(payload: dict) -> dict:
     trade_cfg = {**config.TRADE_CONFIG, "initial_capital": initial}
     risk_cfg = dict(config.RISK_CONFIG)
     # 允许前端覆盖风控参数（已移除最多持仓数与组合回撤熔断）
-    for key in ("max_single_weight", "max_total_position", "stop_loss", "min_rebalance_diff"):
+    for key in ("max_single_weight", "max_total_position", "stop_loss", "min_rebalance_diff",
+                "take_profit_trail", "take_profit_cooldown"):
         if key in payload:
             risk_cfg[key] = float(payload[key])
 

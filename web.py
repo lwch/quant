@@ -1,9 +1,9 @@
 """
 web.py - 本地 Web 回测界面后端
 
-启动：
-    python3 -m quant.web            # 默认 http://127.0.0.1:5000
-    python3 -m quant.web --port 8080
+启动（在本文件所在目录执行）：
+    python3 web.py            # 默认 http://127.0.0.1:5000
+    python3 web.py --port 8080
 
 提供 REST API：
     GET  /api/config       策略列表、标的池、默认参数、数据状态
@@ -12,7 +12,7 @@ web.py - 本地 Web 回测界面后端
     GET  /api/kline        单只 ETF 的 OHLCV + 均线数据（K 线图）
     GET  /api/health       健康检查
 
-说明：本服务仅在本地运行，回测引擎与数据源完全复用 quant 包。
+说明：本服务仅在本地运行，回测引擎与数据源完全复用项目内各模块。
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 from flask import Flask, jsonify, request, send_from_directory
 
-from . import analysis, benchmarks, config, data, dividends, engine, strategies
+import analysis, benchmarks, config, data, dividends, engine, strategies
 
 app = Flask(__name__, static_folder=None)
 WEB_DIR = Path(__file__).resolve().parent / "web"

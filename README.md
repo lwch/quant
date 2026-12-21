@@ -2,16 +2,15 @@
 
 一个面向 **A 股 ETF** 的量化交易系统，提供数据获取、事件驱动回测引擎、模拟盘与绩效报告。
 
-> **项目位置**：仓库根目录即 Python 包 `quant/`（包名 `quant`）。所有命令均需在**包的上级目录**执行——克隆后请保持仓库目录名为 `quant`，并在其上一级目录运行命令。
+> **工作目录**：所有命令均在仓库根目录 `quant/` 内执行（即代码所在目录），模块之间使用平级导入，无需切换到上级目录。
 
 ## 快速开始
 
 ```bash
-git clone <仓库地址> quant
+git clone <仓库地址>
 cd quant
 python3 -m pip install -r requirements.txt
-cd ..                       # 回到 quant 包的上级目录
-python3 -m quant.web --port 8080
+python3 web.py --port 8080
 # 浏览器打开 http://127.0.0.1:8080
 ```
 
@@ -195,8 +194,7 @@ STRATEGY_REGISTRY = {"my_strategy": MyStrategy}
 
 ```bash
 python3 -m pip install -r requirements.txt   # 或：pip install pandas numpy akshare flask
-cd ..                       # 回到 quant 包的上级目录
-python3 -m quant.web --port 8080
+python3 web.py --port 8080
 # 浏览器打开 http://127.0.0.1:8080
 # 注：macOS 的 AirPlay 接收器会占用 5000 端口，故改用 8080
 ```
@@ -215,22 +213,22 @@ python3 -m quant.web --port 8080
 
 ```bash
 # 1. 安装依赖
-python3 -m pip install pandas numpy akshare
+python3 -m pip install -r requirements.txt
 
 # 2. 检查数据源与标的池（不依赖策略，随时可用）
-python3 -m quant.cli data
+python3 cli.py data
 
 # 3. 多策略对比 + 生成报告
-python3 -m quant.cli compare --with-sim
+python3 cli.py compare --with-sim
 
 # 4. 单策略回测
-python3 -m quant.cli backtest --strategy cycle_rotation
+python3 cli.py backtest --strategy cycle_rotation
 
 # 5. 生成模拟盘信号
-python3 -m quant.cli sim --strategy cycle_rotation
+python3 cli.py sim --strategy cycle_rotation
 ```
 
-> 在 `quant/` 包的上级目录下执行上述命令（即把 `quant/` 作为 Python 包）。报告输出到 `quant/output/backtest_report.html`。未注册策略时 `backtest/compare/sim` 会给出明确提示而非崩溃。
+> 在 `quant/` 目录内执行上述命令。报告输出到 `output/backtest_report.html`。未注册策略时 `backtest/compare/sim` 会给出明确提示而非崩溃。
 
 ## 命令参数
 
@@ -275,7 +273,7 @@ python3 -m quant.cli sim --strategy cycle_rotation
 ## 项目结构
 
 ```
-quant/                       # 仓库根目录（包名 quant）
+quant/                       # 仓库根目录 = 工作目录（模块平级导入，直接 python3 web.py / cli.py 运行）
 ├── config.py        # 标的池白名单 + 全局参数
 ├── data.py          # 数据获取 / 缓存 / 降级
 ├── strategies.py    # 策略基类 + cycle_rotation 牛熊轮动策略

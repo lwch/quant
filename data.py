@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import config
+import config
 
 _COLUMN_MAP = {
     "日期": "date",

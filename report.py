@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import analysis, benchmarks, config
+import analysis, benchmarks, config
 
 DISCLAIMER = (
     "> **免责声明**：以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。"

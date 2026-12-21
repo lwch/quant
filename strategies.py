@@ -28,7 +28,7 @@ from abc import ABC, abstractmethod
 import numpy as np
 import pandas as pd
 
-from . import config
+import config
 
 
 class Strategy(ABC):

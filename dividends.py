@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from . import config
+import config
 
 
 def events_for(code: str, dates: pd.DatetimeIndex) -> list[tuple[pd.Timestamp, float]]:

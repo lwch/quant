@@ -5,7 +5,7 @@ quant - ETF 量化交易系统
 内置策略已全部清空，strategies.py 仅保留可扩展的策略框架，按需注册自定义策略后即可回测。
 """
 
-from . import analysis, config, data, engine, report, strategies
+import analysis, config, data, engine, report, strategies
 
 __all__ = ["config", "data", "strategies", "engine", "analysis", "report"]
 __version__ = "1.0.0"

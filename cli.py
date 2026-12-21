@@ -1,12 +1,12 @@
 """
 cli.py - 命令行入口
 
-用法示例
+用法示例（在本文件所在目录执行）
 --------
-python -m quant.cli data                          # 检查数据源与标的池
-python -m quant.cli compare                       # 跑全部已注册策略对比并生成报告
-python -m quant.cli backtest --strategy <key>     # 跑单个策略
-python -m quant.cli sim --strategy <key>          # 生成模拟盘信号
+python3 cli.py data                          # 检查数据源与标的池
+python3 cli.py compare                       # 跑全部已注册策略对比并生成报告
+python3 cli.py backtest --strategy <key>     # 跑单个策略
+python3 cli.py sim --strategy <key>          # 生成模拟盘信号
 
 回测与报告默认附带三条基准对照（等权买入持有 / 满仓创业板 / 满仓能源），
 由 benchmarks.py 独立运行，不注册为策略。
@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from . import analysis, benchmarks, config, data, engine, report, strategies
+import analysis, benchmarks, config, data, engine, report, strategies
 
 
 def _load(codes, start, end, allow_synthetic):

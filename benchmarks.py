@@ -25,7 +25,7 @@ point-in-time 口径
 
 from __future__ import annotations
 
-from . import analysis, config, engine, strategies
+import analysis, config, engine, strategies
 
 
 class FixedWeightStrategy(strategies.Strategy):

@@ -179,11 +179,12 @@ def to_qfq(
     """
     if df is None or df.empty:
         return df
+    # 先还原份额拆分（如 512800 的 1:2 拆分），再处理现金分红
+    out = apply_splits(df, code)
     events = dividends if dividends is not None else config.ETF_DIVIDENDS.get(str(code), [])
     if not events:
-        return df.copy()
+        return out
 
-    out = df.copy()
     factor = pd.Series(1.0, index=out.index)
     for ev in events:
         ex = pd.Timestamp(ev["ex_date"])
@@ -202,6 +203,42 @@ def to_qfq(
     for col in ("open", "high", "low", "close"):
         if col in out.columns:
             out[col] = out[col].astype(float) * factor
+    return out
+
+
+def apply_splits(df: pd.DataFrame, code: str) -> pd.DataFrame:
+    """把未复权行情按份额拆分事件前复权（拆分日之前价格 × ratio）。
+
+    与现金分红不同，份额拆分不改变持有人总资产，回测必须用连续的前复权价，
+    否则拆分日的腰斩会被当成真实暴跌，误触发止损、制造假回撤。
+
+    自带「是否已复权」检测：若拆分日前后价格已连续（无腰斩），则跳过，
+    避免对东财前复权数据或已校正缓存重复复权。成交量不调整（拆分不改变总资产）。
+    """
+    if df is None or df.empty:
+        return df
+    events = config.ETF_SPLITS.get(str(code), [])
+    if not events:
+        return df.copy()
+
+    out = df.copy()
+    for ev in events:
+        ex = pd.Timestamp(ev["ex_date"])
+        ratio = float(ev["ratio"])
+        before = out.index[out.index < ex]
+        after = out.index[out.index >= ex]
+        if len(before) == 0 or len(after) == 0:
+            continue
+        prev_close = float(out.loc[before[-1], "close"])
+        ex_close = float(out.loc[after[0], "close"])
+        if prev_close <= 0 or ex_close <= 0:
+            continue
+        # 若拆分日前后价格连续（比值 < 1.5），说明数据已前复权，跳过
+        if prev_close / ex_close < 1.5:
+            continue
+        for col in ("open", "high", "low", "close"):
+            if col in out.columns:
+                out.loc[out.index < ex, col] = out.loc[out.index < ex, col].astype(float) * ratio
     return out
 
 
@@ -352,6 +389,11 @@ def load_universe(
         source = "akshare"
     else:
         source = "cache"
+
+    # 份额拆分前复权：仅对未复权来源（新浪/缓存）生效；apply_splits 自带
+    # 「已复权则跳过」检测，故对东财前复权数据也安全。
+    for c in list(data):
+        data[c] = apply_splits(data[c], c)
 
     # 对齐交易日：取所有标的日期「并集」，实现 point-in-time 标的池。
     # 某标的上市前无数据 → 用 NaN 填充，引擎与策略会跳过，不会用未来数据，

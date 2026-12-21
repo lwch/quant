@@ -99,7 +99,7 @@ header .tag{font-size:12px;color:var(--muted)}
 <body>
 <header>
   <h1>📊 ETF 量化交易系统 <span class="tag">Web 回测</span></h1>
-  <span class="tag">创业板 + 能源ETF · 本地引擎</span>
+  <span class="tag" id="headerTag">行业 ETF 轮动 · 本地引擎</span>
 </header>
 
 <div class="layout">
@@ -139,7 +139,7 @@ header .tag{font-size:12px;color:var(--muted)}
       <div class="muted" style="margin-top:4px">个股止损比例（0.12=12%）；组合熔断已移除，仅保留个股止损</div>
     </div>
     <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:8px 0">
-      <input type="checkbox" id="withBench" checked> 显示基准对照（等权/满仓创业板/满仓能源）
+      <input type="checkbox" id="withBench" checked> <span id="benchHint">显示基准对照</span>
     </label>
     <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:8px 0">
       <input type="checkbox" id="withMarkers" checked> 在图上标出调仓点（净值图仅▲买入；K线保留买卖点）
@@ -271,6 +271,16 @@ function loadConfig(){
       cb.addEventListener('change', function(){ div.className = 'strat-item' + (cb.checked?' on':''); });
       sl.appendChild(div);
     });
+    // 顶部标的池标签（按白名单动态生成）
+    if(cfg.etfs && cfg.etfs.length){
+      var ht = document.getElementById('headerTag');
+      if(ht) ht.textContent = cfg.etfs.map(function(e){return e.name;}).join(' + ')+' · 本地引擎';
+    }
+    // 基准对照提示文字（按 API 返回的基准标签动态生成）
+    if(cfg.benchmarks && cfg.benchmarks.length){
+      var bLabels = cfg.benchmarks.map(function(b){return b.label;}).join('/');
+      document.getElementById('benchHint').textContent = '显示基准对照（'+bLabels+'）';
+    }
     // ETF 网格
     var eg = document.getElementById('etfGrid');
     eg.innerHTML = '';

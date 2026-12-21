@@ -40,6 +40,22 @@ def _sample_idx(n: int, max_points: int = 600) -> np.ndarray:
     return np.unique(np.linspace(0, n - 1, max_points).astype(int))
 
 
+def _strategy_label(key: str) -> str:
+    """按策略参数里的标的代码动态生成中文标签，避免防御标的名硬编码。"""
+    p = config.STRATEGY_PARAMS.get(key, {})
+    bull = config.etf_short(p.get("bull_code", ""))
+    bear = config.etf_short(p.get("bear_code", ""))
+    if not bull and not bear:
+        return key
+    if key == "cycle_rotation":
+        return f"牛熊风格轮动({bull}↔{bear})"
+    if key == "monthly_rebalance":
+        wb = p.get("weight_bull", 0.5)
+        wa = p.get("weight_bear", 0.5)
+        return f"月末再平衡({bull}+{bear} {wb:g}/{wa:g})"
+    return key
+
+
 def _jsonable(obj):
     """把 numpy / pandas / Timestamp 转为可 JSON 序列化类型。"""
     if isinstance(obj, dict):
@@ -388,10 +404,7 @@ def health():
 def api_config():
     return jsonify(_jsonable({
         "strategies": [
-            {"key": k, "label": {
-                "cycle_rotation": "牛熊风格轮动(创业板↔能源)",
-                "monthly_rebalance": "月末再平衡(创业板+能源 50/50)",
-            }.get(k, k),
+            {"key": k, "label": _strategy_label(k),
              "params": config.STRATEGY_PARAMS.get(k, {}),
              "param_meta": config.STRATEGY_PARAM_META.get(k, {})}
             for k in strategies.STRATEGY_REGISTRY

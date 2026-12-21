@@ -8,7 +8,7 @@ python3 cli.py compare                       # 跑全部已注册策略对比并
 python3 cli.py backtest --strategy <key>     # 跑单个策略
 python3 cli.py sim --strategy <key>          # 生成模拟盘信号
 
-回测与报告默认附带三条基准对照（等权买入持有 / 满仓创业板 / 满仓能源），
+回测与报告默认附带三条基准对照（等权买入持有 / 满仓创业板 / 满仓防御端），
 由 benchmarks.py 独立运行，不注册为策略。
 """
 

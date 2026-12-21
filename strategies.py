@@ -97,20 +97,20 @@ class Strategy(ABC):
 
 class CycleRotation(Strategy):
     """
-    牛熊风格轮动：创业板牛市持有创业板、跌破年线切换能源ETF。
+    牛熊风格轮动：创业板牛市持有创业板、跌破年线切换防御端 ETF（默认银行ETF）。
 
     逻辑（只用决策日及之前数据，无未来函数）：
       1. 以创业板 ETF 收盘价相对其 N 日移动均线（默认 250 = 年线）判断牛熊：
          收盘价在年线之上视为牛市 → 满仓创业板；
-         收盘价跌破年线（可选缓冲带）视为转熊 → 切换到能源ETF 防御。
+         收盘价跌破年线（可选缓冲带）视为转熊 → 切换到防御端 ETF（默认银行ETF）。
       2. 防御标的尚未上市时，转熊信号下降为「空仓持币」，不交易不存在的行情。
       3. 缓冲带 buffer：跌破年线 (1-buffer) 才确认转熊，减少均线附近来回切换。
 
     4. 入场质量过滤（可选，默认关闭）：新建仓时若年线趋势仍向下、或价格过度偏离年线
-       （暴涨追高），则暂不切入创业板、先待在能源ETF。已持有创业板时不过滤，出场规则不变，
+       （暴涨追高），则暂不切入创业板、先待在防御端 ETF。已持有创业板时不过滤，出场规则不变，
        避免把大级别牛市的持仓洗出去。仅用决策日及之前数据，无未来函数。
 
-    参数：ma_window=250, buffer=0.0, bull_code=159915, bear_code=159930, rebalance_days=5,
+    参数：ma_window=250, buffer=0.0, bull_code=159915, bear_code=512800, rebalance_days=5,
           slope_min=-1.0(年线斜率下限，默认关闭), gap_max=10.0(距年线上限，默认关闭)
     """
 
@@ -161,10 +161,13 @@ class CycleRotation(Strategy):
         p = self.params
         bull = str(p["bull_code"])
         bear = str(p["bear_code"])
+        # 文案按白名单动态取名，避免换防御标的后仍显示旧标的名
+        bull_name = config.etf_short(bull)
+        bear_name = config.etf_short(bear)
         if code == bull and bear in target:
-            return "创业板转熊，切能源ETF"
+            return f"{bull_name}转熊，切{bear_name}ETF"
         if code == bear and bull in target:
-            return "创业板转牛，切回创业板"
+            return f"{bull_name}转牛，切回{bull_name}"
         return "策略调仓"
 
 
@@ -179,7 +182,7 @@ class MonthlyRebalance(Strategy):
          则今天就是本月最后交易日。交易日历是事先公布的确定信息，不是行情数据。
       3. 目标权重为两只 ETF 的固定比例，未上市的空仓部分不强行补齐。
 
-    参数：bull_code=159915, bear_code=159930, weight_bull=0.5, weight_bear=0.5
+    参数：bull_code=159915, bear_code=512800, weight_bull=0.5, weight_bear=0.5
     """
 
     name = "monthly_rebalance"

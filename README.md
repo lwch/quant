@@ -314,8 +314,44 @@ quant/                       # 仓库根目录 = 工作目录（模块平级导�
 ├── web/index.html   # Web 前端页面（含 K 线图、每月持仓图）
 ├── web/echarts.min.js # 本地 ECharts 6.1.0（离线可用，避免 CDN 不可达；页面注册 v5 配色主题保持原有视觉）
 ├── data/cache/      # 行情缓存
-└── output/          # 报告与模拟盘状态
+├── output/          # 报告与模拟盘状态
+├── Dockerfile       # Docker 镜像构建（pip 默认使用清华源）
+└── .dockerignore    # 构建上下文排除规则（保留 data/cache）
 ```
+
+---
+
+## Docker 部署
+
+镜像基于 `python:3.13-slim`，pip 默认使用**清华 TUNA 国内源**（构建时与运行时均生效），已内置本地 ECharts 与 `data/cache/` 行情缓存，离线也能回测默认区间。
+
+```bash
+# 构建（默认清华源）
+docker build -t quant-etf .
+
+# 如需更换为阿里云源
+docker build -t quant-etf \
+  --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple \
+  --build-arg PIP_TRUSTED_HOST=mirrors.aliyun.com .
+
+# 启动 Web 服务，浏览器访问 http://localhost:8080
+docker run -d --name quant-etf -p 8080:8080 quant-etf
+
+# 持久化行情缓存与报告输出（容器中对应 /app/data/cache 与 /app/output）
+docker run -d --name quant-etf -p 8080:8080 \
+  -v "$(pwd)/data/cache:/app/data/cache" \
+  -v "$(pwd)/output:/app/output" quant-etf
+
+# 运行命令行回测 / 生成研报
+docker run --rm -v "$(pwd)/output:/app/output" quant-etf \
+  python cli.py compare --with-sim
+
+# 查看日志 / 停止
+docker logs -f quant-etf
+docker stop quant-etf
+```
+
+说明：Web 服务在容器内固定监听 `0.0.0.0`，端口可通过环境变量 `PORT` 调整（默认 8080），例如 `docker run -e PORT=5000 -p 5000:5000 quant-etf`。容器以非 root 用户 `quant` 运行；若挂载宿主机目录，需确保该用户对目录有写权限。
 
 ---
 

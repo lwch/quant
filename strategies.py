@@ -109,7 +109,7 @@ class CycleRotation(Strategy):
     牛熊风格轮动：创业板牛市持有创业板、跌破年线切换防御端 ETF（默认银行ETF）。
 
     逻辑（只用决策日及之前数据，无未来函数）：
-      1. 以创业板 ETF 收盘价相对其 N 日移动均线（默认 250 = 年线）判断牛熊：
+      1. 以创业板 ETF 收盘价相对其 N 日移动均线（默认 260 = 牛熊分界年线）判断牛熊：
          收盘价在年线之上视为牛市 → 满仓创业板；
          收盘价跌破年线（可选缓冲带）视为转熊 → 切换到防御端 ETF（默认银行ETF）。
       2. 防御标的尚未上市时，转熊信号下降为「空仓持币」，不交易不存在的行情。
@@ -122,7 +122,7 @@ class CycleRotation(Strategy):
        达到 RISK_CONFIG["take_profit_trail"]（默认 15%，0=关闭），则次日开盘提前切到防御端
        ETF 锁定利润，并在 take_profit_cooldown 个交易日内禁止买回，避免刚止盈就接回。
 
-    参数：ma_window=250, buffer=0.0, bull_code=159915, bear_code=512800, rebalance_days=5,
+    参数：ma_window=260, buffer=0.0, bull_code=159915, bear_code=512800, rebalance_days=5,
           slope_min=-1.0(年线斜率下限，默认关闭), gap_max=10.0(距年线上限，默认关闭)
     """
 

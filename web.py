@@ -207,14 +207,15 @@ def _kline_payload(code: str, start: str, end: str) -> dict:
         raise ValueError(f"非白名单 ETF 代码：{code}")
     code = valid[0]
 
-    # 用全历史计算复权与均线，再切片到请求区间：窄区间也能看到正确的年线(MA250)，
+    # 用全历史计算复权与均线，再切片到请求区间：窄区间也能看到正确的牛熊分界年线，
     # 且复权因子始终以真实的除息前收盘价为基准，不受用户选择的结束日影响。
     raw_full, source = data.load_full_history(code)
     # K 线统一展示前复权价格：本地缓存为未复权行情，按配置的分红事件还原，
     # 消除除息日跳空；回测仍按未复权价成交并单独计入现金分红，口径互不干扰。
     full = data.to_qfq(raw_full, code)
     closes = full["close"].astype(float)
-    ma_series = {w: closes.rolling(window=w, min_periods=w).mean() for w in (5, 10, 20, 60, 250)}
+    ma_bull = int(config.STRATEGY_PARAMS["cycle_rotation"]["ma_window"])
+    ma_series = {w: closes.rolling(window=w, min_periods=w).mean() for w in (5, 10, 20, 60, ma_bull)}
     df = full.loc[(full.index >= pd.Timestamp(start)) & (full.index <= pd.Timestamp(end))]
 
     dates = [str(ts.date()) for ts in df.index]
@@ -236,6 +237,7 @@ def _kline_payload(code: str, start: str, end: str) -> dict:
         "ohlc": ohlc,                       # [open, close, low, high] —— ECharts candlestick 顺序
         "volume": [round(float(v), 2) for v in df["volume"].astype(float)],
         "ma": ma,
+        "ma_bull": str(ma_bull),            # 牛熊分界均线窗口，供 K 线图动态显示
         "dividends": div_rows,
         "adjust": "qfq",
         "source": source,

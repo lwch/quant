@@ -102,7 +102,7 @@ RISK_CONFIG = {
 # ---------------------------------------------------------------------------
 STRATEGY_PARAMS: dict[str, dict] = {
     "cycle_rotation": {
-        "ma_window": 250,       # 牛熊分界均线（250=年线，经典牛熊线）
+        "ma_window": 260,       # 牛熊分界均线（260=约一年交易日，牛熊分界线）
         "buffer": 0.0,          # 缓冲带：跌破年线(1-buffer)才确认转熊，减少摇摆
         "bull_code": "159915",  # 牛市标的：创业板ETF
         "bear_code": "512800",  # 熊市标的：银行ETF
@@ -136,7 +136,7 @@ STRATEGY_PARAM_META: dict[str, dict[str, dict]] = {
         "ma_window": {
             "label": "牛熊分界均线（日）",
             "desc": "判断牛熊用的均线周期。价格站上均线算牛市、跌破算熊市；数值越大信号越慢但越稳。",
-            "hint": "250 = 年线（经典牛熊线）",
+            "hint": f"{STRATEGY_PARAMS['cycle_rotation']['ma_window']} = 牛熊分界年线（约一年交易日）",
         },
         "buffer": {
             "label": "转熊缓冲带",

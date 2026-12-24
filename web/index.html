@@ -160,7 +160,7 @@ header .tag{font-size:12px;color:var(--muted)}
         <button class="btn ghost" id="klineRefresh" style="width:auto;padding:5px 12px;margin:0 0 0 10px;font-size:12px">↻ 刷新</button>
       </h2>
       <div class="tabs" id="klineTabs"></div>
-      <div id="chartKline" class="chart" style="height:520px"></div>
+      <div id="chartKline" class="chart" style="height:640px"></div>
       <div class="muted" id="klineFoot" style="margin-top:6px"></div>
     </div>
     <div class="card empty" id="emptyState">
@@ -750,7 +750,7 @@ function renderKline(k){
   }
   document.getElementById('klineFoot').innerHTML =
     '数据来源：'+(k.source||'—')+' · '+(k.adjust_note||'')+
-    ' · 红涨绿跌 · 均线在全景历史上计算后截取当前区间 · 调仓点悬停可同时看到前复权图上价与未复权实际成交价（与操作详情一致） · 支持滚轮缩放与下方滑块拖动。'+markerNote;
+    ' · 红涨绿跌 · 均线与 MACD(12,26,9) 均在前复权全景历史上计算后截取当前区间 · 调仓点悬停可同时看到前复权图上价与未复权实际成交价（与操作详情一致） · 支持滚轮缩放与下方滑块拖动。'+markerNote;
 
   var maDefs = [
     {key:'5', color:'#e67e22'}, {key:'10', color:'#2980b9'}, {key:'20', color:'#8e44ad'},
@@ -789,6 +789,16 @@ function renderKline(k){
     series.push({name:'MA'+m.key, type:'line', data:k.ma[m.key], xAxisIndex:0, yAxisIndex:0,
       showSymbol:false, smooth:false, lineStyle:{width:1.2,color:m.color}, itemStyle:{color:m.color}});
   });
+  // MACD(12,26,9) 子图：柱红涨绿跌（A 股习惯），DIF/DEA 双线
+  var macd = k.macd || {dif:[], dea:[], hist:[]};
+  var macdBarData = (macd.hist||[]).map(function(v){
+    return {value:v, itemStyle:{color:(v==null?'#e5e6eb':(v>=0?'#c0392b':'#1e8e5a'))}};
+  });
+  series.push({name:'MACD', type:'bar', data:macdBarData, xAxisIndex:2, yAxisIndex:2, barMaxWidth:8});
+  series.push({name:'DIF', type:'line', data:macd.dif||[], xAxisIndex:2, yAxisIndex:2,
+    showSymbol:false, smooth:false, lineStyle:{width:1.2,color:'#e67e22'}, itemStyle:{color:'#e67e22'}});
+  series.push({name:'DEA', type:'line', data:macd.dea||[], xAxisIndex:2, yAxisIndex:2,
+    showSymbol:false, smooth:false, lineStyle:{width:1.2,color:'#2980b9'}, itemStyle:{color:'#2980b9'}});
 
   // 默认显示全部 K 线；如需细看可用下方滑块或滚轮缩放
   var total = dates.length;
@@ -812,25 +822,34 @@ function renderKline(k){
           var v = k.ma[m.key][i];
           s += '<span style="color:'+m.color+'">MA'+m.key+'</span> '+(v==null?'—':Number(v).toFixed(3))+'　';
         });
+        s += '<br/>MACD(12,26,9) ';
+        [['DIF','dif','#e67e22'],['DEA','dea','#2980b9'],['MACD','hist','#7f8c8d']].forEach(function(p){
+          var arr = (k.macd||{})[p[1]] || [];
+          var v = arr[i];
+          s += '<span style="color:'+p[2]+'">'+p[0]+'</span> '+(v==null?'—':Number(v).toFixed(4))+'　';
+        });
         return s+'</div>';
       }},
-    legend:{data:['K线'].concat(maDefs.map(function(m){return 'MA'+m.key;})), top:0, textStyle:{color:'#4e5969'}},
+    legend:{data:['K线'].concat(maDefs.map(function(m){return 'MA'+m.key;})).concat(['DIF','DEA']), top:0, textStyle:{color:'#4e5969'}},
     axisPointer:{link:[{xAxisIndex:'all'}]},
     grid:[
-      {left:'6%',right:'4%',top:34,height:'52%'},
-      {left:'6%',right:'4%',top:'70%',height:'16%'}
+      {left:'6%',right:'4%',top:34,height:'44%'},
+      {left:'6%',right:'4%',top:'58%',height:'13%'},
+      {left:'6%',right:'4%',top:'76%',height:'15%'}
     ],
     xAxis:[
       {type:'category',data:dates,gridIndex:0,axisLabel:{show:false},axisTick:{show:false},axisLine:{lineStyle:{color:'#e5e6eb'}}},
-      {type:'category',data:dates,gridIndex:1,axisLabel:{interval:Math.max(1,Math.floor(total/8)),color:'#86909c'},axisTick:{show:false},axisLine:{lineStyle:{color:'#e5e6eb'}}}
+      {type:'category',data:dates,gridIndex:1,axisLabel:{show:false},axisTick:{show:false},axisLine:{lineStyle:{color:'#e5e6eb'}}},
+      {type:'category',data:dates,gridIndex:2,axisLabel:{interval:Math.max(1,Math.floor(total/8)),color:'#86909c'},axisTick:{show:false},axisLine:{lineStyle:{color:'#e5e6eb'}}}
     ],
     yAxis:[
       {scale:true,gridIndex:0,splitLine:{lineStyle:{color:'#f0f1f2'}},axisLabel:{color:'#86909c'}},
-      {scale:true,gridIndex:1,splitNumber:2,axisLabel:{color:'#86909c',formatter:function(v){return (v/1e6).toFixed(0)+'M';}}}
+      {scale:true,gridIndex:1,splitNumber:2,axisLabel:{color:'#86909c',formatter:function(v){return (v/1e6).toFixed(0)+'M';}}},
+      {scale:true,gridIndex:2,splitNumber:2,axisLabel:{color:'#86909c',formatter:function(v){return Number(v).toFixed(2);}}}
     ],
     dataZoom:[
-      {type:'inside',xAxisIndex:[0,1],start:0,end:100},
-      {type:'slider',xAxisIndex:[0,1],start:0,end:100,bottom:4,height:18,borderColor:'#e5e6eb'}
+      {type:'inside',xAxisIndex:[0,1,2],start:0,end:100},
+      {type:'slider',xAxisIndex:[0,1,2],start:0,end:100,bottom:4,height:18,borderColor:'#e5e6eb'}
     ],
     series:series
   });

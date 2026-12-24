@@ -201,7 +201,7 @@ def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = N
 
 
 def _kline_payload(code: str, start: str, end: str) -> dict:
-    """构造单只 ETF 的 K 线数据：日期 + OHLCV + 成交量 + 多条均线。"""
+    """构造单只 ETF 的 K 线数据：日期 + OHLCV + 成交量 + 均线 + MACD。"""
     valid, rejected = config.validate_codes([code])
     if rejected or not valid:
         raise ValueError(f"非白名单 ETF 代码：{code}")
@@ -226,6 +226,20 @@ def _kline_payload(code: str, start: str, end: str) -> dict:
         sliced = s.reindex(df.index)
         ma[str(w)] = [None if pd.isna(v) else round(float(v), 4) for v in sliced]
 
+    # MACD(12,26,9)：DIF = EMA12 - EMA26，DEA = EMA9(DIF)，柱 = 2*(DIF-DEA)（A 股常用口径）
+    # 与均线同样在全历史前复权收盘价上计算后再切片，窄区间也有正确的 EMA 收敛值。
+    ema_fast = closes.ewm(span=12, adjust=False).mean()
+    ema_slow = closes.ewm(span=26, adjust=False).mean()
+    dif = ema_fast - ema_slow
+    dea = dif.ewm(span=9, adjust=False).mean()
+    hist = 2.0 * (dif - dea)
+
+    def _macd_values(s: pd.Series) -> list:
+        sliced = s.reindex(df.index)
+        return [None if pd.isna(v) else round(float(v), 4) for v in sliced]
+
+    macd = {"dif": _macd_values(dif), "dea": _macd_values(dea), "hist": _macd_values(hist)}
+
     div_rows = [
         {"date": str(ts.date()), "per_share": float(v)}
         for ts, v in dividends.events_for(code, df.index)
@@ -238,6 +252,7 @@ def _kline_payload(code: str, start: str, end: str) -> dict:
         "volume": [round(float(v), 2) for v in df["volume"].astype(float)],
         "ma": ma,
         "ma_bull": str(ma_bull),            # 牛熊分界均线窗口，供 K 线图动态显示
+        "macd": macd,                       # {'dif','dea','hist'}，MACD(12,26,9)
         "dividends": div_rows,
         "adjust": "qfq",
         "source": source,

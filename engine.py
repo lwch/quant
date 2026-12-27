@@ -195,6 +195,14 @@ class BacktestEngine:
         tp_codes = set(self.strategy.take_profit_codes()) if getattr(self.strategy, "use_take_profit", False) else set()
         tp_trail = float(self.rc.get("take_profit_trail", 0.0))
         tp_cooldown = max(0, int(self.rc.get("take_profit_cooldown", 0)))
+        tp_min_gap = float(self.rc.get("take_profit_min_gap", 0.0))
+        # 高位止盈门槛以牛熊均线为基准，与策略的 ma_window 保持一致；
+        # 预计算均线序列，避免逐日重复 rolling。
+        tp_ma_window = int(self.strategy.params.get("ma_window", 260))
+        tp_ma = {
+            c: df["close"].rolling(tp_ma_window).mean()
+            for c, df in self.data.items()
+        }
 
         div_schedule = dividends.schedule(self.data)
         dividend_records: list[dict] = []
@@ -310,7 +318,15 @@ class BacktestEngine:
             # 故跳过止损；轮动等策略保持默认开启。
             stop_loss = float(self.rc["stop_loss"])
             if getattr(self.strategy, "use_stop_loss", True):
+                sl_hook = getattr(self.strategy, "stop_loss_codes", None)
+                sl_allowed = None
+                if callable(sl_hook):
+                    sl_codes = sl_hook()
+                    if sl_codes is not None:
+                        sl_allowed = set(sl_codes)
                 for c, pos in positions.items():
+                    if sl_allowed is not None and c not in sl_allowed:
+                        continue
                     px = close_prices.get(c)
                     if px and px / pos["cost"] - 1.0 <= -stop_loss:
                         forced_sell.add(c)
@@ -323,8 +339,15 @@ class BacktestEngine:
                     pos = positions[c]
                     px = close_prices.get(c)
                     peak = pos.get("peak", pos["cost"])
-                    if px and peak > 0 and px > pos["cost"] and px / peak - 1.0 <= -tp_trail:
-                        take_profit_sells.add(c)
+                    if not (px and peak > 0 and px > pos["cost"] and px / peak - 1.0 <= -tp_trail):
+                        continue
+                    # 高位止盈门槛：仅当现价显著高于牛熊均线时认定「涨高后见顶」，
+                    # 牛市中途在年线附近的急跌属于正常回调，不触发止盈（无未来函数）。
+                    if tp_min_gap > 0:
+                        ma = tp_ma[c].iloc[i] if c in tp_ma else None
+                        if ma is None or pd.isna(ma) or ma <= 0 or px / ma - 1.0 < tp_min_gap:
+                            continue
+                    take_profit_sells.add(c)
             for c, pos in positions.items():
                 cl = close_prices.get(c)
                 if cl is not None:

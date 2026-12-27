@@ -6,6 +6,7 @@ __pycache__/
 *.py[cod]
 .DS_Store
 output/
+data/wechat_config.json
 *.egg-info/
 .pytest_cache/
 Dockerfile

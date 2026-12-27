@@ -10,6 +10,10 @@ web.py - 本地 Web 回测界面后端
     POST /api/backtest     运行回测并返回图表/指标/信号数据
     POST /api/sim          仅生成模拟盘信号
     GET  /api/kline        单只 ETF 的 OHLCV + 均线数据（K 线图）
+    GET  /api/wechat       微信推送配置（脱敏）
+    POST /api/wechat       保存微信推送配置
+    POST /api/wechat/test  发送微信测试消息
+    POST /api/wechat/send  生成并推送当日模拟盘信号
     GET  /api/health       健康检查
 
 说明：本服务仅在本地运行，回测引擎与数据源完全复用项目内各模块。
@@ -25,7 +29,7 @@ import numpy as np
 import pandas as pd
 from flask import Flask, jsonify, request, send_from_directory
 
-import analysis, benchmarks, config, data, dividends, engine, strategies
+import analysis, benchmarks, config, data, dividends, engine, notify, strategies
 
 app = Flask(__name__, static_folder=None)
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -317,7 +321,7 @@ def _run_backtest(payload: dict) -> dict:
     risk_cfg = dict(config.RISK_CONFIG)
     # 允许前端覆盖风控参数（已移除最多持仓数与组合回撤熔断）
     for key in ("max_single_weight", "max_total_position", "stop_loss", "min_rebalance_diff",
-                "take_profit_trail", "take_profit_cooldown"):
+                "take_profit_trail", "take_profit_cooldown", "take_profit_min_gap"):
         if key in payload:
             risk_cfg[key] = float(payload[key])
 
@@ -467,6 +471,45 @@ def api_sim():
         payload["with_signals"] = True
         result = _run_backtest(payload)
         return jsonify({"success": True, "data": {"signals": result["signals"], "meta": result["meta"]}})
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
+@app.route("/api/wechat", methods=["GET"])
+def api_wechat_get():
+    return jsonify({"success": True, "data": notify.public_config()})
+
+
+@app.route("/api/wechat", methods=["POST"])
+def api_wechat_save():
+    try:
+        payload = request.get_json(force=True) or {}
+        if payload.get("clear_target"):
+            notify.clear_target()
+        else:
+            notify.save_config(payload)
+        return jsonify({"success": True, "data": notify.public_config()})
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
+@app.route("/api/wechat/test", methods=["POST"])
+def api_wechat_test():
+    try:
+        res = notify.send_message(
+            "✅ ETF 量化系统 · 微信推送测试",
+            "微信推送通道已连通。每天 21:00 将自动发送当日模拟盘信号。",
+        )
+        return jsonify({"success": res["success"], "data": res, "config": notify.public_config()})
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
+@app.route("/api/wechat/send", methods=["POST"])
+def api_wechat_send():
+    try:
+        res = notify.send_daily_signal()
+        return jsonify({"success": res["success"], "data": res, "config": notify.public_config()})
     except Exception as exc:  # noqa: BLE001
         return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
 

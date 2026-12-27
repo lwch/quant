@@ -26,7 +26,7 @@ header .tag{font-size:12px;color:var(--muted)}
 .panel h2{font-size:15px;margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid var(--line)}
 .field{margin-bottom:14px}
 .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
-.field input[type=date],.field input[type=number],.field select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:13px;background:#fff;color:var(--ink)}
+.field input[type=date],.field input[type=number],.field input[type=text],.field input[type=password],.field select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:13px;background:#fff;color:var(--ink)}
 .field .row{display:flex;gap:8px}
 .field .row>*{flex:1;min-width:0}
 .strat-list{display:flex;flex-direction:column;gap:8px}
@@ -137,8 +137,9 @@ header .tag{font-size:12px;color:var(--muted)}
         <input type="number" id="stopLoss" step="0.01" title="个股止损比例" placeholder="止损">
         <input type="number" id="tpTrail" step="0.01" title="移动止盈：盈利且从持仓峰值回撤达此比例时卖出，0=关闭" placeholder="止盈回撤">
         <input type="number" id="tpCooldown" step="1" title="止盈后冷却交易日数，期间不买回" placeholder="冷却日">
+        <input type="number" id="tpGap" step="0.01" title="高位止盈门槛：现价高于牛熊均线此比例才启用移动止盈，0=任意高度均止盈" placeholder="高位门槛">
       </div>
-      <div class="muted" style="margin-top:4px">依次为个股止损（0.10=10%）、移动止盈回撤（0.15=15%，0=关闭）、止盈冷却交易日（40）。仅轮动策略启用移动止盈：盈利且从持仓最高价回撤达标时次日切防御端，冷却期内不买回。</div>
+      <div class="muted" style="margin-top:4px">依次为个股止损（0.10=10%）、移动止盈回撤（0.15=15%，0=关闭）、止盈冷却交易日（40）、高位止盈门槛（0.15=高于牛熊线15%才止盈，0=不限）。仅轮动策略启用移动止盈：涨高后从持仓峰值回撤达标时次日切防御端，冷却期内不买回；年线附近的急跌视为正常回调，不提前离场。</div>
     </div>
     <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:8px 0">
       <input type="checkbox" id="withBench" checked> <span id="benchHint">显示基准对照</span>
@@ -162,6 +163,43 @@ header .tag{font-size:12px;color:var(--muted)}
       <div class="tabs" id="klineTabs"></div>
       <div id="chartKline" class="chart" style="height:640px"></div>
       <div class="muted" id="klineFoot" style="margin-top:6px"></div>
+    </div>
+    <div class="card">
+      <h2>📊 ETF 走势对比 <span id="compareNote" class="muted"></span></h2>
+      <div id="chartCompare" class="chart" style="height:440px"></div>
+      <div class="muted" id="compareFoot" style="margin-top:6px"></div>
+    </div>
+    <div class="card" id="wechatCard">
+      <h2>📱 微信推送配置 <span id="wechatStatus" class="muted"></span></h2>
+      <div class="two-col" style="grid-template-columns:220px 1fr;align-items:end">
+        <div class="field" style="margin-bottom:0">
+          <label>推送通道</label>
+          <select id="wxChannel">
+            <option value="wecom_bot">企业微信群机器人</option>
+            <option value="serverchan">Server酱（个人微信）</option>
+            <option value="custom">自定义 Webhook</option>
+          </select>
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <label id="wxTargetLabel">Webhook 地址</label>
+          <input type="password" id="wxTarget" autocomplete="off" spellcheck="false">
+        </div>
+      </div>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:12px 0 6px">
+        <input type="checkbox" id="wxEnabled"> 启用每日 21:00 微信推送（模拟盘信号）
+      </label>
+      <div class="muted" id="wxHint" style="margin-bottom:10px"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="wxSave" style="width:auto;padding:8px 16px;margin:0">💾 保存配置</button>
+        <button class="btn ghost" id="wxTest" style="width:auto;padding:8px 16px;margin:0">发送测试消息</button>
+        <button class="btn ghost" id="wxSend" style="width:auto;padding:8px 16px;margin:0">立即推送今日信号</button>
+        <button class="btn ghost" id="wxClear" style="width:auto;padding:8px 16px;margin:0;border-color:var(--muted);color:var(--muted)">清除凭据</button>
+      </div>
+      <div id="wxResult" class="muted" style="margin-top:10px"></div>
+      <div class="muted" style="margin-top:8px;line-height:1.6">
+        凭据仅保存在本机 <code id="wxConfigFile">data/wechat_config.json</code>（权限 0600，不入 Git；Docker 部署时保存在持久化卷中），页面只显示脱敏值；留空保存即保持原凭据不变。
+        定时任务「每日模拟信号微信推送」每天 21:00 自动生成并推送当日模拟盘信号。
+      </div>
     </div>
     <div class="card empty" id="emptyState">
       <div class="icon">📈</div>
@@ -294,9 +332,101 @@ function loadConfig(){
     document.getElementById('stopLoss').value = cfg.defaults.risk.stop_loss;
     document.getElementById('tpTrail').value = cfg.defaults.risk.take_profit_trail;
     document.getElementById('tpCooldown').value = cfg.defaults.risk.take_profit_cooldown;
+    document.getElementById('tpGap').value = cfg.defaults.risk.take_profit_min_gap;
     // K 线图标签页（独立于回测，可随时查看）
     initKlineTabs();
     if(KLINE_ACTIVE){ loadKline(KLINE_ACTIVE); }
+  });
+}
+
+// ---------------- 微信推送配置 ----------------
+var WX_META = {
+  wecom_bot: {field:'webhook_url', label:'企业微信群机器人 Webhook 地址',
+    ph:'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxxxxxxx-xxxx-xxxx',
+    hint:'在群设置 → 群机器人 → 添加机器人后复制 Webhook 地址，可推送到企业微信/微信群。'},
+  serverchan: {field:'send_key', label:'Server酱 SendKey',
+    ph:'SCTxxxxxxxxxxxxxxxx',
+    hint:'在 sct.ftqq.com 登录获取 SendKey，绑定微信后可推送到个人微信服务号。'},
+  custom: {field:'custom_url', label:'自定义 Webhook URL',
+    ph:'https://your-webhook.example.com/push',
+    hint:'向该地址 POST JSON：{"title": "...", "content": "..."}，可对接自建微信推送服务。'}
+};
+var WX_CFG = null;
+var WX_DIRTY = false;
+
+function wxMeta(){ return WX_META[document.getElementById('wxChannel').value] || WX_META.wecom_bot; }
+function wxRenderForm(){
+  var m = wxMeta();
+  document.getElementById('wxTargetLabel').textContent = m.label;
+  var inp = document.getElementById('wxTarget');
+  var configured = WX_CFG && !WX_DIRTY && WX_CFG.configured;
+  inp.placeholder = configured ? ('已配置：'+WX_CFG.masked_target+'，留空保持不变') : m.ph;
+  document.getElementById('wxHint').textContent = m.hint;
+  var st = document.getElementById('wechatStatus');
+  if(WX_CFG){
+    st.textContent = WX_CFG.enabled ? (configured ? '● 已启用' : '● 已启用（未配置凭据）')
+      : (configured ? '○ 未启用（已配置凭据）' : '○ 未配置');
+  }
+}
+function loadWechatConfig(){
+  fetch('/api/wechat',{cache:'no-store'}).then(function(r){return r.json();}).then(function(resp){
+    if(!resp.success) return;
+    WX_CFG = resp.data; WX_DIRTY = false;
+    if(WX_CFG.config_file){
+      document.getElementById('wxConfigFile').textContent = WX_CFG.config_file;
+    }
+    document.getElementById('wxChannel').value = WX_CFG.channel;
+    document.getElementById('wxEnabled').checked = WX_CFG.enabled;
+    document.getElementById('wxTarget').value = '';
+    wxRenderForm();
+    var last = WX_CFG.last_sent_at ? (' · 上次发送 '+WX_CFG.last_sent_at+'：'+WX_CFG.last_status) : '';
+    document.getElementById('wxResult').textContent = last;
+  });
+}
+function wxSaveConfig(cb){
+  var m = wxMeta();
+  var val = document.getElementById('wxTarget').value.trim();
+  var body = {enabled: document.getElementById('wxEnabled').checked, channel: document.getElementById('wxChannel').value};
+  if(val) body[m.field] = val;
+  return fetch('/api/wechat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(function(r){return r.json();}).then(function(resp){
+      if(resp.success){ WX_CFG = resp.data; WX_DIRTY = false; document.getElementById('wxTarget').value=''; wxRenderForm(); }
+      document.getElementById('wxResult').textContent = resp.success ? '配置已保存' : ('保存失败：'+(resp.error||'未知错误'));
+      if(cb) cb(resp.success);
+      return resp;
+    });
+}
+function wxAction(kind){
+  var out = document.getElementById('wxResult');
+  var btn = document.getElementById(kind==='test' ? 'wxTest' : 'wxSend');
+  btn.disabled = true; out.textContent = '处理中…';
+  wxSaveConfig(function(ok){
+    if(!ok){ btn.disabled=false; return; }
+    fetch('/api/wechat/'+(kind==='test'?'test':'send'),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+      .then(function(r){return r.json();}).then(function(resp){
+        btn.disabled = false;
+        WX_CFG = resp.config || WX_CFG; wxRenderForm();
+        var msg = resp.success ? (resp.data&&resp.data.message||'发送成功') : (resp.error||(resp.data&&resp.data.message)||'发送失败');
+        out.textContent = (resp.success?'✅ ':'❌ ')+msg;
+        if(kind==='send' && resp.data && resp.data.content){ out.title = resp.data.title+'\n'+resp.data.content; }
+      }).catch(function(e){ btn.disabled=false; out.textContent='❌ 请求失败：'+e; });
+  }).catch(function(e){ btn.disabled=false; out.textContent='❌ 请求失败：'+e; });
+}
+function initWechatEvents(){
+  document.getElementById('wxChannel').addEventListener('change', function(){
+    document.getElementById('wxTarget').value = '';
+    WX_DIRTY = !WX_CFG || document.getElementById('wxChannel').value !== WX_CFG.channel;
+    wxRenderForm();
+  });
+  document.getElementById('wxSave').addEventListener('click', function(){ wxSaveConfig(); });
+  document.getElementById('wxTest').addEventListener('click', function(){ wxAction('test'); });
+  document.getElementById('wxSend').addEventListener('click', function(){ wxAction('send'); });
+  document.getElementById('wxClear').addEventListener('click', function(){
+    fetch('/api/wechat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clear_target:true})})
+      .then(function(r){return r.json();}).then(function(resp){
+        if(resp.success){ WX_CFG=resp.data; WX_DIRTY=false; document.getElementById('wxTarget').value=''; wxRenderForm(); }
+        document.getElementById('wxResult').textContent = resp.success ? '凭据已清除，推送已关闭' : ('清除失败：'+(resp.error||'未知错误'));
+      });
   });
 }
 
@@ -332,6 +462,7 @@ function collectPayload(){
     stop_loss: parseFloat(document.getElementById('stopLoss').value),
     take_profit_trail: parseFloat(document.getElementById('tpTrail').value),
     take_profit_cooldown: parseFloat(document.getElementById('tpCooldown').value),
+    take_profit_min_gap: parseFloat(document.getElementById('tpGap').value),
     with_benchmark: document.getElementById('withBench').checked,
     with_signals: document.getElementById('withSim').checked
   };
@@ -493,66 +624,67 @@ function render(d){
   }
   var eqSeries = Object.keys(d.results).map(function(k){
     var res = d.results[k];
-    var s = {name:LABELS[k]||k, type:'line', data:res.equity, showSymbol:false, lineStyle:{width:2}, z:3};
-    if(showMarkers && res.trades && res.trades.length){
-      // 净值曲线只保留买入点：卖出点已在 K 线和操作详情中展示，避免曲线过于杂乱
-      var mp = res.trades.filter(function(t){
-        return t.side==='BUY' && dateToIdx[t.date]!==undefined;
-      }).map(function(t){
-        var xi = dateToIdx[t.date];
-        var col = buyColorOf(t.code);
-        return {
-          coord:[xi, res.equity[xi]],
-          value:1,
-          symbol:'triangle',
-          symbolSize:11,
-          itemStyle:{color:col, borderColor:'#fff', borderWidth:1},
-          label:{
-            show:claimLabel(xi),
-            formatter:buyShort(t.code),
-            position:'top', distance:4,
-            color:col, fontSize:10, fontWeight:'bold',
-            textBorderColor:'#fff', textBorderWidth:2
-          },
-          _t:t, _c:col
-        };
-      });
-      if(mp.length){
-        s.markPoint = {
-          symbolKeepAspect:true, silent:false, z:10,
-          tooltip:{
-            formatter:function(p){
-              var t=p.data._t; if(!t) return '';
-              return '<div style="font-size:12px;line-height:1.7"><b>'+t.date+'</b><br/>'+
-                '<span style="color:'+(p.data._c||'#c0392b')+'">▲ 买入</span> '+t.code+' '+t.name+'<br/>'+
-                '价格 '+t.price+' · 数量 '+Number(t.shares).toLocaleString()+' 份<br/>'+
-                '金额 ¥'+Number(t.amount).toLocaleString()+' · 费用 ¥'+Number(t.fee).toLocaleString()+'</div>';
-            }
-          },
-          data:mp
-        };
-      }
-    }
-    return s;
+    return {name:LABELS[k]||k, type:'line', data:res.equity, showSymbol:false, lineStyle:{width:2}, z:3};
   });
   (d.benchmarks||[]).forEach(function(b){
     eqSeries.push({name:'基准·'+b.label, type:'line', data:b.equity, showSymbol:false,
       lineStyle:{width:1.5,type:'dashed',opacity:.85}});
   });
-  // 图例按标的列出买入点颜色说明（仅当开启且有买入时）
-  var eqLegend = eqSeries.map(function(s){return s.name;});
+  // 净值曲线只保留买入点：卖出点已在 K 线和操作详情中展示，避免曲线过于杂乱。
+  // 买入点做成按标的独立的 scatter 系列，与图例项同名，点击「<简称>买入」即可显隐该标的买入点。
+  var buyPoints = [];
   if(showMarkers){
-    var buyCodes = [];
     Object.keys(d.results).forEach(function(k){
-      (d.results[k].trades||[]).forEach(function(t){
-        if(t.side==='BUY' && buyCodes.indexOf(t.code)<0) buyCodes.push(t.code);
+      var res = d.results[k];
+      (res.trades||[]).forEach(function(t){
+        if(t.side==='BUY' && dateToIdx[t.date]!==undefined){
+          buyPoints.push({t:t, xi:dateToIdx[t.date], y:res.equity[dateToIdx[t.date]]});
+        }
       });
     });
+    buyPoints.sort(function(a,b){ return a.xi - b.xi; });
+  }
+  var buySeries = [], buyCodes = [];
+  buyPoints.forEach(function(bp){
+    var t = bp.t, xi = bp.xi, col = buyColorOf(t.code);
+    var nm = buyShort(t.code)+'买入';
+    var s = null;
+    for(var i=0;i<buySeries.length;i++){ if(buySeries[i].name===nm){ s=buySeries[i]; break; } }
+    if(!s){
+      s = {
+        name:nm, type:'scatter', data:[], z:10,
+        tooltip:{trigger:'item', formatter:function(p){
+          var tt = p.data && p.data._t; if(!tt) return '';
+          return '<div style="font-size:12px;line-height:1.7"><b>'+tt.date+'</b><br/>'+
+            '<span style="color:'+(p.data._c||'#c0392b')+'">▲ 买入</span> '+tt.code+' '+tt.name+'<br/>'+
+            '价格 '+tt.price+' · 数量 '+Number(tt.shares).toLocaleString()+' 份<br/>'+
+            '金额 ¥'+Number(tt.amount).toLocaleString()+' · 费用 ¥'+Number(tt.fee).toLocaleString()+'</div>';
+        }}
+      };
+      buySeries.push(s);
+      buyCodes.push(t.code);
+    }
+    s.data.push({
+      value:[xi, bp.y],
+      symbol:'triangle', symbolSize:11,
+      itemStyle:{color:col, borderColor:'#fff', borderWidth:1},
+      label:{
+        show:claimLabel(xi),
+        formatter:buyShort(t.code),
+        position:'top', distance:4,
+        color:col, fontSize:10, fontWeight:'bold',
+        textBorderColor:'#fff', textBorderWidth:2
+      },
+      _t:t, _c:col
+    });
+  });
+  eqSeries = eqSeries.concat(buySeries);
+  // 图例按标的列出买入点颜色说明（icon:'none' 保持纯文字，同名 series 保证点击可切换）
+  var eqLegend = eqSeries.slice(0, eqSeries.length - buySeries.length).map(function(s){return s.name;});
+  if(showMarkers){
     buyCodes.forEach(function(c){
       var nm = buyShort(c)+'买入';
       eqLegend.push({name:nm, icon:'none', textStyle:{color:buyColorOf(c)}});
-      eqSeries.push({name:nm, type:'scatter', data:[], symbol:'triangle', symbolSize:11,
-        itemStyle:{color:buyColorOf(c)}});
     });
   }
   setChart('chartEquity', {
@@ -720,17 +852,119 @@ function loadKline(code){
   var btn = document.getElementById('klineRefresh');
   btn.disabled = true;
   btn.textContent = '加载中…';
-  fetch('/api/kline?code='+encodeURIComponent(code)+'&start='+encodeURIComponent(r.start)+'&end='+encodeURIComponent(r.end), {cache:'no-store'})
-    .then(function(resp){return resp.json();})
-    .then(function(resp){
-      btn.disabled = false; btn.textContent = '↻ 刷新';
-      if(!resp.success){ document.getElementById('klineFoot').textContent = 'K线加载失败：'+resp.error; return; }
-      KLINE_DATA[code] = resp.data;
-      renderKline(resp.data);
-    }).catch(function(e){
-      btn.disabled = false; btn.textContent = '↻ 刷新';
-      document.getElementById('klineFoot').textContent = 'K线请求失败：'+e;
+  // 同时加载白名单内全部 ETF：K 线与走势对比共用，避免切换标签重复请求
+  var codes = (CFG && CFG.etfs && CFG.etfs.length)
+    ? CFG.etfs.map(function(e){ return e.code; }) : [code];
+  Promise.all(codes.map(function(c){
+    var url = '/api/kline?code='+encodeURIComponent(c)+
+              '&start='+encodeURIComponent(r.start)+'&end='+encodeURIComponent(r.end);
+    return fetch(url, {cache:'no-store'})
+      .then(function(resp){ return resp.json(); })
+      .then(function(resp){ return {code:c, resp:resp}; });
+  })).then(function(items){
+    btn.disabled = false; btn.textContent = '↻ 刷新';
+    var errs = [];
+    items.forEach(function(it){
+      if(it.resp && it.resp.success){ KLINE_DATA[it.code] = it.resp.data; }
+      else{
+        delete KLINE_DATA[it.code];
+        errs.push(it.code+'：'+((it.resp && it.resp.error) || '未知错误'));
+      }
     });
+    if(KLINE_DATA[code]){ renderKline(KLINE_DATA[code]); }
+    else{ document.getElementById('klineFoot').textContent = 'K线加载失败：'+errs.join('；'); }
+    renderCompare();
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = '↻ 刷新';
+    document.getElementById('klineFoot').textContent = 'K线请求失败：'+e;
+  });
+}
+
+// ---------------- ETF 走势对比（前复权归一化 + 相对强弱） ----------------
+function renderCompare(){
+  var etfs = (CFG && CFG.etfs) ? CFG.etfs : [];
+  var el = document.getElementById('chartCompare');
+  var foot = document.getElementById('compareFoot');
+  if(etfs.length < 2){ el.innerHTML=''; foot.textContent=''; return; }
+  var loaded = etfs.filter(function(e){ return !!KLINE_DATA[e.code]; });
+  if(loaded.length < 2){ foot.textContent = '走势对比加载中…'; return; }
+  var base = KLINE_DATA[loaded[0].code], other = KLINE_DATA[loaded[1].code];
+  var idxOf = {};
+  base.dates.forEach(function(d,i){ idxOf[d]=i; });
+  var dates = [], a = [], b = [];
+  other.dates.forEach(function(d,j){
+    var i = idxOf[d];
+    if(i===undefined) return;
+    var ca = base.ohlc[i][1], cb = other.ohlc[j][1];
+    if(ca==null || cb==null || ca<=0 || cb<=0) return;
+    dates.push(d); a.push(ca); b.push(cb);
+  });
+  if(dates.length < 2){ foot.textContent = '两只 ETF 在当前区间无共同交易日，无法对比'; return; }
+
+  var palette = ['#c0392b','#2980b9','#8e44ad','#16a085','#e67e22'];
+  function colorOf(code){
+    for(var i=0;i<etfs.length;i++){ if(etfs[i].code===code){ return palette[i%palette.length]; } }
+    return '#c0392b';
+  }
+  var colA = colorOf(base.code), colB = colorOf(other.code);
+  var nA = a.map(function(v){ return +(v/a[0]*100).toFixed(2); });
+  var nB = b.map(function(v){ return +(v/b[0]*100).toFixed(2); });
+  var rs = nA.map(function(v,i){ return +(v/nB[i]*100).toFixed(2); });
+  var nameA = base.code+' '+base.name, nameB = other.code+' '+other.name;
+  document.getElementById('compareNote').textContent = '（'+nameA+' vs '+nameB+'）';
+
+  var retA = nA[nA.length-1]-100, retB = nB[nB.length-1]-100;
+  var lead = retA>retB ? nameA : (retB>retA ? nameB : '两者持平');
+  foot.innerHTML =
+    '共同区间 '+dates[0]+' ~ '+dates[dates.length-1]+'（'+dates.length+' 个交易日，按两只 ETF 均已上市的交易日对齐） · '+
+    '<span style="color:'+colA+'">'+nameA+' '+(retA>=0?'+':'')+retA.toFixed(1)+'%</span> · '+
+    '<span style="color:'+colB+'">'+nameB+' '+(retB>=0?'+':'')+retB.toFixed(1)+'%</span> · '+
+    '区间领先：<b>'+lead+'</b>。<br/>上：前复权收盘价归一化（共同起点=100）；下：相对强弱 '+
+    base.code+'/'+other.code+'（起点=100，>100 表示 '+base.name+' 跑赢 '+other.name+'）。支持滚轮缩放与滑块拖动。';
+
+  var total = dates.length;
+  setChart('chartCompare', {
+    animation:false,
+    tooltip:{trigger:'axis', axisPointer:{type:'cross'},
+      formatter:function(ps){
+        if(!ps || !ps.length) return '';
+        var i = ps[0].dataIndex;
+        var dA = nA[i]-100, dB = nB[i]-100;
+        return '<div style="font-size:12px;line-height:1.8"><b>'+dates[i]+'</b><br/>'+
+          '<span style="color:'+colA+'">'+nameA+'</span>：指数 '+nA[i].toFixed(1)+
+          '（'+(dA>=0?'+':'')+dA.toFixed(1)+'%） · 前复权 ¥'+a[i].toFixed(4)+'<br/>'+
+          '<span style="color:'+colB+'">'+nameB+'</span>：指数 '+nB[i].toFixed(1)+
+          '（'+(dB>=0?'+':'')+dB.toFixed(1)+'%） · 前复权 ¥'+b[i].toFixed(4)+'<br/>'+
+          '相对强弱 '+base.code+'/'+other.code+'：<b>'+rs[i].toFixed(1)+'</b></div>';
+      }},
+    legend:{data:[nameA, nameB, '相对强弱'], top:0, textStyle:{color:'#4e5969'}},
+    axisPointer:{link:[{xAxisIndex:'all'}]},
+    grid:[
+      {left:'6%',right:'4%',top:34,height:'48%'},
+      {left:'6%',right:'4%',top:'71%',height:'16%'}
+    ],
+    xAxis:[
+      {type:'category',data:dates,gridIndex:0,axisLabel:{show:false},axisTick:{show:false},axisLine:{lineStyle:{color:'#e5e6eb'}}},
+      {type:'category',data:dates,gridIndex:1,axisLabel:{interval:Math.max(1,Math.floor(total/8)),color:'#86909c'},axisTick:{show:false},axisLine:{lineStyle:{color:'#e5e6eb'}}}
+    ],
+    yAxis:[
+      {scale:true,gridIndex:0,splitLine:{lineStyle:{color:'#f0f1f2'}},axisLabel:{color:'#86909c',formatter:function(v){return Math.round(v);}}},
+      {scale:true,gridIndex:1,splitNumber:2,splitLine:{lineStyle:{color:'#f0f1f2'}},axisLabel:{color:'#86909c',formatter:function(v){return Math.round(v);}}}
+    ],
+    dataZoom:[
+      {type:'inside',xAxisIndex:[0,1],start:0,end:100},
+      {type:'slider',xAxisIndex:[0,1],start:0,end:100,bottom:4,height:18,borderColor:'#e5e6eb'}
+    ],
+    series:[
+      {name:nameA, type:'line', data:nA, xAxisIndex:0, yAxisIndex:0, showSymbol:false,
+        lineStyle:{width:2,color:colA}, itemStyle:{color:colA}},
+      {name:nameB, type:'line', data:nB, xAxisIndex:0, yAxisIndex:0, showSymbol:false,
+        lineStyle:{width:2,color:colB}, itemStyle:{color:colB}},
+      {name:'相对强弱', type:'line', data:rs, xAxisIndex:1, yAxisIndex:1, showSymbol:false,
+        lineStyle:{width:1.6,color:'#7f8c8d'}, itemStyle:{color:'#7f8c8d'},
+        markLine:{silent:true,symbol:'none',label:{show:false},lineStyle:{color:'#c9cdd4',type:'dashed'},data:[{yAxis:100}]}}
+    ]
+  });
 }
 
 function renderKline(k){
@@ -980,6 +1214,8 @@ document.getElementById('klineRefresh').addEventListener('click', function(){
 })();
 
 loadConfig();
+initWechatEvents();
+loadWechatConfig();
 // ?autorun=1 供演示/自检：配置加载后自动跑一次回测
 if(new URLSearchParams(location.search).get('autorun')==='1'){
   var _t=setInterval(function(){

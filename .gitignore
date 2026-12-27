@@ -3,6 +3,7 @@ __pycache__/
 *.pyo
 .DS_Store
 data/cache/
+data/wechat_config.json
 output/
 .venv/
 venv/

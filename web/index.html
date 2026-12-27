@@ -144,7 +144,7 @@ header .tag{font-size:12px;color:var(--muted)}
       <input type="checkbox" id="withBench" checked> <span id="benchHint">显示基准对照</span>
     </label>
     <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:8px 0">
-      <input type="checkbox" id="withMarkers" checked> 在图上标出调仓点（净值图仅▲买入；K线保留买卖点）
+      <input type="checkbox" id="withMarkers" checked> 在图上标出调仓点（净值图▲买入按标的标注名称；K线保留买卖点）
     </label>
     <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:8px 0">
       <input type="checkbox" id="withSim"> 生成模拟盘信号
@@ -473,6 +473,24 @@ function render(d){
   var eqBaseDates = d.results[Object.keys(d.results)[0]].dates;
   var dateToIdx = {};
   eqBaseDates.forEach(function(dt,i){ dateToIdx[dt]=i; });
+  // 买入点按标的配色并显示简称（名称从白名单动态派生，不硬编码）
+  var BUY_PALETTE = ['#c0392b', '#2980b9', '#8e44ad', '#16a085', '#e67e22'];
+  var buyColor = {};
+  (d.codes||[]).forEach(function(c,i){ buyColor[c] = BUY_PALETTE[i % BUY_PALETTE.length]; });
+  function buyShort(c){
+    return (d.etf_names && d.etf_names[c] ? d.etf_names[c] : c).replace(/ETF/g,'');
+  }
+  function buyColorOf(c){ return buyColor[c] || '#c0392b'; }
+  // 标签防重叠：全图共享已标注位置，过密时仅隐藏文字，三角形与悬停信息仍保留
+  var labelMinGap = Math.max(24, Math.floor(eqBaseDates.length / 26));
+  var shownLabelX = [];
+  function claimLabel(x){
+    for(var j=shownLabelX.length-1;j>=0;j--){
+      if(x - shownLabelX[j] < labelMinGap) return false;
+    }
+    shownLabelX.push(x);
+    return true;
+  }
   var eqSeries = Object.keys(d.results).map(function(k){
     var res = d.results[k];
     var s = {name:LABELS[k]||k, type:'line', data:res.equity, showSymbol:false, lineStyle:{width:2}, z:3};
@@ -481,14 +499,22 @@ function render(d){
       var mp = res.trades.filter(function(t){
         return t.side==='BUY' && dateToIdx[t.date]!==undefined;
       }).map(function(t){
+        var xi = dateToIdx[t.date];
+        var col = buyColorOf(t.code);
         return {
-          coord:[dateToIdx[t.date], res.equity[dateToIdx[t.date]]],
+          coord:[xi, res.equity[xi]],
           value:1,
           symbol:'triangle',
           symbolSize:11,
-          itemStyle:{color:'#c0392b', borderColor:'#fff', borderWidth:1},
-          label:{show:false},
-          _t:t
+          itemStyle:{color:col, borderColor:'#fff', borderWidth:1},
+          label:{
+            show:claimLabel(xi),
+            formatter:buyShort(t.code),
+            position:'top', distance:4,
+            color:col, fontSize:10, fontWeight:'bold',
+            textBorderColor:'#fff', textBorderWidth:2
+          },
+          _t:t, _c:col
         };
       });
       if(mp.length){
@@ -498,7 +524,7 @@ function render(d){
             formatter:function(p){
               var t=p.data._t; if(!t) return '';
               return '<div style="font-size:12px;line-height:1.7"><b>'+t.date+'</b><br/>'+
-                '<span style="color:#c0392b">▲ 买入</span> '+t.code+' '+t.name+'<br/>'+
+                '<span style="color:'+(p.data._c||'#c0392b')+'">▲ 买入</span> '+t.code+' '+t.name+'<br/>'+
                 '价格 '+t.price+' · 数量 '+Number(t.shares).toLocaleString()+' 份<br/>'+
                 '金额 ¥'+Number(t.amount).toLocaleString()+' · 费用 ¥'+Number(t.fee).toLocaleString()+'</div>';
             }
@@ -513,16 +539,21 @@ function render(d){
     eqSeries.push({name:'基准·'+b.label, type:'line', data:b.equity, showSymbol:false,
       lineStyle:{width:1.5,type:'dashed',opacity:.85}});
   });
-  // 图例加入调仓点说明（仅当开启且有交易时）
+  // 图例按标的列出买入点颜色说明（仅当开启且有买入时）
   var eqLegend = eqSeries.map(function(s){return s.name;});
   if(showMarkers){
-    var hasBuys = Object.keys(d.results).some(function(k){
-      return (d.results[k].trades||[]).some(function(t){return t.side==='BUY';});
+    var buyCodes = [];
+    Object.keys(d.results).forEach(function(k){
+      (d.results[k].trades||[]).forEach(function(t){
+        if(t.side==='BUY' && buyCodes.indexOf(t.code)<0) buyCodes.push(t.code);
+      });
     });
-    if(hasBuys){
-      eqLegend.push('▲买入');
-      eqSeries.push({name:'▲买入',type:'scatter',data:[],symbol:'triangle',symbolSize:11,itemStyle:{color:'#c0392b'}});
-    }
+    buyCodes.forEach(function(c){
+      var nm = buyShort(c)+'买入';
+      eqLegend.push({name:nm, icon:'none', textStyle:{color:buyColorOf(c)}});
+      eqSeries.push({name:nm, type:'scatter', data:[], symbol:'triangle', symbolSize:11,
+        itemStyle:{color:buyColorOf(c)}});
+    });
   }
   setChart('chartEquity', {
     tooltip:{trigger:'axis'},

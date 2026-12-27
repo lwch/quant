@@ -10,6 +10,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+import config
+
 TRADING_DAYS = 252
 
 
@@ -72,14 +74,18 @@ def trade_stats(trades: pd.DataFrame) -> dict:
         c = r["code"]
         q = queues.setdefault(c, [])
         if r["side"] == "BUY":
-            q.append([float(r["shares"]), float(r["price"]), float(r["fee"]) / max(1, float(r["shares"]))])
+            q.append([float(r["shares"]), float(r["price"]),
+                      float(r["fee"]) / max(1, float(r["shares"])), str(r["date"])])
         else:
             need = float(r["shares"])
             sell_fee_per = float(r["fee"]) / max(1, need)
             while need > 0 and q:
                 lot = q[0]
-                use = min(need, lot[0])
-                pnl = (float(r["price"]) - lot[1] - sell_fee_per - lot[2]) * use
+                sh, bp, bf, eff = config.split_adjust_lot(
+                    c, lot[3], r["date"], lot[0], lot[1], lot[2])
+                lot[0], lot[1], lot[2], lot[3] = sh, bp, bf, eff
+                use = min(need, sh)
+                pnl = (float(r["price"]) - bp - sell_fee_per - bf) * use
                 realized.append(pnl)
                 lot[0] -= use
                 need -= use

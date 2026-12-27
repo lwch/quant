@@ -109,7 +109,7 @@ def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = N
             trade_rows.append({
                 "date": str(d.date()) if hasattr(d, "date") else str(d),
                 "code": row["code"], "name": row["name"],
-                "side": row["side"], "shares": int(row["shares"]),
+                "side": row["side"], "shares": round(float(row["shares"]), 4),
                 "price": round(float(row["price"]), 4), "amount": round(float(row["amount"]), 2),
                 "fee": round(float(row["fee"]), 2),
                 "cash_after": round(float(row.get("cash_after", 0.0)), 2),
@@ -124,7 +124,8 @@ def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = N
             if tr["side"] == "BUY":
                 q.append({
                     "shares": tr["shares"], "price": tr["price"],
-                    "fee_per": tr["fee"] / max(1, tr["shares"]), "date": tr["date"],
+                    "fee_per": tr["fee"] / max(1, tr["shares"]),
+                    "date": tr["date"], "eff_date": tr["date"],
                 })
                 continue
             need = tr["shares"]
@@ -133,8 +134,13 @@ def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = N
             buy_date = None
             while need > 0 and q:
                 lot = q[0]
-                use = min(need, lot["shares"])
-                pnl += (tr["price"] - lot["price"] - sell_fee_per - lot["fee_per"]) * use
+                # 跨份额拆分日：按真实份额口径换算买入 lot 的份额/成本/每份费用
+                sh, bp, bf, eff = config.split_adjust_lot(
+                    tr["code"], lot["eff_date"], tr["date"],
+                    lot["shares"], lot["price"], lot["fee_per"])
+                lot["shares"], lot["price"], lot["fee_per"], lot["eff_date"] = sh, bp, bf, eff
+                use = min(need, sh)
+                pnl += (tr["price"] - bp - sell_fee_per - bf) * use
                 if buy_date is None:
                     buy_date = lot["date"]
                 lot["shares"] -= use

@@ -250,10 +250,11 @@ ETF_DIVIDENDS: dict[str, list[dict]] = {
 # ETF 份额拆分事件表（用于未复权行情还原份额拆分跳空）
 # ---------------------------------------------------------------------------
 # 份额拆分（如 1:2）不同于现金分红：持有人份额翻倍、总资产不变，价格按比例下降。
-# 现金分红入账机制无法还原拆分，必须在数据层按拆分比例对拆分日之前的价格前复权，
-# 否则回测会把腰斩当作真实暴跌，误触发止损、制造假回撤。
+# 现金分红入账机制无法还原拆分；回测采用「真实份额口径」：引擎在拆分日按本表
+# 把持仓份额 ÷ratio、成本与峰值 ×ratio，未复权价腰斩时市值连续且成交价/份额为真实值；
+# K 线展示则按本表对拆分日之前的价格前复权（data.apply_splits）。
 #
-# 结构：{code: [{ex_date: 除权日, ratio: 拆分前价格乘数}, ...]}
+# 结构：{code: [{ex_date: 除权日, ratio: 拆分后/拆分前价格比}, ...]}
 #   ratio = 拆分后净值 / 拆分前净值（1:2 拆分即 0.5）。
 # 512800 银行ETF：2025-07-04 权益登记、1:2 拆分，净值 1.7779 → 0.8889，
 #   2025-07-07 除权（来源：华宝基金公告）。
@@ -261,6 +262,26 @@ ETF_DIVIDENDS: dict[str, list[dict]] = {
 ETF_SPLITS: dict[str, list[dict]] = {
     "512800": [{"ex_date": "2025-07-07", "ratio": 0.8889 / 1.7779}],
 }
+
+
+def split_adjust_lot(code, buy_date, until_date, shares, price, fee_per=0.0):
+    """把买入 lot 按 (buy_date, until_date] 之间的份额拆分换算为拆分后口径。
+
+    供 FIFO 已实现盈亏配对使用：拆分后份额 ÷ratio、成本与每份费用 ×ratio，
+    使跨拆分日的卖出按真实份额与真实成本计算，买入总费用保持不变。
+    返回 (shares, price, fee_per, eff_date)，eff_date 为已处理到的拆分日，
+    调用方写回 lot 的换算进度可避免重复换算（原始买入日期应另存不动）。
+    """
+    eff, until = str(buy_date)[:10], str(until_date)[:10]
+    for ev in sorted(ETF_SPLITS.get(str(code), []), key=lambda x: str(x["ex_date"])[:10]):
+        ex = str(ev["ex_date"])[:10]
+        if eff < ex <= until:
+            ratio = float(ev["ratio"])
+            shares /= ratio
+            price *= ratio
+            fee_per *= ratio
+            eff = ex
+    return shares, price, fee_per, eff
 
 
 def validate_codes(codes):

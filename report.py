@@ -113,6 +113,19 @@ def _build_payload(results: dict, cmp: pd.DataFrame, bench_results: dict | None 
         dd = res["daily"]["drawdown"].astype(float)
         drawdown[name] = [round(float(dd.iloc[i]) * 100, 4) for i in idx]
 
+    # 买入点按标的配色并直接标注简称（名称从白名单动态派生）
+    buy_palette = ["#c0392b", "#2980b9", "#8e44ad", "#16a085", "#e67e22"]
+    buy_color = {c: buy_palette[i % len(buy_palette)]
+                 for i, c in enumerate(config.SECTOR_ETFS.keys())}
+    label_min_gap = max(4, len(dates) // 40)
+    shown_label_x = []
+
+    def claim_label(x):
+        if any(x - prev < label_min_gap for prev in shown_label_x):
+            return False
+        shown_label_x.append(x)
+        return True
+
     names = list(plot_data.keys())
     eq_series = []
     for n in names:
@@ -132,13 +145,17 @@ def _build_payload(results: dict, cmp: pd.DataFrame, bench_results: dict | None 
                     if ci is None:
                         continue
                     is_buy = row["side"] == "BUY"
+                    col = buy_color.get(row["code"], "#c0392b") if is_buy else "#1e8e5a"
                     mp.append({
                         "coord": [ci, equity[n][ci]],
                         "symbol": "triangle", "symbolRotate": 0 if is_buy else 180,
                         "symbolSize": 11,
-                        "itemStyle": {"color": "#c0392b" if is_buy else "#1e8e5a",
-                                      "borderColor": "#fff", "borderWidth": 1},
-                        "label": {"show": False},
+                        "itemStyle": {"color": col, "borderColor": "#fff", "borderWidth": 1},
+                        "label": ({"show": claim_label(ci), "formatter": config.etf_short(row["code"]),
+                                   "position": "top", "distance": 4, "color": col,
+                                   "fontSize": 10, "fontWeight": "bold",
+                                   "textBorderColor": "#fff", "textBorderWidth": 2}
+                                  if is_buy else {"show": False}),
                         "name": f"{ds} {'买入' if is_buy else '卖出'} {row['code']} {row['name']} @ {row['price']}",
                     })
                 if mp:

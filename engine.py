@@ -8,6 +8,9 @@ engine.py - 回测引擎与模拟盘
 - ETF 免印花税，仅计佣金（万 2.5，最低 5 元）+ 单边滑点（万 5）。
 - 现金分红：新浪未复权行情在除息日价格自然跳空，引擎按持仓份额把现金分红
   计入现金，并同步下调持仓成本价，避免把除权当亏损、避免止损误触发。
+- 份额拆分（真实份额口径）：回测使用原始未复权价；在 config.ETF_SPLITS 指定的
+  拆分日，把持仓份额 ÷ratio、成本与峰值 ×ratio，使未复权价腰斩时持仓市值连续，
+  成交价与份额均为当时真实值（与交易明细、K 线前复权价可互相换算）。
 - 风控：单标的权重上限、无杠杆、个股止损与移动止盈（组合回撤熔断已移除，持仓数由策略目标决定）。
 - 移动止盈：追踪持仓期最高收盘价，盈利且从峰值回撤达标时次日开盘卖出并切防御端，
   冷却期内禁止买回；除息日与成本价同步下调峰值，避免除权造成假止盈。
@@ -195,6 +198,14 @@ class BacktestEngine:
 
         div_schedule = dividends.schedule(self.data)
         dividend_records: list[dict] = []
+        # 份额拆分日对齐到交易日：{date: {code: ratio}}，ratio = 拆分后/拆分前净值比
+        split_schedule: dict = {}
+        for c in self.data:
+            for ev in config.ETF_SPLITS.get(c, []):
+                ex = pd.Timestamp(ev["ex_date"])
+                later = self.dates[self.dates >= ex]
+                if len(later):
+                    split_schedule.setdefault(later[0], {})[c] = float(ev["ratio"])
 
         for i, date in enumerate(self.dates):
             # point-in-time：跳过尚未上市（价格为 NaN）的标的，绝不交易不存在的行情
@@ -223,6 +234,17 @@ class BacktestEngine:
                     "shares": pos["shares"], "per_share": per_share,
                     "income": round(income, 2), "cash_after": round(cash, 2),
                 })
+
+            # 份额拆分日：持仓份额 ×(1/ratio)，成本与峰值 ×ratio（真实份额口径）。
+            # 未复权价在拆分日已自然腰斩，必须在当日估值与成交前调整持仓，
+            # 否则会被当成暴跌并误触发止损/移动止盈。
+            for c, ratio in split_schedule.get(date, {}).items():
+                pos = positions.get(c)
+                if pos and pos["shares"] > 0:
+                    old_peak = pos.get("peak")
+                    pos["shares"] /= ratio
+                    pos["cost"] *= ratio
+                    pos["peak"] = old_peak * ratio if old_peak is not None else pos["cost"]
 
             # 当日生效目标。自定义日历策略（如月末再平衡）只在「信号次日」用调仓目标交易；
             # 其余日子用「当前持仓权重」作为目标，使高买/低卖差额为 0 → 维持持仓不动。

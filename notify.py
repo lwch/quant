@@ -15,6 +15,7 @@ notify.py - 微信推送配置与消息发送
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import urllib.error
@@ -75,6 +76,7 @@ PUSHPLUS_ERRORS = {
     905: "账户未实名认证，无法调用发送接口",
 }
 PUSHPLUS_URL = os.environ.get("PUSHPLUS_API_URL") or "https://www.pushplus.plus/send"
+PUSHPLUS_CHANNELS = ("pushplus_direct", "pushplus")
 
 
 def _pushplus_error(code, detail: str) -> str:
@@ -219,7 +221,9 @@ def _send_pushplus_once(body: dict, label: str) -> tuple[bool, str]:
     return False, f"{label}：{_pushplus_error(code, res.get('msg') or raw)}"
 
 
-def send_message(title: str, content: str, cfg: dict | None = None) -> dict:
+def send_message(
+    title: str, content: str, cfg: dict | None = None, template: str | None = None
+) -> dict:
     """按当前配置发送一条微信消息，返回 {success, message}。"""
     cfg = cfg or load_config()
     ch = cfg["channel"]
@@ -266,7 +270,7 @@ def send_message(title: str, content: str, cfg: dict | None = None) -> dict:
             "token": target,
             "title": title[:100],
             "content": content[:6000],
-            "template": "markdown",
+            "template": template if template in ("html", "markdown", "txt") else "markdown",
         }
         if ch == "pushplus_direct":
             friends = [
@@ -314,17 +318,13 @@ def send_message(title: str, content: str, cfg: dict | None = None) -> dict:
     return {"success": ok, "message": msg}
 
 
-def build_daily_signal_message() -> tuple[str, str]:
-    """用最新交易日行情生成模拟盘信号（不依赖 Web 服务常驻）。"""
+def collect_daily_signal() -> dict:
+    """用最新交易日行情生成模拟盘信号数据（不依赖 Web 服务常驻）。"""
     codes = list(config.SECTOR_ETFS.keys())
     universe, meta = data.load_universe(codes, config.DATA_CONFIG["start"], config.DATA_CONFIG["end"])
     trade_cfg = dict(config.TRADE_CONFIG)
     risk_cfg = dict(config.RISK_CONFIG)
-    lines = [
-        f"数据源：{meta.get('source', '未知')} · 行情截止：{meta.get('end', '未知')}",
-        f"生成时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-        "",
-    ]
+    strategies_data = []
     as_of = ""
     for name, label in (("cycle_rotation", "牛熊轮动"), ("monthly_rebalance", "月末再平衡")):
         sim = engine.SimAccount(universe, strategies.build_strategy(name), trade_cfg, risk_cfg)
@@ -333,28 +333,165 @@ def build_daily_signal_message() -> tuple[str, str]:
         cur = sig["current_positions"]
         tgt = sig["target_weights_next_day"]
         orders = sig["orders"]
-        cur_s = "、".join(f"{config.etf_name(c)} {p['shares']:.0f}份" for c, p in cur.items()) or "空仓"
+        cur_s = "、".join(f"{config.etf_name(c)} {p['shares']:,.0f}份" for c, p in cur.items()) or "空仓"
         tgt_s = "、".join(f"{config.etf_name(c)} {w*100:.0f}%" for c, w in tgt.items()) or "空仓"
         ord_s = "、".join(f"{o['action']}{o['name']}" for o in orders) or "无调仓"
+        strategies_data.append({
+            "label": label,
+            "as_of": sig["as_of"],
+            "equity": sig["final_equity"],
+            "cash": sig["cash"],
+            "positions": cur_s,
+            "targets": tgt_s,
+            "orders": orders,
+            "orders_text": ord_s,
+        })
+    return {
+        "source": meta.get("source", "未知"),
+        "end": meta.get("end", "未知"),
+        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "as_of": as_of,
+        "strategies": strategies_data,
+        "risk": risk_cfg,
+    }
+
+
+def build_daily_signal_message(d: dict | None = None) -> tuple[str, str]:
+    """生成纯文本/Markdown 格式的模拟盘信号（企业微信、Server酱、自定义 Webhook）。"""
+    d = d or collect_daily_signal()
+    lines = [
+        f"数据源：{d['source']} · 行情截止：{d['end']}",
+        f"生成时间：{d['generated_at']}",
+        "",
+    ]
+    for s in d["strategies"]:
         lines += [
-            f"**{label}**",
-            f"模拟权益 ¥{sig['final_equity']:,.2f} · 现金 ¥{sig['cash']:,.2f}（信号日 {sig['as_of']}）",
-            f"当前持仓：{cur_s}",
-            f"次日目标：{tgt_s}",
-            f"待执行订单：{ord_s}",
+            f"**{s['label']}**",
+            f"模拟权益 ¥{s['equity']:,.2f} · 现金 ¥{s['cash']:,.2f}（信号日 {s['as_of']}）",
+            f"当前持仓：{s['positions']}",
+            f"次日目标：{s['targets']}",
+            f"待执行订单：{s['orders_text']}",
             "",
         ]
-    rc = risk_cfg
+    rc = d["risk"]
     lines.append(
         f"风控：个股止损 {rc['stop_loss']*100:.0f}% · 移动止盈回撤 {rc['take_profit_trail']*100:.0f}% · "
         f"冷却 {rc['take_profit_cooldown']} 日 · 高位门槛 {rc['take_profit_min_gap']*100:.0f}%"
     )
-    title = f"📊 ETF 模拟信号 · {as_of or datetime.now().strftime('%Y-%m-%d')}"
+    title = f"📊 ETF 模拟信号 · {d['as_of'] or datetime.now().strftime('%Y-%m-%d')}"
     return title, "\n".join(lines)
 
 
+def _pill(text: str, bg: str, fg: str) -> str:
+    """PushPlus HTML 标签胶囊（纯内联样式，兼容微信服务号渲染）。"""
+    return (
+        f'<span style="display:inline-block;background:{bg};color:{fg};padding:2px 8px;'
+        f'margin:2px 4px 2px 0;border-radius:4px;font-size:12px">{html.escape(text)}</span>'
+    )
+
+
+def build_daily_signal_html(d: dict | None = None) -> tuple[str, str]:
+    """生成 PushPlus HTML 卡片式模拟盘信号（template=html）。"""
+    d = d or collect_daily_signal()
+    esc = html.escape
+    as_of = d["as_of"] or datetime.now().strftime("%Y-%m-%d")
+    title = f"📊 ETF 模拟信号 · {as_of}"
+    parts = [
+        '<div style="font-family:-apple-system,BlinkMacSystemFont,\'PingFang SC\','
+        '\'Helvetica Neue\',Arial,sans-serif;color:#1f2937;font-size:14px;line-height:1.7;'
+        'max-width:640px;margin:0 auto">',
+        '<div style="background:#1e3a8a;color:#ffffff;padding:16px 18px;border-radius:10px">',
+        '<div style="font-size:18px;font-weight:700;letter-spacing:.3px">📊 ETF 模拟盘信号</div>',
+        f'<div style="font-size:12px;opacity:.85;margin-top:6px">信号日 {esc(as_of)} · '
+        f'数据截止 {esc(d["end"])} · {esc(d["source"])}</div>',
+        "</div>",
+    ]
+    palette = [("#1d4ed8", "#eff6ff"), ("#7c3aed", "#f5f3ff")]
+    for idx, s in enumerate(d["strategies"]):
+        accent, tint = palette[idx % len(palette)]
+        targets_html = "".join(
+            _pill(t.strip(), tint, accent) for t in s["targets"].split("、")
+        ) if s["targets"] != "空仓" else '<span style="color:#94a3b8">空仓</span>'
+        if not s["orders"]:
+            orders_html = '<span style="color:#94a3b8">无调仓</span>'
+        else:
+            order_pills = []
+            for o in s["orders"]:
+                action = o["action"]
+                if "买" in action:
+                    bg, fg = "#fee2e2", "#b91c1c"  # 买入红色
+                elif "卖" in action:
+                    bg, fg = "#dcfce7", "#15803d"  # 卖出绿色
+                else:
+                    bg, fg = "#e0f2fe", "#0369a1"
+                order_pills.append(_pill(f"{action} {o['name']}", bg, fg))
+            orders_html = "".join(order_pills)
+        parts += [
+            f'<div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;'
+            f'margin-top:14px;background:#ffffff">',
+            f'<div style="font-size:15px;font-weight:700;color:{accent};'
+            f'border-left:4px solid {accent};padding-left:8px;margin-bottom:10px">{esc(s["label"])}</div>',
+            '<div style="background:#f8fafc;border-radius:6px;padding:10px 12px;margin-bottom:10px">',
+            '<div style="font-size:12px;color:#64748b">模拟权益</div>',
+            f'<div style="font-size:21px;font-weight:700;color:#b91c1c;line-height:1.3">'
+            f'¥{s["equity"]:,.2f}</div>',
+            f'<div style="font-size:12px;color:#64748b;margin-top:2px">可用现金 ¥{s["cash"]:,.2f}'
+            f' · 信号日 {esc(s["as_of"])}</div>',
+            "</div>",
+            '<table style="width:100%;border-collapse:collapse;font-size:13px">',
+            f'<tr><td style="padding:5px 0;color:#64748b;width:76px">当前持仓</td>'
+            f'<td style="padding:5px 0">{esc(s["positions"])}</td></tr>',
+            f'<tr><td style="padding:5px 0;color:#64748b;vertical-align:top">次日目标</td>'
+            f'<td style="padding:5px 0">{targets_html}</td></tr>',
+            f'<tr><td style="padding:5px 0;color:#64748b;vertical-align:top">待执行订单</td>'
+            f'<td style="padding:5px 0">{orders_html}</td></tr>',
+            "</table>",
+            "</div>",
+        ]
+    rc = d["risk"]
+    parts += [
+        '<div style="background:#f8fafc;border-left:3px solid #64748b;padding:9px 12px;'
+        'border-radius:4px;margin-top:14px;font-size:12px;color:#475569">'
+        "🛡️ 风控：个股止损 "
+        f"{rc['stop_loss']*100:.0f}% · 移动止盈回撤 {rc['take_profit_trail']*100:.0f}% · "
+        f"冷却 {rc['take_profit_cooldown']} 日 · 高位门槛 {rc['take_profit_min_gap']*100:.0f}%"
+        "</div>",
+        '<div style="font-size:11px;color:#94a3b8;margin-top:14px;text-align:center">'
+        f"生成于 {esc(d['generated_at'])} · 模拟盘信号，仅供研究参考，不构成投资建议</div>",
+        "</div>",
+    ]
+    return title, "".join(parts)
+
+
+def build_test_html() -> tuple[str, str]:
+    """生成 PushPlus HTML 测试卡片。"""
+    title = "✅ ETF 量化系统 · 微信推送测试"
+    content = (
+        '<div style="font-family:-apple-system,BlinkMacSystemFont,\'PingFang SC\','
+        '\'Helvetica Neue\',Arial,sans-serif;color:#1f2937;font-size:14px;line-height:1.7;'
+        'max-width:640px;margin:0 auto">'
+        '<div style="background:#15803d;color:#ffffff;padding:16px 18px;border-radius:10px">'
+        '<div style="font-size:18px;font-weight:700">✅ 推送通道已连通</div>'
+        '<div style="font-size:12px;opacity:.85;margin-top:6px">PushPlus · ETF 量化回测系统</div>'
+        "</div>"
+        '<div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;margin-top:14px">'
+        "每天 21:00 将自动发送当日模拟盘信号，包含牛熊轮动与月末再平衡两个策略的权益、持仓、"
+        "次日目标、待执行订单及风控参数，以卡片形式呈现。"
+        "</div>"
+        '<div style="font-size:11px;color:#94a3b8;margin-top:12px;text-align:center">'
+        "模拟盘信号，仅供研究参考，不构成投资建议</div></div>"
+    )
+    return title, content
+
+
 def send_daily_signal(cfg: dict | None = None) -> dict:
-    """生成并推送当日模拟盘信号；返回发送结果与消息正文。"""
-    title, content = build_daily_signal_message()
-    res = send_message(title, content, cfg)
+    """生成并推送当日模拟盘信号；返回发送结果与可读正文。"""
+    cfg = cfg or load_config()
+    d = collect_daily_signal()
+    title, content = build_daily_signal_message(d)
+    if cfg["channel"] in PUSHPLUS_CHANNELS:
+        _, html_content = build_daily_signal_html(d)
+        res = send_message(title, html_content, cfg, template="html")
+    else:
+        res = send_message(title, content, cfg)
     return {**res, "title": title, "content": content}

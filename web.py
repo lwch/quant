@@ -496,10 +496,14 @@ def api_wechat_save():
 @app.route("/api/wechat/test", methods=["POST"])
 def api_wechat_test():
     try:
-        res = notify.send_message(
-            "✅ ETF 量化系统 · 微信推送测试",
-            "微信推送通道已连通。每天 21:00 将自动发送当日模拟盘信号。",
-        )
+        if notify.load_config()["channel"] in notify.PUSHPLUS_CHANNELS:
+            title, content = notify.build_test_html()
+            res = notify.send_message(title, content, template="html")
+        else:
+            res = notify.send_message(
+                "✅ ETF 量化系统 · 微信推送测试",
+                "微信推送通道已连通。每天 21:00 将自动发送当日模拟盘信号。",
+            )
         return jsonify({"success": res["success"], "data": res, "config": notify.public_config()})
     except Exception as exc:  # noqa: BLE001
         return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400

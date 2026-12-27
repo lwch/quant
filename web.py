@@ -14,14 +14,19 @@ web.py - 本地 Web 回测界面后端
     POST /api/wechat       保存微信推送配置
     POST /api/wechat/test  发送微信测试消息
     POST /api/wechat/send  生成并推送当日模拟盘信号
+    GET  /api/scheduler    内置每日定时推送状态（含下次执行时间）
+    POST /api/scheduler    保存每日定时推送设置
+    POST /api/scheduler/run 立即执行一次定时推送任务（记入执行历史）
     GET  /api/health       健康检查
 
-说明：本服务仅在本地运行，回测引擎与数据源完全复用项目内各模块。
+说明：本服务仅在本地运行，回测引擎与数据源完全复用项目内各模块；
+每日定时推送由服务内置后台线程执行，不依赖外部调度器。
 """
 
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 from pathlib import Path
 
@@ -29,7 +34,7 @@ import numpy as np
 import pandas as pd
 from flask import Flask, jsonify, request, send_from_directory
 
-import analysis, benchmarks, config, data, dividends, engine, notify, strategies
+import analysis, benchmarks, config, data, dividends, engine, notify, scheduler, strategies
 
 app = Flask(__name__, static_folder=None)
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -502,7 +507,7 @@ def api_wechat_test():
         else:
             res = notify.send_message(
                 "✅ ETF 量化系统 · 微信推送测试",
-                "微信推送通道已连通。每天 21:00 将自动发送当日模拟盘信号。",
+                "微信推送通道已连通。每日定时推送由本 Web 服务内置调度器按页面设定时间自动执行。",
             )
         return jsonify({"success": res["success"], "data": res, "config": notify.public_config()})
     except Exception as exc:  # noqa: BLE001
@@ -518,13 +523,44 @@ def api_wechat_send():
         return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
 
 
+@app.route("/api/scheduler", methods=["GET"])
+def api_scheduler_get():
+    return jsonify({"success": True, "data": scheduler.public_config()})
+
+
+@app.route("/api/scheduler", methods=["POST"])
+def api_scheduler_save():
+    try:
+        payload = request.get_json(force=True) or {}
+        scheduler.save_config(payload)
+        return jsonify({"success": True, "data": scheduler.public_config()})
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
+@app.route("/api/scheduler/run", methods=["POST"])
+def api_scheduler_run():
+    try:
+        res = scheduler.run_once("manual")
+        return jsonify({
+            "success": res["success"],
+            "data": res,
+            "scheduler": scheduler.public_config(),
+            "config": notify.public_config(),
+        })
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
 def main():
     parser = argparse.ArgumentParser(description="ETF 量化交易系统 Web 界面")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=9000)
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
-    print(f"启动 Web 服务：http://{args.host}:{args.port}")
+    scheduler.start()
+    atexit.register(scheduler.stop)
+    print(f"启动 Web 服务：http://{args.host}:{args.port}（内置每日定时推送已启动）")
     app.run(host=args.host, port=args.port, debug=args.debug, threaded=True)
 
 

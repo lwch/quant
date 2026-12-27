@@ -29,8 +29,9 @@ RUN pip install -r requirements.txt
 # 拷贝代码与本地行情缓存（data/cache 已随镜像内置，离线也能回测默认区间）
 COPY . /app
 
-# 以非 root 用户运行，并赋予缓存、报告输出与微信配置目录写权限
-# WECHAT_CONFIG_PATH 指向 /app/config，配合 docker-compose.yml 的命名卷持久化配置
+# 以非 root 用户运行，并赋予缓存、报告输出与配置目录写权限
+# WECHAT_CONFIG_PATH 与 SCHEDULER_CONFIG_PATH（默认同目录）指向 /app/config，
+# 配合 docker-compose.yml 的命名卷持久化微信凭据与每日定时设置
 RUN groupadd --system quant && useradd --system --gid quant --home-dir /app quant \
     && mkdir -p /app/data/cache /app/output /app/config \
     && chown -R quant:quant /app/data /app/output /app/config

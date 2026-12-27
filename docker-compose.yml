@@ -3,7 +3,8 @@
 # 访问：http://localhost:9000
 #
 # 持久化说明：
-#   - wechat_config 卷保存页面填写的微信推送配置（容器内 /app/config/wechat_config.json），
+#   - wechat_config 卷保存页面填写的微信推送配置与每日定时设置
+#     （容器内 /app/config/wechat_config.json 与 /app/config/scheduler_config.json），
 #     重建镜像或容器重启后配置不丢失；docker compose down 不会删除卷，down -v 才会删除。
 #   - quant_cache 卷保存行情缓存，quant_output 卷保存报告与模拟盘状态。
 #   - 首次挂载空的命名卷到 /app/data/cache 时，Docker 会把镜像内置的缓存复制进卷，离线可继续回测。

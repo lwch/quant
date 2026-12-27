@@ -26,7 +26,7 @@ header .tag{font-size:12px;color:var(--muted)}
 .panel h2{font-size:15px;margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid var(--line)}
 .field{margin-bottom:14px}
 .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
-.field input[type=date],.field input[type=number],.field input[type=text],.field input[type=password],.field select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:13px;background:#fff;color:var(--ink)}
+.field input[type=date],.field input[type=number],.field input[type=text],.field input[type=password],.field input[type=time],.field select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:13px;background:#fff;color:var(--ink)}
 .field .row{display:flex;gap:8px}
 .field .row>*{flex:1;min-width:0}
 .strat-list{display:flex;flex-direction:column;gap:8px}
@@ -192,7 +192,7 @@ header .tag{font-size:12px;color:var(--muted)}
         <input type="text" id="wxExtra" autocomplete="off" spellcheck="false">
       </div>
       <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:12px 0 6px">
-        <input type="checkbox" id="wxEnabled"> 启用每日 21:00 微信推送（模拟盘信号）
+        <input type="checkbox" id="wxEnabled"> 启用微信推送（允许向所选通道发送消息）
       </label>
       <div class="muted" id="wxHint" style="margin-bottom:10px"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -204,7 +204,39 @@ header .tag{font-size:12px;color:var(--muted)}
       <div id="wxResult" class="muted" style="margin-top:10px"></div>
       <div class="muted" style="margin-top:8px;line-height:1.6">
         凭据仅保存在本机 <code id="wxConfigFile">data/wechat_config.json</code>（权限 0600，不入 Git；Docker 部署时保存在持久化卷中），页面只显示脱敏值；留空保存即保持原凭据不变。
-        定时任务「每日模拟信号微信推送」每天 21:00 自动生成并推送当日模拟盘信号。
+        每日发送时间由下方「⏰ 每日定时推送」卡片控制，由本 Web 服务内置调度器执行。
+      </div>
+    </div>
+    <div class="card" id="schedCard">
+      <h2>⏰ 每日定时推送 <span id="schedStatus" class="muted"></span></h2>
+      <div class="two-col" style="grid-template-columns:220px 1fr;align-items:end">
+        <div class="field" style="margin-bottom:0">
+          <label>每日发送时间</label>
+          <input type="time" id="schedTime" value="21:00">
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <label>下次自动执行（服务本地时间）</label>
+          <div id="schedNext" class="muted" style="padding:9px 0">—</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin:12px 0 6px;font-size:12px">
+        <label style="display:flex;align-items:center;gap:6px">
+          <input type="checkbox" id="schedEnabled"> 启用内置定时推送
+        </label>
+        <label style="display:flex;align-items:center;gap:6px">
+          <input type="checkbox" id="schedCatchUp"> 当天错过时补发一次（休眠/重启后）
+        </label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="schedSave" style="width:auto;padding:8px 16px;margin:0">💾 保存定时设置</button>
+        <button class="btn ghost" id="schedRun" style="width:auto;padding:8px 16px;margin:0">▶ 立即执行一次</button>
+      </div>
+      <div id="schedResult" class="muted" style="margin-top:10px"></div>
+      <div id="schedHistory" class="muted" style="margin-top:8px"></div>
+      <div class="muted" style="margin-top:8px;line-height:1.6">
+        由本 Web 服务内置后台线程按设定时间自动生成并推送模拟盘信号，<strong>不依赖 WorkBuddy 定时任务或系统 crontab</strong>；需保持 Web 服务运行（Docker 部署时容器常驻即可）。
+        每天最多自动发送一次；「立即执行一次」用于验证链路，不会影响当天自动触发。配置保存在 <code id="schedConfigFile">data/scheduler_config.json</code>（权限 0600，Docker 下与微信配置同卷持久化）。
+        若电脑休眠错过时间点，勾选「补发」后会在唤醒/重启时补发当天一次，不跨天补发。
       </div>
     </div>
     <div class="card empty" id="emptyState">
@@ -471,8 +503,81 @@ function initWechatEvents(){
       .then(function(r){return r.json();}).then(function(resp){
         if(resp.success){ WX_CFG=resp.data; WX_DIRTY=false; document.getElementById('wxTarget').value=''; document.getElementById('wxExtra').value=''; wxRenderForm(); }
         document.getElementById('wxResult').textContent = resp.success ? '凭据已清除，推送已关闭' : ('清除失败：'+(resp.error||'未知错误'));
+        loadSchedulerConfig();
       });
   });
+}
+
+// ---------------- Web 内置每日定时推送 ----------------
+var SCHED_CFG = null;
+function schedEsc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+function loadSchedulerConfig(){
+  return fetch('/api/scheduler',{cache:'no-store'}).then(function(r){return r.json();}).then(function(resp){
+    if(!resp.success) return;
+    SCHED_CFG = resp.data;
+    document.getElementById('schedTime').value = SCHED_CFG.time;
+    document.getElementById('schedEnabled').checked = SCHED_CFG.enabled;
+    document.getElementById('schedCatchUp').checked = SCHED_CFG.catch_up;
+    if(SCHED_CFG.config_file) document.getElementById('schedConfigFile').textContent = SCHED_CFG.config_file;
+    renderSchedulerStatus();
+  });
+}
+function renderSchedulerStatus(){
+  var c = SCHED_CFG; if(!c) return;
+  var st = document.getElementById('schedStatus');
+  st.textContent = c.running ? (c.enabled ? '● 运行中' : '○ 已关闭（线程常驻）') : '⚠ 调度线程未运行';
+  document.getElementById('schedNext').textContent = c.next_run_at
+    ? (c.next_run_at+'（当前 '+c.server_time+'）') : '未启用';
+  var out = document.getElementById('schedResult');
+  if(!c.enabled) out.textContent = '内置定时推送已关闭';
+  else if(!c.notify_ready) out.textContent = '⚠ 请先在上方「微信推送配置」中填好凭据并勾选启用，否则定时推送会失败';
+  else if(c.last_run_at) out.textContent = '上次执行 '+c.last_run_at+'：'+(c.last_success?'✅':'❌')+' '+(c.last_status||'');
+  else out.textContent = '';
+  var h = c.history || [];
+  var box = document.getElementById('schedHistory');
+  if(!h.length){ box.innerHTML = ''; return; }
+  box.innerHTML = '<div style="margin-top:8px;font-weight:600">最近执行记录</div>' + h.slice(0,5).map(function(r){
+    return '<div style="font-size:12px;line-height:1.7">'+(r.success?'✅':'❌')+' '+schedEsc(r.at)
+      +' ['+schedEsc(r.trigger)+'] '+schedEsc(r.status||'')+'</div>';
+  }).join('');
+}
+function schedSaveConfig(cb){
+  var parts = (document.getElementById('schedTime').value || '21:00').split(':');
+  var body = {
+    enabled: document.getElementById('schedEnabled').checked,
+    catch_up: document.getElementById('schedCatchUp').checked,
+    hour: parseInt(parts[0],10), minute: parseInt(parts[1],10)
+  };
+  return fetch('/api/scheduler',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(function(r){return r.json();}).then(function(resp){
+      if(resp.success){ SCHED_CFG = resp.data; renderSchedulerStatus(); }
+      document.getElementById('schedResult').textContent = resp.success ? '定时设置已保存' : ('保存失败：'+(resp.error||'未知错误'));
+      if(cb) cb(resp.success);
+      return resp;
+    });
+}
+function schedRunNow(){
+  var btn = document.getElementById('schedRun');
+  var out = document.getElementById('schedResult');
+  btn.disabled = true; out.textContent = '执行中…';
+  schedSaveConfig(function(ok){
+    if(!ok){ btn.disabled=false; return; }
+    fetch('/api/scheduler/run',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+      .then(function(r){return r.json();}).then(function(resp){
+        btn.disabled=false;
+        if(resp.scheduler){ SCHED_CFG = resp.scheduler; renderSchedulerStatus(); }
+        out.textContent = (resp.success?'✅ ':'❌ ')+((resp.data&&resp.data.message)||resp.error||'执行完成');
+        if(resp.success && resp.data && resp.data.content){ out.title = resp.data.title+'\n'+resp.data.content; }
+      }).catch(function(e){ btn.disabled=false; out.textContent='❌ 请求失败：'+e; });
+  }).catch(function(e){ btn.disabled=false; out.textContent='❌ 请求失败：'+e; });
+}
+function initSchedulerEvents(){
+  document.getElementById('schedSave').addEventListener('click', function(){ schedSaveConfig(); });
+  document.getElementById('schedRun').addEventListener('click', schedRunNow);
 }
 
 // 一键入场过滤：勾选写入推荐值，取消恢复关闭哨兵值
@@ -1262,6 +1367,9 @@ document.getElementById('klineRefresh').addEventListener('click', function(){
 loadConfig();
 initWechatEvents();
 loadWechatConfig();
+initSchedulerEvents();
+loadSchedulerConfig();
+setInterval(loadSchedulerConfig, 60000);
 // ?autorun=1 供演示/自检：配置加载后自动跑一次回测
 if(new URLSearchParams(location.search).get('autorun')==='1'){
   var _t=setInterval(function(){

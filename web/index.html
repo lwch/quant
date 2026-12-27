@@ -724,12 +724,13 @@ function render(d){
     });
   });
   eqSeries = eqSeries.concat(buySeries);
-  // 图例按标的列出买入点颜色说明（icon:'none' 保持纯文字，同名 series 保证点击可切换）
+  // 图例按标的列出买入点（triangle 图标 + 标的配色，文字不含三角符号；同名 series 保证点击可切换）
   var eqLegend = eqSeries.slice(0, eqSeries.length - buySeries.length).map(function(s){return s.name;});
   if(showMarkers){
     buyCodes.forEach(function(c){
       var nm = buyShort(c)+'买入';
-      eqLegend.push({name:nm, icon:'none', textStyle:{color:buyColorOf(c)}});
+      var col = buyColorOf(c);
+      eqLegend.push({name:nm, icon:'triangle', itemStyle:{color:col}, textStyle:{color:col}});
     });
   }
   setChart('chartEquity', {

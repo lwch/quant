@@ -177,6 +177,8 @@ header .tag{font-size:12px;color:var(--muted)}
           <select id="wxChannel">
             <option value="wecom_bot">企业微信群机器人</option>
             <option value="serverchan">Server酱（个人微信）</option>
+            <option value="pushplus_direct">PushPlus（一对一/好友）</option>
+            <option value="pushplus">PushPlus（一对多/群组）</option>
             <option value="custom">自定义 Webhook</option>
           </select>
         </div>
@@ -184,6 +186,10 @@ header .tag{font-size:12px;color:var(--muted)}
           <label id="wxTargetLabel">Webhook 地址</label>
           <input type="password" id="wxTarget" autocomplete="off" spellcheck="false">
         </div>
+      </div>
+      <div class="field" id="wxExtraRow" style="margin-top:10px;margin-bottom:0;display:none">
+        <label id="wxExtraLabel">群组编码（一对多）</label>
+        <input type="text" id="wxExtra" autocomplete="off" spellcheck="false">
       </div>
       <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:12px 0 6px">
         <input type="checkbox" id="wxEnabled"> 启用每日 21:00 微信推送（模拟盘信号）
@@ -347,6 +353,12 @@ var WX_META = {
   serverchan: {field:'send_key', label:'Server酱 SendKey',
     ph:'SCTxxxxxxxxxxxxxxxx',
     hint:'在 sct.ftqq.com 登录获取 SendKey，绑定微信后可推送到个人微信服务号。'},
+  pushplus_direct: {field:'pushplus_token', label:'PushPlus 用户/消息 Token',
+    ph:'在 pushplus.plus 登录后查看 Token',
+    hint:'一对一：只填 Token 即可推送给自己；若想推送给指定好友，在下方填好友令牌（在 pushplus.plus「好友消息」中查看，多个用逗号分隔）。需完成实名认证；接口返回成功仅代表受理，最终送达可在 PushPlus 消息流水中查询。'},
+  pushplus: {field:'pushplus_token', label:'PushPlus 用户/消息 Token',
+    ph:'在 pushplus.plus 登录后查看 Token',
+    hint:'一对多：在 pushplus.plus 创建群组并让成员扫码加入，下方填群组编码即可群发；多个群组用逗号分隔逐个发送。需完成实名认证；接口返回成功仅代表受理，最终送达可在 PushPlus 消息流水中查询。'},
   custom: {field:'custom_url', label:'自定义 Webhook URL',
     ph:'https://your-webhook.example.com/push',
     hint:'向该地址 POST JSON：{"title": "...", "content": "..."}，可对接自建微信推送服务。'}
@@ -355,17 +367,44 @@ var WX_CFG = null;
 var WX_DIRTY = false;
 
 function wxMeta(){ return WX_META[document.getElementById('wxChannel').value] || WX_META.wecom_bot; }
+function ppMode(){ return document.getElementById('wxChannel').value; }
+function wxIsPP(ch){ return ch === 'pushplus_direct' || ch === 'pushplus'; }
+function wxSameChannel(ch){
+  if(!WX_CFG || !WX_CFG.channel) return false;
+  return WX_CFG.channel === ch || (wxIsPP(ch) && wxIsPP(WX_CFG.channel));
+}
+function wxExtraField(){
+  var ch = ppMode();
+  return ch === 'pushplus_direct' ? 'pushplus_to' : (ch === 'pushplus' ? 'pushplus_topic' : '');
+}
 function wxRenderForm(){
   var m = wxMeta();
+  var ch = ppMode();
+  var extraField = wxExtraField();
   document.getElementById('wxTargetLabel').textContent = m.label;
   var inp = document.getElementById('wxTarget');
-  var configured = WX_CFG && !WX_DIRTY && WX_CFG.configured;
-  inp.placeholder = configured ? ('已配置：'+WX_CFG.masked_target+'，留空保持不变') : m.ph;
+  var same = wxSameChannel(ch);
+  var configured = same && (wxIsPP(ch) ? WX_CFG.pushplus_configured : WX_CFG.configured);
+  var masked = wxIsPP(ch) ? WX_CFG.pushplus_token_masked : WX_CFG.masked_target;
+  inp.placeholder = configured ? ('已配置：'+masked+'，留空保持不变') : m.ph;
+  document.getElementById('wxExtraRow').style.display = extraField ? '' : 'none';
+  var savedExtra = (same && extraField) ? (WX_CFG[extraField] || '') : '';
+  if(extraField){
+    var isFriend = extraField === 'pushplus_to';
+    document.getElementById('wxExtraLabel').textContent = isFriend ? '好友令牌（可选，留空=发给自己）' : '群组编码（一对多）';
+    document.getElementById('wxExtra').placeholder = savedExtra
+      ? ('已配置'+(isFriend?'好友':'群组')+'：'+savedExtra+'（可修改，留空恢复一对一）')
+      : (isFriend ? '留空=一对一发给自己；填好友令牌可发给指定好友，多个用逗号分隔'
+                  : '填群组编码可群发，多个用逗号分隔逐个发送');
+  }
   document.getElementById('wxHint').textContent = m.hint;
   var st = document.getElementById('wechatStatus');
   if(WX_CFG){
-    st.textContent = WX_CFG.enabled ? (configured ? '● 已启用' : '● 已启用（未配置凭据）')
-      : (configured ? '○ 未启用（已配置凭据）' : '○ 未配置');
+    var mode = '';
+    if(configured && ch === 'pushplus_direct') mode = savedExtra ? ' · 好友消息' : ' · 一对一';
+    else if(configured && ch === 'pushplus') mode = savedExtra ? ' · 一对多' : ' · 一对一';
+    st.textContent = WX_CFG.enabled ? (configured ? '● 已启用'+mode : '● 已启用（未配置凭据）')
+      : (configured ? '○ 未启用（已配置凭据）'+mode : '○ 未配置');
   }
 }
 function loadWechatConfig(){
@@ -378,6 +417,7 @@ function loadWechatConfig(){
     document.getElementById('wxChannel').value = WX_CFG.channel;
     document.getElementById('wxEnabled').checked = WX_CFG.enabled;
     document.getElementById('wxTarget').value = '';
+    document.getElementById('wxExtra').value = WX_CFG[wxExtraField()] || '';
     wxRenderForm();
     var last = WX_CFG.last_sent_at ? (' · 上次发送 '+WX_CFG.last_sent_at+'：'+WX_CFG.last_status) : '';
     document.getElementById('wxResult').textContent = last;
@@ -388,6 +428,8 @@ function wxSaveConfig(cb){
   var val = document.getElementById('wxTarget').value.trim();
   var body = {enabled: document.getElementById('wxEnabled').checked, channel: document.getElementById('wxChannel').value};
   if(val) body[m.field] = val;
+  var extraField = wxExtraField();
+  if(extraField) body[extraField] = document.getElementById('wxExtra').value.trim();
   return fetch('/api/wechat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
     .then(function(r){return r.json();}).then(function(resp){
       if(resp.success){ WX_CFG = resp.data; WX_DIRTY = false; document.getElementById('wxTarget').value=''; wxRenderForm(); }
@@ -414,8 +456,11 @@ function wxAction(kind){
 }
 function initWechatEvents(){
   document.getElementById('wxChannel').addEventListener('change', function(){
+    var ch = document.getElementById('wxChannel').value;
     document.getElementById('wxTarget').value = '';
-    WX_DIRTY = !WX_CFG || document.getElementById('wxChannel').value !== WX_CFG.channel;
+    var same = wxSameChannel(ch);
+    document.getElementById('wxExtra').value = (same && WX_CFG[wxExtraField()]) || '';
+    WX_DIRTY = !same;
     wxRenderForm();
   });
   document.getElementById('wxSave').addEventListener('click', function(){ wxSaveConfig(); });
@@ -424,7 +469,7 @@ function initWechatEvents(){
   document.getElementById('wxClear').addEventListener('click', function(){
     fetch('/api/wechat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clear_target:true})})
       .then(function(r){return r.json();}).then(function(resp){
-        if(resp.success){ WX_CFG=resp.data; WX_DIRTY=false; document.getElementById('wxTarget').value=''; wxRenderForm(); }
+        if(resp.success){ WX_CFG=resp.data; WX_DIRTY=false; document.getElementById('wxTarget').value=''; document.getElementById('wxExtra').value=''; wxRenderForm(); }
         document.getElementById('wxResult').textContent = resp.success ? '凭据已清除，推送已关闭' : ('清除失败：'+(resp.error||'未知错误'));
       });
   });

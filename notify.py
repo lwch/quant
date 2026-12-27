@@ -1,10 +1,13 @@
 """
 notify.py - 微信推送配置与消息发送
 
-支持三种可直接推送到微信的通道：
-  1. wecom_bot  : 企业微信群机器人 Webhook（markdown 消息，推送到企业微信/微信群）
-  2. serverchan : Server酱 Turbo（SendKey，推送到个人微信服务号）
-  3. custom     : 自定义 HTTP Webhook（POST JSON {"title":..., "content":...}）
+支持五种可直接推送到微信的通道：
+  1. wecom_bot      : 企业微信群机器人 Webhook（markdown 消息，推送到企业微信/微信群）
+  2. serverchan     : Server酱 Turbo（SendKey，推送到个人微信服务号）
+  3. pushplus_direct: PushPlus 一对一消息（Token，不填 to 发给自己；填好友令牌则发好友消息）
+  4. pushplus       : PushPlus 一对多消息（Token + 群组编码 topic，推送给群内所有成员；
+                      多个群组用逗号分隔逐个发送）
+  5. custom         : 自定义 HTTP Webhook（POST JSON {"title":..., "content":...}）
 
 配置保存在本机 data/wechat_config.json（不入库，权限 0600），
 通过 Web 页面「微信推送配置」卡片维护；定时任务调用 send_daily_signal() 推送模拟信号。
@@ -32,7 +35,18 @@ CONFIG_PATH = Path(
 CHANNELS = {
     "wecom_bot": "企业微信群机器人",
     "serverchan": "Server酱（个人微信）",
+    "pushplus_direct": "PushPlus（一对一/好友）",
+    "pushplus": "PushPlus（一对多/群组）",
     "custom": "自定义 Webhook",
+}
+
+# 每个渠道的主凭据字段（第 0 个）与附属字段
+CHANNEL_FIELDS = {
+    "wecom_bot": ("webhook_url",),
+    "serverchan": ("send_key",),
+    "pushplus_direct": ("pushplus_token", "pushplus_to"),
+    "pushplus": ("pushplus_token", "pushplus_topic"),
+    "custom": ("custom_url",),
 }
 
 DEFAULT_CONFIG = {
@@ -41,11 +55,35 @@ DEFAULT_CONFIG = {
     "webhook_url": "",
     "send_key": "",
     "custom_url": "",
+    "pushplus_token": "",
+    "pushplus_to": "",
+    "pushplus_topic": "",
     "last_sent_at": None,
     "last_status": "",
 }
 
-_EDITABLE = ("enabled", "channel", "webhook_url", "send_key", "custom_url")
+_EDITABLE = (
+    "enabled", "channel", "webhook_url", "send_key", "custom_url",
+    "pushplus_token", "pushplus_to", "pushplus_topic",
+)
+
+# PushPlus 接口返回码说明（https://www.pushplus.plus/push2.html）
+PUSHPLUS_ERRORS = {
+    888: "积分不足，需充值",
+    900: "账号发送受限（请求次数过多）",
+    903: "无效的用户令牌",
+    905: "账户未实名认证，无法调用发送接口",
+}
+PUSHPLUS_URL = os.environ.get("PUSHPLUS_API_URL") or "https://www.pushplus.plus/send"
+
+
+def _pushplus_error(code, detail: str) -> str:
+    hint = PUSHPLUS_ERRORS.get(code) or PUSHPLUS_ERRORS.get(str(code), "")
+    return (
+        f"PushPlus 返回错误 code={code}"
+        + (f"（{hint}）" if hint else "")
+        + f"：{detail}"
+    )
 
 
 def load_config() -> dict:
@@ -78,6 +116,10 @@ def save_config(patch: dict) -> dict:
                 cfg[key] = str(val)
         else:
             s = str(val or "").strip()
+            if key in ("pushplus_topic", "pushplus_to"):
+                # 群组编码 / 好友令牌允许清空（逗号分隔多项并规范化）
+                cfg[key] = ",".join(x.strip() for x in s.split(",") if x.strip())
+                continue
             if not s or "****" in s:
                 continue  # 留空或脱敏值 = 保持原凭据不变
             cfg[key] = s
@@ -91,11 +133,10 @@ def save_config(patch: dict) -> dict:
 
 
 def clear_target() -> dict:
-    """清除当前渠道凭据。"""
+    """清除当前渠道凭据（PushPlus 同时清除好友令牌或群组编码）。"""
     cfg = load_config()
-    ch = cfg["channel"]
-    field = {"wecom_bot": "webhook_url", "serverchan": "send_key", "custom": "custom_url"}[ch]
-    cfg[field] = ""
+    for field in CHANNEL_FIELDS[cfg["channel"]]:
+        cfg[field] = ""
     cfg["enabled"] = False
     CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
     try:
@@ -115,16 +156,16 @@ def _mask(text: str) -> str:
 
 
 def public_config() -> dict:
-    """返回给前端的脱敏配置（不泄露完整 Webhook URL / SendKey）。"""
+    """返回给前端的脱敏配置（不泄露完整 Webhook URL / SendKey / Token）。"""
     cfg = load_config()
     ch = cfg["channel"]
-    field = {"wecom_bot": "webhook_url", "serverchan": "send_key", "custom": "custom_url"}[ch]
-    return {
+    target = _target_of(cfg)
+    data = {
         "enabled": cfg["enabled"],
         "channel": ch,
         "channels": CHANNELS,
-        "configured": bool(cfg[field]),
-        "masked_target": _mask(cfg[field]),
+        "configured": bool(target),
+        "masked_target": _mask(target),
         "last_sent_at": cfg["last_sent_at"],
         "last_status": cfg["last_status"],
         "config_file": (
@@ -132,12 +173,17 @@ def public_config() -> dict:
             if CONFIG_PATH.is_relative_to(config.BASE_DIR) else str(CONFIG_PATH)
         ),
     }
+    # PushPlus 一对一/一对多共用同一个 Token，切换通道时前端仍需显示其配置状态
+    data["pushplus_token_masked"] = _mask(cfg["pushplus_token"])
+    data["pushplus_configured"] = bool(cfg["pushplus_token"])
+    if ch in ("pushplus_direct", "pushplus"):
+        data["pushplus_to"] = cfg["pushplus_to"]
+        data["pushplus_topic"] = cfg["pushplus_topic"]
+    return data
 
 
 def _target_of(cfg: dict) -> str:
-    ch = cfg["channel"]
-    field = {"wecom_bot": "webhook_url", "serverchan": "send_key", "custom": "custom_url"}[ch]
-    return str(cfg.get(field) or "").strip()
+    return str(cfg.get(CHANNEL_FIELDS[cfg["channel"]][0]) or "").strip()
 
 
 def _http_post(url: str, body: bytes, content_type: str) -> tuple[bool, str]:
@@ -152,6 +198,25 @@ def _http_post(url: str, body: bytes, content_type: str) -> tuple[bool, str]:
         return False, f"HTTP {exc.code}: {exc.read().decode('utf-8', errors='replace')[:300]}"
     except (urllib.error.URLError, OSError, ValueError) as exc:
         return False, f"{type(exc).__name__}: {exc}"
+
+
+def _send_pushplus_once(body: dict, label: str) -> tuple[bool, str]:
+    """发一次 PushPlus 请求并解析返回码（code=200 仅代表请求已受理）。"""
+    ok, raw = _http_post(
+        PUSHPLUS_URL,
+        json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        "application/json; charset=utf-8",
+    )
+    if not ok:
+        return False, f"{label}：发送失败 {raw}"
+    try:
+        res = json.loads(raw)
+    except ValueError:
+        res = {}
+    code = res.get("code")
+    if code == 200 or str(code) == "200":
+        return True, f"{label}：请求已受理（流水号 {res.get('data', '')}）"
+    return False, f"{label}：{_pushplus_error(code, res.get('msg') or raw)}"
 
 
 def send_message(title: str, content: str, cfg: dict | None = None) -> dict:
@@ -194,6 +259,41 @@ def send_message(title: str, content: str, cfg: dict | None = None) -> dict:
                     ok, msg = False, f"Server酱返回错误：{res.get('message', raw)}"
             except ValueError:
                 pass
+    elif ch in ("pushplus_direct", "pushplus"):
+        # PushPlus 三种消息方式：不传 topic/to = 一对一发给自己；to = 好友消息；topic = 一对多群组消息。
+        # 官方限制 topic 与 to 不能共用（同时传入时优先 topic），因此按所选通道只传对应字段。
+        base = {
+            "token": target,
+            "title": title[:100],
+            "content": content[:6000],
+            "template": "markdown",
+        }
+        if ch == "pushplus_direct":
+            friends = [
+                x.strip() for x in str(cfg.get("pushplus_to") or "").split(",") if x.strip()
+            ]
+            body = dict(base)
+            if friends:
+                body["to"] = ",".join(friends)
+                label = f"好友消息（{len(friends)} 位）"
+            else:
+                label = "一对一（发给自己）"
+            ok, msg = _send_pushplus_once(body, label)
+        else:
+            topics = [
+                t.strip() for t in str(cfg.get("pushplus_topic") or "").split(",") if t.strip()
+            ] or [""]
+            ok, parts = True, []
+            for topic in topics:
+                body = dict(base)
+                if topic:
+                    body["topic"] = topic
+                one_ok, part = _send_pushplus_once(
+                    body, f"群组 {topic}" if topic else "一对一（发给自己）"
+                )
+                ok = ok and one_ok
+                parts.append(part)
+            msg = "；".join(parts)
     else:  # custom
         if not target.startswith(("http://", "https://")):
             return {"success": False, "message": "自定义 Webhook 需以 http(s):// 开头"}

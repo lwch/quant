@@ -2,8 +2,8 @@
 web.py - 本地 Web 回测界面后端
 
 启动（在本文件所在目录执行）：
-    python3 web.py            # 默认 http://127.0.0.1:5000
-    python3 web.py --port 8080
+    python3 web.py            # 默认 http://127.0.0.1:9000
+    python3 web.py --port 9000
 
 提供 REST API：
     GET  /api/config       策略列表、标的池、默认参数、数据状态
@@ -517,7 +517,7 @@ def api_wechat_send():
 def main():
     parser = argparse.ArgumentParser(description="ETF 量化交易系统 Web 界面")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=5000)
+    parser.add_argument("--port", type=int, default=9000)
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
     print(f"启动 Web 服务：http://{args.host}:{args.port}")

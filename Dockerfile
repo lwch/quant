@@ -1,6 +1,6 @@
 # 行业 ETF 量化回测系统
 # 构建：docker build -t quant-etf .
-# 运行：docker run -d --name quant-etf -p 8080:8080 quant-etf
+# 运行：docker run -d --name quant-etf -p 9000:9000 quant-etf
 FROM python:3.13-slim
 
 LABEL org.opencontainers.image.title="quant-etf" \
@@ -11,7 +11,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TZ=Asia/Shanghai \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PORT=8080 \
+    PORT=9000 \
     WECHAT_CONFIG_PATH=/app/config/wechat_config.json
 
 # 国内 pip 源（默认清华 TUNA，可构建时用 --build-arg 覆盖为阿里云等）
@@ -36,10 +36,10 @@ RUN groupadd --system quant && useradd --system --gid quant --home-dir /app quan
     && chown -R quant:quant /app/data /app/output /app/config
 USER quant
 
-EXPOSE 8080
+EXPOSE 9000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-    CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '8080') + '/api/health', timeout=3)"
+    CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '9000') + '/api/health', timeout=3)"
 
 # web.py 默认绑定 127.0.0.1，容器内需绑定 0.0.0.0 才能对外访问
-CMD ["sh", "-c", "exec python web.py --host 0.0.0.0 --port ${PORT:-8080}"]
+CMD ["sh", "-c", "exec python web.py --host 0.0.0.0 --port ${PORT:-9000}"]

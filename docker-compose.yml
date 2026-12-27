@@ -1,6 +1,6 @@
 # 行业 ETF 量化回测系统（推荐部署方式）
 # 启动：docker compose up -d --build
-# 访问：http://localhost:8080
+# 访问：http://localhost:9000
 #
 # 持久化说明：
 #   - wechat_config 卷保存页面填写的微信推送配置（容器内 /app/config/wechat_config.json），
@@ -15,17 +15,17 @@ services:
     container_name: quant-etf
     restart: unless-stopped
     ports:
-      - "${PORT:-8080}:8080"
+      - "${PORT:-9000}:9000"
     environment:
       TZ: Asia/Shanghai
-      PORT: "8080"
+      PORT: "9000"
       WECHAT_CONFIG_PATH: /app/config/wechat_config.json
     volumes:
       - wechat_config:/app/config
       - quant_cache:/app/data/cache
       - quant_output:/app/output
     healthcheck:
-      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '8080') + '/api/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '9000') + '/api/health', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3

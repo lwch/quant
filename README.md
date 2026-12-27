@@ -10,8 +10,8 @@
 git clone <仓库地址>
 cd quant
 python3 -m pip install -r requirements.txt
-python3 web.py --port 8080
-# 浏览器打开 http://127.0.0.1:8080
+python3 web.py --port 9000
+# 浏览器打开 http://127.0.0.1:9000
 ```
 
 > 命令行回测见下方「命令行（可选）」章节。`data/cache/`、`output/` 由程序生成并已加入 `.gitignore`，无需提交；首次运行会联网拉取行情并自动写入缓存。
@@ -223,9 +223,9 @@ STRATEGY_REGISTRY = {"my_strategy": MyStrategy}
 
 ```bash
 python3 -m pip install -r requirements.txt   # 或：pip install pandas numpy akshare flask
-python3 web.py --port 8080
-# 浏览器打开 http://127.0.0.1:8080
-# 注：macOS 的 AirPlay 接收器会占用 5000 端口，故改用 8080
+python3 web.py --port 9000
+# 浏览器打开 http://127.0.0.1:9000
+# 注：macOS 的 AirPlay 接收器会占用 5000 端口，故改用 9000
 ```
 
 - 默认已选中 `牛熊风格轮动(创业板↔银行)`，另可选 `月末再平衡(创业板+银行 0.5/0.5)`；两者可同时勾选对比。策略标签、参数提示均由 API 按当前白名单动态生成，换标的后自动更新。`ma_window`/`buffer`/权重等参数可直接在页面修改。
@@ -334,7 +334,7 @@ quant/                       # 仓库根目录 = 工作目录（模块平级导�
 **推荐用 `docker-compose.yml` 启动**（配置、缓存与报告自动持久化）：
 
 ```bash
-docker compose up -d --build       # 构建并后台启动，访问 http://localhost:8080
+docker compose up -d --build       # 构建并后台启动，访问 http://localhost:9000
 docker compose logs -f             # 查看日志
 docker compose restart             # 重启容器（配置保留）
 docker compose down                # 停止并移除容器，但保留命名卷（配置不丢）
@@ -346,7 +346,7 @@ Compose 通过三个命名卷持久化数据：`wechat_config:/app/config`（页
 若不用 Compose，直接用 `docker run` 时也应挂载配置卷，否则容器重建会丢失微信配置：
 
 ```bash
-docker run -d --name quant-etf -p 8080:8080 \
+docker run -d --name quant-etf -p 9000:9000 \
   -v quant_wechat_config:/app/config \
   -v quant_cache:/app/data/cache \
   -v quant_output:/app/output quant-etf
@@ -365,11 +365,11 @@ docker build -t quant-etf \
   --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple \
   --build-arg PIP_TRUSTED_HOST=mirrors.aliyun.com .
 
-# 启动 Web 服务，浏览器访问 http://localhost:8080
-docker run -d --name quant-etf -p 8080:8080 quant-etf
+# 启动 Web 服务，浏览器访问 http://localhost:9000
+docker run -d --name quant-etf -p 9000:9000 quant-etf
 
 # 持久化行情缓存与报告输出（容器中对应 /app/data/cache 与 /app/output）
-docker run -d --name quant-etf -p 8080:8080 \
+docker run -d --name quant-etf -p 9000:9000 \
   -v "$(pwd)/data/cache:/app/data/cache" \
   -v "$(pwd)/output:/app/output" quant-etf
 
@@ -382,7 +382,7 @@ docker logs -f quant-etf
 docker stop quant-etf
 ```
 
-说明：Web 服务在容器内固定监听 `0.0.0.0`，端口可通过环境变量 `PORT` 调整（默认 8080），例如 `docker run -e PORT=5000 -p 5000:5000 quant-etf`。容器以非 root 用户 `quant` 运行；若挂载宿主机目录，需确保该用户对目录有写权限。
+说明：Web 服务在容器内固定监听 `0.0.0.0`，端口可通过环境变量 `PORT` 调整（默认 9000），例如 `docker run -e PORT=5000 -p 5000:5000 quant-etf`。容器以非 root 用户 `quant` 运行；若挂载宿主机目录，需确保该用户对目录有写权限。
 
 ---
 

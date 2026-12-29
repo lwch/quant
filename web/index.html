@@ -773,11 +773,28 @@ function render(d){
     return '<div class="kpi"><div class="label">'+k.label+'</div><div class="value '+k.cls+'">'+k.value+'</div></div>';
   }).join('');
 
-  // 净值曲线
+  // 净值曲线：策略/专属基准在标的上市前为空仓平线，用 null 前置补齐让曲线从上市日起画
   var showMarkers = document.getElementById('withMarkers').checked;
-  var eqBaseDates = d.results[Object.keys(d.results)[0]].dates;
+  var rawDates = d.results[Object.keys(d.results)[0]].dates;
+  var curveItems = Object.keys(d.results).map(function(k){ return d.results[k]; })
+    .concat(d.benchmarks||[]);
+  function firstIdxFrom(dates, listedFrom){
+    if(!listedFrom) return 0;
+    for(var i=0;i<dates.length;i++){ if(dates[i]>=listedFrom) return i; }
+    return dates.length;
+  }
+  var axisStart = rawDates.length;
+  curveItems.forEach(function(c){
+    axisStart = Math.min(axisStart, firstIdxFrom(rawDates, c.listed_from));
+  });
+  var eqBaseDates = rawDates.slice(axisStart);
   var dateToIdx = {};
   eqBaseDates.forEach(function(dt,i){ dateToIdx[dt]=i; });
+  function curveFrom(c, arr){
+    var si = Math.max(firstIdxFrom(rawDates, c.listed_from), axisStart);
+    var out = new Array(si - axisStart).fill(null);
+    return out.concat(arr.slice(si));
+  }
   // 买入点按标的配色并显示简称（名称从白名单动态派生，不硬编码）
   var BUY_PALETTE = ['#c0392b', '#2980b9', '#8e44ad', '#16a085', '#e67e22'];
   var buyColor = {};
@@ -798,11 +815,11 @@ function render(d){
   }
   var eqSeries = Object.keys(d.results).map(function(k){
     var res = d.results[k];
-    return {name:LABELS[k]||k, type:'line', data:res.equity, showSymbol:false, lineStyle:{width:2}, z:3};
+    return {name:LABELS[k]||k, type:'line', data:curveFrom(res, res.equity), showSymbol:false, lineStyle:{width:2}, z:3};
   });
   (d.benchmarks||[]).forEach(function(b){
-    eqSeries.push({name:'基准·'+b.label, type:'line', data:b.equity, showSymbol:false,
-      lineStyle:{width:1.5,type:'dashed',opacity:.85}});
+    eqSeries.push({name:'基准·'+b.label, type:'line', data:curveFrom(b, b.equity), showSymbol:false,
+      connectNulls:false, lineStyle:{width:1.5,type:'dashed',opacity:.85}});
   });
   // 净值曲线只保留买入点：卖出点已在 K 线和操作详情中展示，避免曲线过于杂乱。
   // 买入点做成按标的独立的 scatter 系列，与图例项同名，点击「<简称>买入」即可显隐该标的买入点。
@@ -812,7 +829,7 @@ function render(d){
       var res = d.results[k];
       (res.trades||[]).forEach(function(t){
         if(t.side==='BUY' && dateToIdx[t.date]!==undefined){
-          buyPoints.push({t:t, xi:dateToIdx[t.date], y:res.equity[dateToIdx[t.date]]});
+          buyPoints.push({t:t, xi:dateToIdx[t.date], y:res.equity[dateToIdx[t.date]+axisStart]});
         }
       });
     });
@@ -873,18 +890,19 @@ function render(d){
 
   // 回撤曲线
   var ddSeries = Object.keys(d.results).map(function(k){
-    return {name:LABELS[k]||k, type:'line', data:d.results[k].drawdown, showSymbol:false,
+    var res = d.results[k];
+    return {name:LABELS[k]||k, type:'line', data:curveFrom(res, res.drawdown), showSymbol:false,
       areaStyle:{opacity:.1}, lineStyle:{width:1.5}};
   });
   (d.benchmarks||[]).forEach(function(b){
-    ddSeries.push({name:'基准·'+b.label, type:'line', data:b.drawdown, showSymbol:false,
+    ddSeries.push({name:'基准·'+b.label, type:'line', data:curveFrom(b, b.drawdown), showSymbol:false,
       lineStyle:{width:1.2,type:'dashed',opacity:.8}});
   });
   setChart('chartDrawdown', {
     tooltip:{trigger:'axis',valueFormatter:'{c}%'},
     legend:{data:ddSeries.map(function(s){return s.name;}),top:0,textStyle:{color:'#4e5969'}},
     grid:{left:'6%',right:'4%',top:44,bottom:'12%'},
-    xAxis:{type:'category',data:d.results[Object.keys(d.results)[0]].dates,axisLabel:{interval:Math.max(1,Math.floor(d.results[Object.keys(d.results)[0]].dates.length/8)),color:'#86909c'}},
+    xAxis:{type:'category',data:eqBaseDates,axisLabel:{interval:Math.max(1,Math.floor(eqBaseDates.length/8)),color:'#86909c'}},
     yAxis:{type:'value',name:'回撤(%)',max:0,axisLabel:{color:'#86909c'}},
     series:ddSeries
   });

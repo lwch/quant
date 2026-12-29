@@ -86,7 +86,22 @@ def _jsonable(obj):
     return obj
 
 
-def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = None) -> dict:
+def _inception_date(universe: dict, codes: list[str]) -> str | None:
+    """给定标的全部上市（首个有效收盘价）的交易日；用于裁掉上市前的空仓平线。"""
+    if not universe or not codes:
+        return None
+    dates = next(iter(universe.values())).index
+    ok = pd.Series(True, index=dates)
+    hit = False
+    for c in codes:
+        if c in universe:
+            ok &= universe[c]["close"].notna()
+            hit = True
+    return str(dates[ok][0].date()) if hit and ok.any() else None
+
+
+def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = None,
+                      listed_from: str | None = None) -> dict:
     eq = result["equity_curve"].astype(float)
     dd = result["daily"]["drawdown"].astype(float)
     metrics = analysis.compute_metrics(result)
@@ -202,6 +217,7 @@ def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = N
 
     return {
         "dates": [str(eq.index[i].date()) for i in idx],
+        "listed_from": listed_from,
         "equity": [round(float(eq.iloc[i]), 4) for i in idx],
         "drawdown": [round(float(dd.iloc[i]) * 100, 4) for i in idx],
         "monthly_holdings": {
@@ -334,12 +350,40 @@ def _run_backtest(payload: dict) -> dict:
 
     universe, meta = data.load_universe(valid, start, end)
 
+    # 单标的策略（如红利低波100高抛低吸）不需要标的上市前的空仓平线：
+    # 若所选策略全部为单标的策略，直接把回测区间收敛到这些标的都上市之后，
+    # 净值/回撤曲线、年化与超额指标均从真实可交易首日算起。
+    strat_params = payload.get("params") or {}
+    single_codes = [
+        str((strat_params.get(n) or config.STRATEGY_PARAMS.get(n, {})).get("code"))
+        for n in names
+        if "code" in (strat_params.get(n) or config.STRATEGY_PARAMS.get(n, {}))
+    ]
+    if single_codes and len(single_codes) == len(names):
+        inception = _inception_date(universe, single_codes)
+        if inception:
+            dates = next(iter(universe.values())).index
+            if pd.Timestamp(inception) > dates[0]:
+                universe = {c: df.loc[inception:].copy() for c, df in universe.items()}
+                meta["start"] = inception
+                meta["trading_days"] = len(universe[next(iter(universe))])
+
+    # 专属基准（如满仓红利低波100）同样记录上市日：多策略混跑时曲线从上市日起画，不补空仓平线
+    dedicated_bench_keys = {
+        s["key"] for s in benchmarks.benchmark_specs()
+        if s["key"] not in config.DEFAULT_BENCHMARK_KEYS
+    }
+    bench_specs = {s["key"]: s for s in benchmarks.benchmark_specs()}
+
     results = {}
+    listed_from = {}
     for name in names:
-        params = (payload.get("params") or {}).get(name)
+        params = strat_params.get(name)
         strat = strategies.build_strategy(name, params)
         bt = engine.BacktestEngine(universe, strat, trade_cfg, risk_cfg)
         results[name] = bt.run()
+        code = strat.params.get("code")
+        listed_from[name] = _inception_date(universe, [str(code)]) if code else None
 
     # 基准对照：按所选策略决定基准集合（专属基准策略只对比自身满仓持有）
     bench_keys = benchmarks.select_benchmark_keys(names)
@@ -359,16 +403,22 @@ def _run_backtest(payload: dict) -> dict:
                     trade_positions.add(int(loc[0]))
     if trade_positions:
         idx = np.union1d(idx, np.array(sorted(trade_positions), dtype=int))
-    serial_results = {n: _serialize_result(r, idx, valid) for n, r in results.items()}
+    serial_results = {
+        n: _serialize_result(r, idx, valid, listed_from.get(n)) for n, r in results.items()
+    }
 
     bm_labels = benchmarks.label_map()
     serial_benchmarks = []
     for key, res in bench_results.items():
         bq = res["equity_curve"].astype(float)
         bdd = res["daily"]["drawdown"].astype(float)
+        spec = bench_specs.get(key)
+        b_inception = (_inception_date(universe, list(spec["weights"]))
+                       if key in dedicated_bench_keys and spec else None)
         serial_benchmarks.append({
             "key": key,
             "label": bm_labels.get(key, key),
+            "listed_from": b_inception,
             "dates": [str(bq.index[i].date()) for i in idx],
             "equity": [round(float(bq.iloc[i]), 4) for i in idx],
             "drawdown": [round(float(bdd.iloc[i]) * 100, 4) for i in idx],

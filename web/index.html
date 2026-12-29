@@ -321,7 +321,8 @@ function loadConfig(){
       var params = '';
       var meta = s.param_meta || {};
       // 按逻辑顺序展示参数（API 的 JSON 会按字母序返回，这里重排更符合阅读习惯）
-      var PARAM_ORDER = ['ma_window','buffer','bull_code','bear_code','rebalance_days','slope_min','gap_max','weight_bull','weight_bear'];
+      var PARAM_ORDER = ['code','ma_window','low_bias','high_bias','min_weight','max_weight','step',
+        'buffer','bull_code','bear_code','rebalance_days','slope_min','gap_max','weight_bull','weight_bear'];
       var keys = Object.keys(s.params).sort(function(a,b){
         var ia = PARAM_ORDER.indexOf(a), ib = PARAM_ORDER.indexOf(b);
         return (ia<0?999:ia) - (ib<0?999:ib);

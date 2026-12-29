@@ -1,5 +1,5 @@
 """
-strategies.py - 策略框架（当前已清空，无内置策略）
+strategies.py - 策略框架与内置策略
 
 设计原则
 --------
@@ -8,10 +8,11 @@ strategies.py - 策略框架（当前已清空，无内置策略）
 3. 所有策略只能输出白名单内的 ETF 代码（引擎会二次校验）。
 4. 参数全部可配置，便于 walk-forward 调优。
 
-当前状态
---------
-内置策略已按用户要求全部删除。本文件仅保留 Strategy 基类与通用工具方法作为扩展框架，
-回测引擎（engine.py）、数据层（data.py）、分析层（analysis.py）均完整保留、可正常工作。
+当前内置策略
+------------
+- CycleRotation   ：牛熊风格轮动（创业板 ↔ 银行ETF）
+- MonthlyRebalance：月末固定权重再平衡（创业板 + 银行ETF）
+- DividendSwing   ：红利低波100ETF 均线偏离高抛低吸（含真实现金分红还原）
 
 如何新增策略
 ------------
@@ -260,6 +261,73 @@ class MonthlyRebalance(Strategy):
         return "月末再平衡，调回目标权重"
 
 
+class DividendSwing(Strategy):
+    """
+    红利低波100ETF 高抛低吸：按价格相对中期均线的偏离度分档加减仓。
+
+    逻辑（只用决策日及之前数据，无未来函数）：
+      1. 偏离度 bias = 收盘价 / MA(ma_window) - 1；低于均线越深越便宜，高于越多越贵。
+      2. 把 bias 在 [low_bias, high_bias] 之间线性映射到 [max_weight, min_weight]：
+         bias <= low_bias  → 满仓（max_weight，默认 100%）
+         bias >= high_bias → 底仓（min_weight，默认 60%）
+      3. 目标仓位按 step（默认 20%）离散成档位，只有偏离超过引擎 min_rebalance_diff
+         （默认总资产 2%）才真正成交，避免天天小幅买卖被手续费侵蚀。
+      4. 关闭个股止损：均值回归策略下跌是加仓机会，止损割肉会破坏低吸逻辑；
+         高位保留底仓而非清仓，既锁定部分利润，也避免单边上涨行情踏空、持续领取分红。
+      5. 除息日价格自然跳空由引擎按 config.ETF_DIVIDENDS 发放现金并下调成本，
+         除息后 bias 同步下移，现金分红自动用于低位加仓（分红再投入）。
+
+    参数：code=515100, ma_window=120, low_bias=-0.03, high_bias=0.10,
+          min_weight=0.6, max_weight=1.0, step=0.2, rebalance_days=1
+    """
+
+    name = "dividend_swing"
+    # 高抛低吸：跌了补仓而非止损割肉，故关闭个股止损
+    use_stop_loss = False
+
+    def __init__(self, params: dict | None = None):
+        super().__init__(params)
+        # 记录「触发减仓的信号日」偏离度，供次日成交时 describe_sell 输出准确原因
+        self._last_sell_bias: float | None = None
+
+    def generate(self, date, data, current_weights=None):
+        p = self.params
+        code = str(p["code"])
+        if code not in data:
+            return {}
+        s = data[code]["close"].dropna()
+        if s.empty:
+            return {}
+        ma_window = max(2, int(p["ma_window"]))
+        if len(s) < ma_window:
+            # 上市未满一个完整均线周期：直接持有，不做高抛低吸
+            self._last_sell_bias = None
+            return {code: 1.0}
+        ma = s.rolling(ma_window).mean().iloc[-1]
+        if not ma or pd.isna(ma) or ma <= 0:
+            return {}
+        bias = float(s.iloc[-1] / ma - 1.0)
+
+        lo, hi = float(p["low_bias"]), float(p["high_bias"])
+        mn, mx = max(0.0, float(p["min_weight"])), min(1.0, float(p["max_weight"]))
+        step = max(0.05, float(p["step"]))
+        level = (hi - bias) / (hi - lo) if hi > lo else 0.5
+        level = max(0.0, min(1.0, level))
+        raw = mn + (mx - mn) * level
+        wgt = round(raw / step) * step
+        wgt = max(mn, min(mx, wgt))
+        held = float((current_weights or {}).get(code, 0.0))
+        self._last_sell_bias = bias if wgt + 1e-6 < held else None
+        return {code: round(wgt, 4)} if wgt > 0 else {}
+
+    def describe_sell(self, date, code, target, held_value):
+        bias = self._last_sell_bias
+        ma_window = int(self.params["ma_window"])
+        if bias is not None:
+            return f"高抛减仓（偏离{ma_window}日线{bias*100:+.1f}%）"
+        return "策略调仓"
+
+
 # ---------------------------------------------------------------------------
 # 策略注册表
 # 新增策略后在此注册，例如：{"my_strategy": MyStrategy}
@@ -267,6 +335,7 @@ class MonthlyRebalance(Strategy):
 STRATEGY_REGISTRY: dict[str, type[Strategy]] = {
     "cycle_rotation": CycleRotation,
     "monthly_rebalance": MonthlyRebalance,
+    "dividend_swing": DividendSwing,
 }
 
 

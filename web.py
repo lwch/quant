@@ -52,6 +52,8 @@ def _sample_idx(n: int, max_points: int = 600) -> np.ndarray:
 def _strategy_label(key: str) -> str:
     """按策略参数里的标的代码动态生成中文标签，避免防御标的名硬编码。"""
     p = config.STRATEGY_PARAMS.get(key, {})
+    if key == "dividend_swing":
+        return f"{config.etf_short(p.get('code', ''))}高抛低吸"
     bull = config.etf_short(p.get("bull_code", ""))
     bear = config.etf_short(p.get("bear_code", ""))
     if not bull and not bear:

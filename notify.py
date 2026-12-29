@@ -326,7 +326,11 @@ def collect_daily_signal() -> dict:
     risk_cfg = dict(config.RISK_CONFIG)
     strategies_data = []
     as_of = ""
-    for name, label in (("cycle_rotation", "牛熊轮动"), ("monthly_rebalance", "月末再平衡")):
+    for name, label in (
+        ("cycle_rotation", "牛熊轮动"),
+        ("monthly_rebalance", "月末再平衡"),
+        ("dividend_swing", "红利低波100高抛低吸"),
+    ):
         sim = engine.SimAccount(universe, strategies.build_strategy(name), trade_cfg, risk_cfg)
         sig = sim.get_signal()
         as_of = as_of or sig["as_of"]
@@ -406,7 +410,7 @@ def build_daily_signal_html(d: dict | None = None) -> tuple[str, str]:
         f'数据截止 {esc(d["end"])} · {esc(d["source"])}</div>',
         "</div>",
     ]
-    palette = [("#1d4ed8", "#eff6ff"), ("#7c3aed", "#f5f3ff")]
+    palette = [("#1d4ed8", "#eff6ff"), ("#7c3aed", "#f5f3ff"), ("#0f766e", "#f0fdfa")]
     for idx, s in enumerate(d["strategies"]):
         accent, tint = palette[idx % len(palette)]
         targets_html = "".join(

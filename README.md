@@ -171,12 +171,13 @@ python3 web.py --port 9000
 | `all_dividend_swing` | 满仓红利低波100，高抛低吸策略的买入持有参照 | 515100 100% |
 
 > 基准权重与标签由 `config.py` 的 `BENCHMARKS` 生成，防御端代码引用 `STRATEGY_PARAMS` 的 `bear_code`，换标的时无需手改。
+> **专属基准**：`STRATEGY_BENCHMARKS` 为 `dividend_swing` 指定了 `all_dividend_swing`。当只勾选「红利低波100高抛低吸」时，基准集合与「超额」KPI 都自动收敛为「满仓红利低波100」，不与等权/创业板/银行作无关对照；同时勾选其他策略时恢复完整四条基准与默认主基准。
 
 **口径**：
 - 与策略共用同一回测引擎、交易成本（佣金/滑点/T+1）、初始资金与数据区间，可直接比较。
 - **关闭止损等主动风控**，保证基准是"不主动操作"的干净参照系。
 - 采用 point-in-time：标的上市前自动跳过，并在当日已上市标的之间归一化；所有标的都未上市时当日空仓。银行 ETF 于 2017-08 上市，上市前含它的基准自动跳过该段；"等权买入持有"全程为 50/50 并季度再平衡。
-- 主基准（`PRIMARY_BENCHMARK`）用于 KPI「超额(vs主基准)」与报告基准对比段落。Web 上可用"显示基准对照"勾选框整体开关。
+- 主基准（`PRIMARY_BENCHMARK`，默认 `equal_weight`）用于 KPI「超额(vs主基准)」与报告基准对比段落；选择专属基准策略时自动切换至其满仓持有基准，KPI 标签同步显示具体基准名。Web 上可用"显示基准对照"勾选框整体开关。
 
 **当前回测结果**（银行版，2012-01-01 ~ 2026-12-31，3634 个交易日，含费用）：
 
@@ -323,7 +324,7 @@ python3 cli.py sim --strategy cycle_rotation
 - `TRADE_CONFIG`：初始资金、佣金、滑点、最小交易单位
 - `RISK_CONFIG`：单标的上限、止损线、移动止盈回撤/冷却/高位门槛、最小调仓偏离（已移除持仓数与回撤熔断）；移动止盈由策略 `use_take_profit` 开关 + `take_profit_codes()` / `take_profit_target()` 钩子决定是否启用与切向何处，再平衡、高抛低吸与基准均关闭；止损范围由 `stop_loss_codes()` 钩子决定（轮动仅创业板，再平衡关闭）
 - `STRATEGY_PARAMS`：策略默认参数（**换标的第二处**：轮动/再平衡的 `bear_code`、高抛低吸的 `code`）；`web.py` 的 `_strategy_label()` 依此生成策略标签
-- `BENCHMARKS` / `PRIMARY_BENCHMARK`：四条基准的权重、再平衡频率与主基准；防御端代码引用 `STRATEGY_PARAMS` 的 `bear_code`，换标的自动跟随
+- `BENCHMARKS` / `PRIMARY_BENCHMARK` / `STRATEGY_BENCHMARKS`：四条基准的权重、再平衡频率、默认主基准与策略专属基准；防御端代码引用 `STRATEGY_PARAMS` 的 `bear_code`，换标的自动跟随
 - `ETF_DIVIDENDS`：现金分红事件表 `{code: [{ex_date, per_share}]}`，未复权行情回测时在除息日按份额入账（数据来自交易所分红公告）
 - `ETF_SPLITS`：份额拆分事件表 `{code: [{ex_date, ratio}]}`，`ratio` = 拆分后净值/拆分前净值（1:2 拆分即 0.5）。回测引擎在拆分日按 `ratio` 调整持仓份额（÷ratio）、成本与峰值（×ratio）；`config.split_adjust_lot()` 供 FIFO 盈亏配对跨拆分日换算；K 线由 `data.apply_splits()` 对拆分日前价格前复权，自带"已复权则跳过"检测
 

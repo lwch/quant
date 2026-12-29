@@ -341,8 +341,9 @@ def _run_backtest(payload: dict) -> dict:
         bt = engine.BacktestEngine(universe, strat, trade_cfg, risk_cfg)
         results[name] = bt.run()
 
-    # 多基准对照：与策略共用引擎/成本/初始资金，但不叠加主动风控（benchmarks 模块内部处理）
-    bench_results = (benchmarks.run_benchmarks(universe, trade_cfg)
+    # 基准对照：按所选策略决定基准集合（专属基准策略只对比自身满仓持有）
+    bench_keys = benchmarks.select_benchmark_keys(names)
+    bench_results = (benchmarks.run_benchmarks(universe, trade_cfg, keys=bench_keys)
                      if payload.get("with_benchmark", True) else {})
 
     idx = _sample_idx(len(next(iter(results.values()))["equity_curve"]))
@@ -374,8 +375,9 @@ def _run_backtest(payload: dict) -> dict:
             "metrics": analysis.compute_metrics(res),
         })
     # 保留主基准别名，供「超额(vs基准)」KPI 与旧版前端逻辑使用
+    primary_key = benchmarks.primary_benchmark_key(names)
     serial_benchmark = next(
-        (b for b in serial_benchmarks if b["key"] == config.PRIMARY_BENCHMARK), None
+        (b for b in serial_benchmarks if b["key"] == primary_key), None
     )
 
     # 对比表：策略行 + 基准行（基准标记为 is_benchmark，前端不参与最优策略排名）
@@ -439,6 +441,7 @@ def api_config():
         "etfs": [{"code": c, "name": n} for c, n in config.SECTOR_ETFS.items()],
         "benchmarks": [{"key": s["key"], "label": s["label"]} for s in benchmarks.benchmark_specs()],
         "primary_benchmark": config.PRIMARY_BENCHMARK,
+        "strategy_benchmarks": config.STRATEGY_BENCHMARKS,
         "defaults": {
             "start": config.DATA_CONFIG["start"],
             "end": config.DATA_CONFIG["end"],

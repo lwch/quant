@@ -9,11 +9,15 @@ benchmarks.py - 回测基准集合
    也不会被 analysis.compare 计入「最优策略」排名。
 3. 基准与策略共用同一套回测引擎、交易成本（佣金/滑点/T+1）、初始资金与数据区间，口径可比。
 
-当前三条基准（定义在 config.BENCHMARKS）
+当前四条基准（定义在 config.BENCHMARKS）
 ----------------------------------------
-  1. 等权买入持有：两只各 50%，季度再平衡（主基准）
+  1. 等权买入持有：创业板与防御端各 50%，季度再平衡（默认主基准）
   2. 满仓创业板：单押成长风格
   3. 满仓防御端：单押防御风格（标的由 STRATEGY_PARAMS 的 bear_code 决定，默认银行ETF）
+  4. 满仓红利低波100：单押 515100（dividend_swing 的专属基准）
+
+部分策略只需与自身的满仓持有对照（见 config.STRATEGY_BENCHMARKS），
+此时基准集合与「主基准」会随所选策略自动收敛，避免无关标的干扰。
 
 point-in-time 口径
 ------------------
@@ -55,9 +59,34 @@ def label_map() -> dict[str, str]:
     return {s["key"]: s["label"] for s in benchmark_specs()}
 
 
+def is_dedicated(strategy_names) -> bool:
+    """所选策略是否全部声明了专属基准（非空选择）。"""
+    names = list(strategy_names or [])
+    return bool(names) and all(n in config.STRATEGY_BENCHMARKS for n in names)
+
+
+def select_benchmark_keys(strategy_names=None) -> list[str]:
+    """按所选策略决定基准集合；无专属映射时返回全部基准。"""
+    all_keys = [s["key"] for s in benchmark_specs()]
+    if is_dedicated(strategy_names):
+        wanted: set[str] = set()
+        for name in strategy_names:
+            wanted.update(config.STRATEGY_BENCHMARKS[name])
+        return [k for k in all_keys if k in wanted]
+    return all_keys
+
+
+def primary_benchmark_key(strategy_names=None) -> str:
+    """KPI「超额(vs基准)」的参照：专属基准取第一条，否则用默认主基准。"""
+    keys = select_benchmark_keys(strategy_names)
+    if is_dedicated(strategy_names) and keys:
+        return keys[0]
+    return config.PRIMARY_BENCHMARK if config.PRIMARY_BENCHMARK in keys else (keys[0] if keys else config.PRIMARY_BENCHMARK)
+
+
 def run_benchmarks(universe: dict, trade_config: dict | None = None,
-                   risk_config: dict | None = None) -> dict[str, dict]:
-    """跑全部基准，返回 {key: 回测结果}，结果结构与策略回测完全一致。"""
+                   risk_config: dict | None = None, keys=None) -> dict[str, dict]:
+    """跑指定基准（默认全部），返回 {key: 回测结果}，结果结构与策略回测完全一致。"""
     tc = {**config.TRADE_CONFIG, **(trade_config or {})}
     rc = {
         **config.RISK_CONFIG,
@@ -67,8 +96,11 @@ def run_benchmarks(universe: dict, trade_config: dict | None = None,
         "max_single_weight": 1.0,
         **(risk_config or {}),
     }
+    allow = set(keys) if keys is not None else None
     results = {}
     for spec in benchmark_specs():
+        if allow is not None and spec["key"] not in allow:
+            continue
         strat = FixedWeightStrategy({
             "weights": spec["weights"],
             "rebalance_days": spec.get("rebalance_days", 60),

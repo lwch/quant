@@ -295,6 +295,30 @@ function fmtPct(x){ return (x*100).toFixed(2)+'%'; }
 function cls(x){ return x>0?'up':(x<0?'down':''); }
 function bestResult_div(d, key){ return d.results[key] ? (d.results[key].dividend_income||0) : 0; }
 
+// 基准集合随勾选策略自适应：专属基准策略（如红利低波高抛低吸）只对比自身满仓持有
+function benchKeysFor(sel){
+  var all = (CFG && CFG.benchmarks) ? CFG.benchmarks.map(function(b){return b.key;}) : [];
+  var map = (CFG && CFG.strategy_benchmarks) || {};
+  if(sel.length && sel.every(function(k){return !!map[k];})){
+    var want = {};
+    sel.forEach(function(k){ (map[k]||[]).forEach(function(b){ want[b]=1; }); });
+    return all.filter(function(k){ return want[k]; });
+  }
+  return all;
+}
+function updateBenchHint(){
+  if(!CFG || !CFG.benchmarks) return;
+  var sel = [];
+  document.querySelectorAll('#stratList .strat-item input[type=checkbox]:checked').forEach(function(c){
+    var k = c.closest('.strat-item').querySelector('.pkey');
+    if(k) sel.push(k.textContent.trim());
+  });
+  var bmap = {};
+  CFG.benchmarks.forEach(function(b){ bmap[b.key] = b.label; });
+  var labels = benchKeysFor(sel).map(function(k){ return bmap[k] || k; });
+  document.getElementById('benchHint').textContent = '显示基准对照（'+(labels.join('/')||'无')+'）';
+}
+
 function loadConfig(){
   fetch('/api/config').then(function(r){return r.json();}).then(function(cfg){
     CFG = cfg;
@@ -343,7 +367,7 @@ function loadConfig(){
       div.innerHTML = '<div class="top"><input type="checkbox" '+(idx===0?'checked':'')+'><span class="pname">'+s.label+'</span><span class="pkey">'+s.key+'</span></div>'+
         '<div class="param-box">'+params+'</div>';
       var cb = div.querySelector('input[type=checkbox]');
-      cb.addEventListener('change', function(){ div.className = 'strat-item' + (cb.checked?' on':''); });
+      cb.addEventListener('change', function(){ div.className = 'strat-item' + (cb.checked?' on':''); updateBenchHint(); });
       sl.appendChild(div);
     });
     // 顶部标的池标签（按白名单动态生成）
@@ -351,11 +375,8 @@ function loadConfig(){
       var ht = document.getElementById('headerTag');
       if(ht) ht.textContent = cfg.etfs.map(function(e){return e.name;}).join(' + ')+' · 本地引擎';
     }
-    // 基准对照提示文字（按 API 返回的基准标签动态生成）
-    if(cfg.benchmarks && cfg.benchmarks.length){
-      var bLabels = cfg.benchmarks.map(function(b){return b.label;}).join('/');
-      document.getElementById('benchHint').textContent = '显示基准对照（'+bLabels+'）';
-    }
+    // 基准对照提示文字（按当前勾选策略与 API 返回的基准动态生成）
+    updateBenchHint();
     // ETF 网格
     var eg = document.getElementById('etfGrid');
     eg.innerHTML = '';
@@ -743,7 +764,8 @@ function render(d){
     {label:'年化收益', value:fmtPct(best.annual_return), cls:cls(best.annual_return)},
     {label:'夏普比率', value:best.sharpe.toFixed(2), cls:''},
     {label:'最大回撤', value:fmtPct(best.max_drawdown), cls:'down'},
-    {label:'超额(vs主基准)', value:excess!==null?fmtPct(excess):'—', cls:excess!==null?cls(excess):''},
+    {label:'超额(vs'+(d.benchmark?d.benchmark.label:'主基准')+')',
+     value:excess!==null?fmtPct(excess):'—', cls:excess!==null?cls(excess):''},
     {label:'计入分红(元)', value:'¥'+Number(bestResult_div(d,bestKey)).toLocaleString(), cls:'up'}
   ];
   document.getElementById('kpis').innerHTML = kpis.map(function(k){

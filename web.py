@@ -442,6 +442,7 @@ def api_config():
         "benchmarks": [{"key": s["key"], "label": s["label"]} for s in benchmarks.benchmark_specs()],
         "primary_benchmark": config.PRIMARY_BENCHMARK,
         "strategy_benchmarks": config.STRATEGY_BENCHMARKS,
+        "default_benchmark_keys": list(config.DEFAULT_BENCHMARK_KEYS),
         "defaults": {
             "start": config.DATA_CONFIG["start"],
             "end": config.DATA_CONFIG["end"],

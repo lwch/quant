@@ -304,7 +304,8 @@ function benchKeysFor(sel){
     sel.forEach(function(k){ (map[k]||[]).forEach(function(b){ want[b]=1; }); });
     return all.filter(function(k){ return want[k]; });
   }
-  return all;
+  var def = (CFG && CFG.default_benchmark_keys) || all;
+  return all.filter(function(k){ return def.indexOf(k)>=0; });
 }
 function updateBenchHint(){
   if(!CFG || !CFG.benchmarks) return;

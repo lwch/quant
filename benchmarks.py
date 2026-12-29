@@ -66,14 +66,15 @@ def is_dedicated(strategy_names) -> bool:
 
 
 def select_benchmark_keys(strategy_names=None) -> list[str]:
-    """按所选策略决定基准集合；无专属映射时返回全部基准。"""
+    """按所选策略决定基准集合；无策略信息时用默认三条基准（不含红利低波）。"""
     all_keys = [s["key"] for s in benchmark_specs()]
     if is_dedicated(strategy_names):
         wanted: set[str] = set()
         for name in strategy_names:
             wanted.update(config.STRATEGY_BENCHMARKS[name])
         return [k for k in all_keys if k in wanted]
-    return all_keys
+    default = set(config.DEFAULT_BENCHMARK_KEYS)
+    return [k for k in all_keys if k in default]
 
 
 def primary_benchmark_key(strategy_names=None) -> str:
@@ -86,7 +87,7 @@ def primary_benchmark_key(strategy_names=None) -> str:
 
 def run_benchmarks(universe: dict, trade_config: dict | None = None,
                    risk_config: dict | None = None, keys=None) -> dict[str, dict]:
-    """跑指定基准（默认全部），返回 {key: 回测结果}，结果结构与策略回测完全一致。"""
+    """跑指定基准（默认只跑默认基准集合），返回 {key: 回测结果}，结果与策略回测同构。"""
     tc = {**config.TRADE_CONFIG, **(trade_config or {})}
     rc = {
         **config.RISK_CONFIG,
@@ -96,7 +97,7 @@ def run_benchmarks(universe: dict, trade_config: dict | None = None,
         "max_single_weight": 1.0,
         **(risk_config or {}),
     }
-    allow = set(keys) if keys is not None else None
+    allow = set(select_benchmark_keys() if keys is None else keys)
     results = {}
     for spec in benchmark_specs():
         if allow is not None and spec["key"] not in allow:

@@ -292,10 +292,16 @@ BENCHMARKS: list[dict] = [
 # 主基准：KPI「超额(vs基准)」与报告基准对比段落以此为参照
 PRIMARY_BENCHMARK = "equal_weight"
 
-# 策略专属基准：当所选策略全部在此表中时，基准对照只使用其专属基准，
-# 且该基准同时作为「超额(vs基准)」的参照；否则使用上面的全部基准与主基准。
+# 默认基准：牛熊轮动、月末再平衡与 CLI/报告使用；红利低波100高抛低吸不在此列
+DEFAULT_BENCHMARK_KEYS = ("equal_weight", "all_growth", "all_defensive")
+
+# 策略专属基准：按所选策略决定基准集合（并集），首条作为「超额(vs基准)」的参照
+# 轮动/再平衡只对照创业板和银行相关的三条基准，不引入红利低波；
+# 红利低波100高抛低吸只对照自身的满仓持有。
 STRATEGY_BENCHMARKS: dict[str, tuple[str, ...]] = {
-    "dividend_swing": ("all_dividend_swing",),  # 红利低波100高抛低吸只需对比满仓持有
+    "cycle_rotation": DEFAULT_BENCHMARK_KEYS,
+    "monthly_rebalance": DEFAULT_BENCHMARK_KEYS,
+    "dividend_swing": ("all_dividend_swing",),
 }
 
 

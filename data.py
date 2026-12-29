@@ -68,6 +68,48 @@ def fetch_akshare(code: str, start: str, end: str, adjust: str = "hfq") -> pd.Da
     return _normalize(raw)
 
 
+def fetch_open_fund(code: str, start: str = "2000-01-01", end: str = "2100-01-01") -> pd.DataFrame:
+    """
+    从 akshare 拉取场外开放式基金全历史净值，并还原为「分红再投复权净值」。
+
+    场外基金无盘中 OHLC，只有每日单位净值/累计净值：
+      - 单位净值：除息日会自然下跌，反映现金分红离场；
+      - 累计净值：单位净值 + 累计每份分红（不加再投）；
+      - 两者差值 d = 累计净值 - 单位净值，其日增量 Δd 即当日每份分红。
+
+    按每日总回报率 r_t = (单位净值_t + Δd_t) / 单位净值_{t-1} - 1 连乘，
+    得到分红再投口径的复权净值，作为回测成交价与 K 线展示价。
+    其 open/high/low/close 均为当日复权净值，volume=1 表示当日已公布净值（供引擎
+    判断是否可申赎；未公布净值的交易日由估值前向填充但不成交）；按 T+1 日净值成交。
+    """
+    import akshare as ak
+
+    unit = ak.fund_open_fund_info_em(symbol=str(code), indicator="单位净值走势")
+    cum = ak.fund_open_fund_info_em(symbol=str(code), indicator="累计净值走势")
+    if unit is None or unit.empty or cum is None or cum.empty:
+        raise ValueError(f"akshare 未返回 {code} 的基金净值数据")
+    df = unit.merge(cum, on="净值日期", how="inner")
+    df["净值日期"] = pd.to_datetime(df["净值日期"])
+    df = df.set_index("净值日期").sort_index()
+    for col in ("单位净值", "累计净值"):
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    df = df.dropna(subset=["单位净值", "累计净值"])
+    df = df[df["单位净值"] > 0]
+    if df.empty:
+        raise ValueError(f"{code} 的净值数据为空")
+
+    dividend = (df["累计净值"] - df["单位净值"]).diff().fillna(0.0).clip(lower=0.0)
+    total_ret = (df["单位净值"] + dividend) / df["单位净值"].shift(1) - 1.0
+    total_ret = total_ret.fillna(0.0).clip(lower=-0.99)
+    nav = float(df["单位净值"].iloc[0]) * (1.0 + total_ret).cumprod()
+    out = pd.DataFrame({
+        "open": nav, "high": nav, "low": nav, "close": nav,
+        "volume": 1.0,  # 1 = 当日已公布净值，可申赎；0 = 未公布净值（仅估值填充）
+    }, index=df.index)
+    out.index.name = "date"
+    return out.loc[(out.index >= pd.Timestamp(start)) & (out.index <= pd.Timestamp(end))]
+
+
 def _sina_symbol(code: str) -> str:
     """新浪 ETF 代码前缀：5/6 开头为沪市，1/0/3 开头为深市。"""
     code = str(code)
@@ -148,14 +190,19 @@ def load_full_history(code: str) -> tuple[pd.DataFrame, str]:
     cached = _read_cache(code)
     if cached is not None and not cached.empty:
         return cached, _read_source_map().get(code, "cache")
-    # 无缓存时拉新浪全历史（稳定、不受东财限流影响）
-    raw = fetch_sina(code, "2000-01-01", "2100-01-01")
+    # 场外基金走净值接口；ETF 走新浪全历史（稳定、不受东财限流影响）
+    if config.is_fund(code):
+        raw = fetch_open_fund(code)
+        source = "fund_nav"
+    else:
+        raw = fetch_sina(code, "2000-01-01", "2100-01-01")
+        source = "sina"
     if config.DATA_CONFIG["use_cache"]:
         _write_cache(code, raw)
         source_map = _read_source_map()
-        source_map[code] = "sina"
+        source_map[code] = source
         _write_source_map(source_map)
-    return raw, "sina"
+    return raw, source
 
 
 def to_qfq(
@@ -179,6 +226,9 @@ def to_qfq(
     """
     if df is None or df.empty:
         return df
+    # 场外基金净值本身已是分红再投复权口径，无需二次复权
+    if config.is_fund(code):
+        return df.copy()
     # 先还原份额拆分（如 512800 的 1:2 拆分），再处理现金分红
     out = apply_splits(df, code)
     events = dividends if dividends is not None else config.ETF_DIVIDENDS.get(str(code), [])
@@ -277,12 +327,17 @@ def generate_synthetic(
         ret = beta * market + idio + drift
 
         close = 100.0 * np.exp(np.cumsum(ret))
-        # 用日内波动构造 open/high/low
-        intraday = np.abs(rng.normal(0, 0.006, n))
-        open_ = close * (1 + rng.normal(0, 0.003, n))
-        high = np.maximum(open_, close) * (1 + intraday)
-        low = np.minimum(open_, close) * (1 - intraday)
-        volume = rng.integers(2_000_00, 2_000_000, n).astype(float)
+        if config.is_fund(i_code := codes[i]):
+            # 场外基金只有日净值，无盘中波动与成交量（volume=1 表示当日净值已公布）
+            open_ = high = low = close
+            volume = np.ones(n, dtype=float)
+        else:
+            # 用日内波动构造 open/high/low
+            intraday = np.abs(rng.normal(0, 0.006, n))
+            open_ = close * (1 + rng.normal(0, 0.003, n))
+            high = np.maximum(open_, close) * (1 + intraday)
+            low = np.minimum(open_, close) * (1 - intraday)
+            volume = rng.integers(2_000_00, 2_000_000, n).astype(float)
 
         data[code] = pd.DataFrame(
             {"open": open_, "high": high, "low": low, "close": close, "volume": volume},
@@ -342,8 +397,15 @@ def load_universe(
                 df = cached.loc[(cached.index >= start) & (cached.index <= end)]
                 fetch_log[code] = source_map.get(code, "cache")
         if df is None:
+            if config.is_fund(code):
+                # 场外基金：按日净值拉取并还原分红再投复权净值
+                try:
+                    raw_full = fetch_open_fund(code)
+                    fetch_log[code] = "fund_nav"
+                except Exception as exc:  # noqa: BLE001
+                    errors[code] = f"{type(exc).__name__}: {exc}"
             # 优先东财前复权；一旦触发限流，后续标的直接走新浪，避免延长封禁
-            if not eastmoney_blocked:
+            elif not eastmoney_blocked:
                 try:
                     raw_full = fetch_akshare(code, start, end, cfg["adjust"])
                     fetch_log[code] = "akshare_hfq"
@@ -383,6 +445,10 @@ def load_universe(
     used = set(fetch_log.values())
     if "synthetic" in used:
         source = "synthetic" if len(used) == 1 else "mixed_with_synthetic"
+    elif "fund_nav" in used and len(used) == 1:
+        source = "fund_nav"
+    elif "fund_nav" in used and ("sina" in used or "akshare_hfq" in used):
+        source = "mixed"
     elif "sina" in used and "akshare_hfq" in used:
         source = "mixed"
     elif "sina" in used:
@@ -405,9 +471,20 @@ def load_universe(
     for df in data.values():
         idx = df.index
         all_dates = idx if all_dates is None else all_dates.union(idx)
+    # 场外基金只按交易日公布净值；若用户只勾选基金，仍需以 A 股交易日历为基准对齐，
+    # 否则「仅勾选基金」与「全标的」的净值披露日集合不同，会算出不一致的回测结果。
+    if any(config.is_fund(c) for c in valid):
+        cal = _read_cache("159915")
+        if cal is None or cal.empty:
+            cal = _read_cache("512800")
+        if cal is not None and not cal.empty:
+            cal_idx = cal.index[(cal.index >= req_start) & (cal.index <= req_end)]
+            all_dates = cal_idx if all_dates is None else all_dates.union(cal_idx)
     all_dates = pd.DatetimeIndex(sorted(all_dates)) if all_dates is not None else pd.DatetimeIndex([])
-    # 价格前向填充（上市后遇停牌仍有价用于估值），成交量填 0；上市前的开头仍为 NaN，
-    # 由引擎/策略跳过，绝不构造不存在的历史价格。
+    # 价格前向填充（上市后遇停牌/基金未公布净值仍有价用于估值），成交量填 0；
+    # 上市前的开头仍为 NaN，由引擎/策略跳过，绝不构造不存在的历史价格。
+    # 场外基金用 volume=1 标记「当日已公布净值」：未公布的交易日（如建仓期按周披露）
+    # 只沿用上一净值估值，不允许按旧净值申赎；引擎据此跳过这些日期的成交。
     aligned = {}
     for c, df in data.items():
         d = df.reindex(all_dates)
@@ -431,6 +508,8 @@ def load_universe(
         "fetch_log": fetch_log,
         "is_synthetic": "synthetic" in used,
         "adjust_note": (
+            "场外基金分红再投复权净值，按 T+1 日净值成交（无盘中滑点）。"
+            if "fund_nav" in used else
             "未复权价格（新浪源），分红除权日可能出现价格跳空。"
             if "sina" in used else
             "前复权价格（东财源）。" if "akshare_hfq" in used else "本地缓存数据。"

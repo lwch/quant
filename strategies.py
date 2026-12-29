@@ -12,7 +12,7 @@ strategies.py - 策略框架与内置策略
 ------------
 - CycleRotation   ：牛熊风格轮动（创业板 ↔ 银行ETF）
 - MonthlyRebalance：月末固定权重再平衡（创业板 + 银行ETF）
-- DividendSwing   ：红利低波100ETF 均线偏离高抛低吸（含真实现金分红还原）
+- DividendSwing   ：红利低波100基金（008115）均线偏离高抛低吸（分红再投复权净值）
 
 如何新增策略
 ------------
@@ -61,7 +61,7 @@ class Strategy(ABC):
 
     def __init__(self, params: dict | None = None):
         defaults = config.STRATEGY_PARAMS.get(self.name, {})
-        self.params = {**defaults, **(params or {})}
+        self.params = config.normalize_params({**defaults, **(params or {})})
 
     @abstractmethod
     def generate(
@@ -263,22 +263,23 @@ class MonthlyRebalance(Strategy):
 
 class DividendSwing(Strategy):
     """
-    红利低波100ETF 高抛低吸：按价格相对中期均线的偏离度分档加减仓。
+    红利低波100基金（008115）高抛低吸：按净值相对中期均线的偏离度分档加减仓。
 
     逻辑（只用决策日及之前数据，无未来函数）：
       1. 偏离度 bias = 收盘价 / MA(ma_window) - 1；低于均线越深越便宜，高于越多越贵。
       2. 把 bias 在 [low_bias, high_bias] 之间线性映射到 [max_weight, min_weight]：
          bias <= low_bias  → 满仓（max_weight，默认 100%）
          bias >= high_bias → 底仓（min_weight，默认 60%）
-      3. 目标仓位按 step（默认 20%）离散成档位，只有偏离超过引擎 min_rebalance_diff
-         （默认总资产 2%）才真正成交，避免天天小幅买卖被手续费侵蚀。
+      3. 目标仓位按 step（默认 20%）离散成档位，并叠加 hysteresis 滞回带
+         （默认 0.02：偏离度需越过相邻档位边界 2 个百分点才换档），配合引擎
+         min_rebalance_diff（总资产 2%），避免在均线附近来回加减仓。
       4. 关闭个股止损：均值回归策略下跌是加仓机会，止损割肉会破坏低吸逻辑；
          高位保留底仓而非清仓，既锁定部分利润，也避免单边上涨行情踏空、持续领取分红。
-      5. 除息日价格自然跳空由引擎按 config.ETF_DIVIDENDS 发放现金并下调成本，
-         除息后 bias 同步下移，现金分红自动用于低位加仓（分红再投入）。
+      5. 场外基金分红已通过「分红再投复权净值」逐日反映在净值曲线中，无需
+         额外现金入账；C 类管理费/托管费/销售服务费已含在净值，持有满 7 天免赎回费。
 
-    参数：code=515100, ma_window=120, low_bias=-0.03, high_bias=0.10,
-          min_weight=0.6, max_weight=1.0, step=0.2, rebalance_days=1
+    参数：code=008115, ma_window=120, low_bias=-0.03, high_bias=0.10,
+          min_weight=0.6, max_weight=1.0, step=0.2, hysteresis=0.02, rebalance_days=1
     """
 
     name = "dividend_swing"
@@ -317,6 +318,19 @@ class DividendSwing(Strategy):
         wgt = round(raw / step) * step
         wgt = max(mn, min(mx, wgt))
         held = float((current_weights or {}).get(code, 0.0))
+
+        # 档位滞回：以当前持仓档位为中心建立 ±(0.5 + hyst) 档的死区，
+        # 只有偏离度越过相邻档位边界达到 hysteresis 才换档，避免边界附近反复买卖。
+        # 场外基金零申赎费时边界往返尤其明显，滞回可显著降换手且提升收益/夏普。
+        hyst = float(p.get("hysteresis", 0.0))
+        if hyst > 0 and held > 0 and hi > lo:
+            span = (mx - mn) / step
+            idx = max(0.0, min(span, level * span))
+            cur_idx = max(0.0, min(span, (held - mn) / step))
+            band = 0.5 + hyst / (hi - lo) * span
+            if idx <= cur_idx + band and idx >= cur_idx - band:
+                wgt = held
+
         self._last_sell_bias = bias if wgt + 1e-6 < held else None
         return {code: round(wgt, 4)} if wgt > 0 else {}
 

@@ -120,7 +120,7 @@ def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = N
             div_rows.append({
                 "date": str(row["date"].date()) if hasattr(row["date"], "date") else str(row["date"]),
                 "code": row["code"], "name": row["name"],
-                "shares": int(row["shares"]), "per_share": round(float(row["per_share"]), 4),
+                "shares": round(float(row["shares"]), 2), "per_share": round(float(row["per_share"]), 4),
                 "income": round(float(row["income"]), 2),
             })
 
@@ -282,7 +282,8 @@ def _kline_payload(code: str, start: str, end: str) -> dict:
         "name": config.SECTOR_ETFS[code],
         "dates": dates,
         "ohlc": ohlc,                       # [open, close, low, high] —— ECharts candlestick 顺序
-        "volume": [round(float(v), 2) for v in df["volume"].astype(float)],
+        "volume": ([0.0] * len(df)) if config.is_fund(code)
+                  else [round(float(v), 2) for v in df["volume"].astype(float)],
         "ma": ma,
         "ma_bull": str(ma_bull),            # 牛熊分界均线窗口，供 K 线图动态显示
         "macd": macd,                       # {'dif','dea','hist'}，MACD(12,26,9)
@@ -348,12 +349,23 @@ def _run_backtest(payload: dict) -> dict:
         if key in payload:
             risk_cfg[key] = float(payload[key])
 
+    raw_params = payload.get("params") or {}
+    strat_params = {n: config.normalize_params(raw_params.get(n)) for n in names}
+
+    # 单标的策略所需标的必须存在于行情集中，即使用户在标的池里取消勾选
+    for n in names:
+        for key in config.CODE_PARAM_KEYS:
+            c = (strat_params.get(n) or {}).get(key)
+            if c:
+                c = config.normalize_code(c)
+                if c in config.SECTOR_ETFS and c not in valid:
+                    valid.append(c)
+
     universe, meta = data.load_universe(valid, start, end)
 
     # 单标的策略（如红利低波100高抛低吸）不需要标的上市前的空仓平线：
     # 若所选策略全部为单标的策略，直接把回测区间收敛到这些标的都上市之后，
     # 净值/回撤曲线、年化与超额指标均从真实可交易首日算起。
-    strat_params = payload.get("params") or {}
     single_codes = [
         str((strat_params.get(n) or config.STRATEGY_PARAMS.get(n, {})).get("code"))
         for n in names

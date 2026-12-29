@@ -257,7 +257,7 @@ def generate_report(results: dict, meta: dict, signals: dict | None = None,
         total_div += float(res.get("dividend_income", 0.0))
         rows = "".join(
             f"<tr><td class='name'>{str(r['date'].date()) if hasattr(r['date'],'date') else r['date']}</td>"
-            f"<td>{r['code']} {r['name']}</td><td>{int(r['shares']):,}</td>"
+            f"<td>{r['code']} {r['name']}</td><td>{float(r['shares']):,.2f}</td>"
             f"<td>{r['per_share']:.4f}</td><td class='up'>¥{r['income']:,.2f}</td></tr>"
             for _, r in d.iterrows()
         )

@@ -128,7 +128,7 @@ header .tag{font-size:12px;color:var(--muted)}
       <input type="number" id="capital" value="1000000" min="10000" step="10000">
     </div>
     <div class="field">
-      <label>标的池（ETF 白名单，默认全选）</label>
+      <label>标的池（白名单，默认全选）</label>
       <div id="etfGrid" class="etf-grid"></div>
     </div>
     <div class="field">
@@ -165,7 +165,12 @@ header .tag{font-size:12px;color:var(--muted)}
       <div class="muted" id="klineFoot" style="margin-top:6px"></div>
     </div>
     <div class="card">
-      <h2>📊 ETF 走势对比 <span id="compareNote" class="muted"></span></h2>
+      <h2>📊 ETF 走势对比 <span id="compareNote" class="muted"></span>
+        <select id="compareScale" title="切换上下两图的刻度方式" style="float:right;width:auto;padding:5px 10px;font-size:12px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink)">
+          <option value="separate" selected>独立刻度（放大银行波动）</option>
+          <option value="shared">共同刻度（直比涨幅）</option>
+        </select>
+      </h2>
       <div id="chartCompare" class="chart" style="height:440px"></div>
       <div class="muted" id="compareFoot" style="margin-top:6px"></div>
     </div>
@@ -273,7 +278,8 @@ header .tag{font-size:12px;color:var(--muted)}
       <div id="divSection"></div>
       <div class="card">
         <div class="muted">
-          <b>回测口径</b>：t 日收盘生成信号，t+1 开盘成交 · A股 T+1 · 佣金万2.5(最低5元) · 滑点万5 · ETF 免印花税。
+          <b>回测口径</b>：t 日收盘生成信号，t+1 开盘成交 · A股 T+1 · 佣金万2.5(最低5元) · 滑点万5 · ETF 免印花税；
+          场外基金（008115）按分红再投复权净值、t+1 日净值成交，0 申购费，持有满 7 天免赎回费（7 天内 1.5%）。
           <br><b>免责声明</b>：以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。市场有风险，投资需谨慎。过往表现不预示未来收益。
         </div>
       </div>
@@ -362,7 +368,9 @@ function loadConfig(){
           '<div class="param-label-row"><label>'+label+'</label>'+
             '<span class="param-help" data-label="'+label+'" data-key="'+k+'" data-hint="'+hint+'" data-desc="'+desc+'">?</span>'+
           '</div>'+
-          '<input type="number" step="any" data-param="'+k+'" value="'+s.params[k]+'">'+
+          (k==='code'||k==='bull_code'||k==='bear_code'
+            ? '<input type="text" inputmode="numeric" data-param="'+k+'" data-code="1" value="'+s.params[k]+'">'
+            : '<input type="number" step="any" data-param="'+k+'" value="'+s.params[k]+'">')+
           '</div>';
       });
       div.innerHTML = '<div class="top"><input type="checkbox" '+(idx===0?'checked':'')+'><span class="pname">'+s.label+'</span><span class="pkey">'+s.key+'</span></div>'+
@@ -620,7 +628,11 @@ function collectPayload(){
     var key = item.querySelector('.pkey').textContent;
     strategies.push(key);
     var p = {};
-    item.querySelectorAll('[data-param]').forEach(function(inp){ p[inp.getAttribute('data-param')] = parseFloat(inp.value); });
+    item.querySelectorAll('[data-param]').forEach(function(inp){
+      var k = inp.getAttribute('data-param');
+      // 标的代码保留字符串，避免 parseFloat("008115") 丢掉前导零变成 8115
+      p[k] = inp.getAttribute('data-code') === '1' ? inp.value.trim() : parseFloat(inp.value);
+    });
     params[key] = p;
   });
   var codes = [];
@@ -800,7 +812,7 @@ function render(d){
   var buyColor = {};
   (d.codes||[]).forEach(function(c,i){ buyColor[c] = BUY_PALETTE[i % BUY_PALETTE.length]; });
   function buyShort(c){
-    return (d.etf_names && d.etf_names[c] ? d.etf_names[c] : c).replace(/ETF/g,'');
+    return (d.etf_names && d.etf_names[c] ? d.etf_names[c] : c).replace(/ETF|基金/g,'');
   }
   function buyColorOf(c){ return buyColor[c] || '#c0392b'; }
   // 标签防重叠：全图共享已标注位置，过密时仅隐藏文字，三角形与悬停信息仍保留
@@ -876,7 +888,11 @@ function render(d){
     buyCodes.forEach(function(c){
       var nm = buyShort(c)+'买入';
       var col = buyColorOf(c);
-      eqLegend.push({name:nm, icon:'triangle', itemStyle:{color:col}, textStyle:{color:col}});
+      // 仅缩小顶部图例栏的买入三角（保持原实心 + 标的配色文字）；曲线上的散点标记不变
+      // 内置 icon:'triangle' 会忽略图例项 itemWidth/itemHeight；
+      // 用一条不可见的零面积线撑满 25x14 图例框，只让三角占其中一小块，从而实现缩小
+      eqLegend.push({name:nm, icon:'path://M0,0 L25,14 M20,3.5 L25,11 L15,11 Z',
+        itemStyle:{color:col}, textStyle:{color:col}});
     });
   }
   setChart('chartEquity', {
@@ -1105,6 +1121,9 @@ function renderCompare(){
   var rs = nA.map(function(v,i){ return +(v/nB[i]*100).toFixed(2); });
   var nameA = base.code+' '+base.name, nameB = other.code+' '+other.name;
   document.getElementById('compareNote').textContent = '（'+nameA+' vs '+nameB+'）';
+  // 独立双刻度：左右轴各自按自身波动自适应缩放，放大银行端的小幅震荡；共同刻度用于直比累计涨幅
+  var scaleSel = document.getElementById('compareScale');
+  var separate = !scaleSel || scaleSel.value === 'separate';
 
   var retA = nA[nA.length-1]-100, retB = nB[nB.length-1]-100;
   var lead = retA>retB ? nameA : (retB>retA ? nameB : '两者持平');
@@ -1112,10 +1131,14 @@ function renderCompare(){
     '共同区间 '+dates[0]+' ~ '+dates[dates.length-1]+'（'+dates.length+' 个交易日，按两只 ETF 均已上市的交易日对齐） · '+
     '<span style="color:'+colA+'">'+nameA+' '+(retA>=0?'+':'')+retA.toFixed(1)+'%</span> · '+
     '<span style="color:'+colB+'">'+nameB+' '+(retB>=0?'+':'')+retB.toFixed(1)+'%</span> · '+
-    '区间领先：<b>'+lead+'</b>。<br/>上：前复权收盘价归一化（共同起点=100）；下：相对强弱 '+
-    base.code+'/'+other.code+'（起点=100，>100 表示 '+base.name+' 跑赢 '+other.name+'）。支持滚轮缩放与滑块拖动。';
+    '区间领先：<b>'+lead+'</b>。<br/>上：前复权收盘价归一化（共同起点=100）；'+
+    (separate
+      ? '当前为<b>独立双刻度</b>（左轴 '+base.name+'、右轴 '+other.name+'，各自按自身波动自适应缩放以放大银行波动；曲线数值仍为归一化真实指数，可切换「共同刻度」直比涨幅）'
+      : '当前为<b>共同刻度</b>（两条线共用左轴，可直接比较涨幅；可切换「独立刻度」放大银行波动）')+
+    '；下：相对强弱 '+base.code+'/'+other.code+'（起点=100，>100 表示 '+base.name+' 跑赢 '+other.name+'）。支持滚轮缩放与滑块拖动。';
 
   var total = dates.length;
+  var rightPad = separate ? '9%' : '4%';
   setChart('chartCompare', {
     animation:false,
     tooltip:{trigger:'axis', axisPointer:{type:'cross'},
@@ -1133,15 +1156,18 @@ function renderCompare(){
     legend:{data:[nameA, nameB, '相对强弱'], top:0, textStyle:{color:'#4e5969'}},
     axisPointer:{link:[{xAxisIndex:'all'}]},
     grid:[
-      {left:'6%',right:'4%',top:34,height:'48%'},
-      {left:'6%',right:'4%',top:'71%',height:'16%'}
+      {left:'6%',right:rightPad,top:34,height:'48%'},
+      {left:'6%',right:rightPad,top:'71%',height:'16%'}
     ],
     xAxis:[
       {type:'category',data:dates,gridIndex:0,axisLabel:{show:false},axisTick:{show:false},axisLine:{lineStyle:{color:'#e5e6eb'}}},
       {type:'category',data:dates,gridIndex:1,axisLabel:{interval:Math.max(1,Math.floor(total/8)),color:'#86909c'},axisTick:{show:false},axisLine:{lineStyle:{color:'#e5e6eb'}}}
     ],
     yAxis:[
-      {scale:true,gridIndex:0,splitLine:{lineStyle:{color:'#f0f1f2'}},axisLabel:{color:'#86909c',formatter:function(v){return Math.round(v);}}},
+      {scale:true,gridIndex:0,position:'left',name:separate?base.code:'',nameTextStyle:{color:colA,fontSize:11},
+       splitLine:{lineStyle:{color:'#f0f1f2'}},axisLabel:{color:colA,formatter:function(v){return Math.round(v);}}},
+      {scale:true,gridIndex:0,position:'right',show:separate,name:separate?other.code:'',nameTextStyle:{color:colB,fontSize:11},
+       splitLine:{show:false},axisLabel:{color:colB,formatter:function(v){return Math.round(v);}}},
       {scale:true,gridIndex:1,splitNumber:2,splitLine:{lineStyle:{color:'#f0f1f2'}},axisLabel:{color:'#86909c',formatter:function(v){return Math.round(v);}}}
     ],
     dataZoom:[
@@ -1151,9 +1177,9 @@ function renderCompare(){
     series:[
       {name:nameA, type:'line', data:nA, xAxisIndex:0, yAxisIndex:0, showSymbol:false,
         lineStyle:{width:2,color:colA}, itemStyle:{color:colA}},
-      {name:nameB, type:'line', data:nB, xAxisIndex:0, yAxisIndex:0, showSymbol:false,
+      {name:nameB, type:'line', data:nB, xAxisIndex:0, yAxisIndex:separate?1:0, showSymbol:false,
         lineStyle:{width:2,color:colB}, itemStyle:{color:colB}},
-      {name:'相对强弱', type:'line', data:rs, xAxisIndex:1, yAxisIndex:1, showSymbol:false,
+      {name:'相对强弱', type:'line', data:rs, xAxisIndex:1, yAxisIndex:2, showSymbol:false,
         lineStyle:{width:1.6,color:'#7f8c8d'}, itemStyle:{color:'#7f8c8d'},
         markLine:{silent:true,symbol:'none',label:{show:false},lineStyle:{color:'#c9cdd4',type:'dashed'},data:[{yAxis:100}]}}
     ]
@@ -1407,6 +1433,7 @@ document.getElementById('klineRefresh').addEventListener('click', function(){
 })();
 
 loadConfig();
+document.getElementById('compareScale').addEventListener('change', renderCompare);
 initWechatEvents();
 loadWechatConfig();
 initSchedulerEvents();

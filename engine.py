@@ -6,6 +6,8 @@ engine.py - 回测引擎与模拟盘
 - 信号在 t 日 **收盘后** 生成，t+1 日 **开盘价** 成交，杜绝未来函数。
 - A 股 T+1：当日买入的 ETF 次日才能卖出。
 - ETF 免印花税，仅计佣金（万 2.5，最低 5 元）+ 单边滑点（万 5）。
+- 场外基金（008115）：按 T+1 日净值成交，无盘中滑点，0 申购费；
+  C 类持有满 7 天免赎回费、7 天内赎回收 1.5%，份额精确到 0.01 份。
 - 现金分红：新浪未复权行情在除息日价格自然跳空，引擎按持仓份额把现金分红
   计入现金，并同步下调持仓成本价，避免把除权当亏损、避免止损误触发。
 - 份额拆分（真实份额口径）：回测使用原始未复权价；在 config.ETF_SPLITS 指定的
@@ -42,7 +44,15 @@ class BacktestEngine:
         self.window = window  # 传给策略的最大历史窗口，兼顾性能与无未来函数
 
     # ---------- 交易成本 ----------
-    def _fee(self, amount: float) -> float:
+    def _fee(self, amount: float, code: str | None = None,
+             short_redemption: bool = False) -> float:
+        # 场外基金（C 类）：0 申购费、0 印花税，持有满 7 天免赎回费；
+        # 7 天内赎回收 1.5% 惩罚性赎回费（管理费/托管费/销售服务费已含在净值中）。
+        if code and config.is_fund(code):
+            if short_redemption:
+                spec = config.OFF_EXCHANGE_FUNDS[code]
+                return abs(amount) * float(spec["short_redemption_fee"])
+            return 0.0
         commission = max(abs(amount) * self.tc["commission_rate"], self.tc["min_commission"])
         stamp = abs(amount) * self.tc["stamp_duty"]
         return commission + stamp
@@ -78,8 +88,17 @@ class BacktestEngine:
         target = self._apply_risk(target)
         target_value = {c: equity * w for c, w in target.items()}
 
-        slip = float(self.tc["slippage"])
-        lots = int(self.tc["lots"])
+        # 场内 ETF 按手（100 份）与佣金/滑点成交；场外基金按日净值申赎、
+        # 份额精确到 0.01 份、无滑点、C 类满 7 天免赎回费。
+        def _slip(code):
+            return 0.0 if config.is_fund(code) else float(self.tc["slippage"])
+
+        def _round_shares(code, raw):
+            if config.is_fund(code):
+                return int(max(0.0, raw) * 100) / 100.0
+            lots = int(self.tc["lots"])
+            return int(max(0.0, raw) / lots) * lots
+
         # 调仓阈值（买卖对称）：目标权重偏离超过该金额（按总资产占比）才交易，
         # 避免小幅漂移带来的成本侵蚀。卖出端与买入端共用同一口径。
         min_diff = float(self.rc["min_rebalance_diff"]) * equity
@@ -98,20 +117,24 @@ class BacktestEngine:
                 continue
             if pos["buy_date"] >= date:  # T+1：当日买入不可卖
                 continue
-            exec_px = px * (1 - slip)
+            exec_px = px * (1 - _slip(c))
             # 合并同日往返：标的仍在目标内（仅超配）时，只卖超出目标的部分，
             # 避免「全额清仓 → 买入阶段又买回」造成的双倍佣金与滑点。
             # 彻底调出目标（c not in target_value）才全额清仓。
             if c in target_value and target_value[c] > 0:
                 excess_value = held_value - target_value[c]
-                sell_shares = int(excess_value / exec_px / lots) * lots
-                sell_shares = min(sell_shares, pos["shares"])
+                sell_shares = min(_round_shares(c, excess_value / exec_px), pos["shares"])
             else:
                 sell_shares = pos["shares"]
             if sell_shares <= 0:
                 continue
             amount = sell_shares * exec_px
-            fee = self._fee(amount)
+            short_redemption = False
+            if config.is_fund(c):
+                spec = config.OFF_EXCHANGE_FUNDS[c]
+                first_buy = pos.get("first_buy_date", pos["buy_date"])
+                short_redemption = (date - pd.Timestamp(first_buy)).days < int(spec["short_redemption_days"])
+            fee = self._fee(amount, c, short_redemption)
             cash += amount - fee
             # 卖出原因（优先级：个股止损 > 移动止盈 > 策略调仓）。
             # 策略可实现 describe_sell 钩子，给出更具体的文本（如「转熊切防御」）。
@@ -141,19 +164,19 @@ class BacktestEngine:
             diff = tv - current_shares * px
             if diff < min_diff:
                 continue
-            exec_px = px * (1 + slip)
-            shares = int(diff / exec_px / lots) * lots
+            exec_px = px * (1 + _slip(c))
+            shares = _round_shares(c, diff / exec_px)
             if shares <= 0:
                 continue
             amount = shares * exec_px
-            fee = self._fee(amount)
+            fee = self._fee(amount, c)
             # 现金不足则按比例缩减
             if amount + fee > cash:
-                shares = int(max(0.0, (cash - fee) / exec_px) / lots) * lots
+                shares = _round_shares(c, max(0.0, cash - fee) / exec_px)
                 if shares <= 0:
                     continue
                 amount = shares * exec_px
-                fee = self._fee(amount)
+                fee = self._fee(amount, c)
                 if amount + fee > cash:
                     continue
             cash -= amount + fee
@@ -165,7 +188,7 @@ class BacktestEngine:
                 pos["peak"] = max(pos.get("peak", pos["cost"]), exec_px)
             else:
                 positions[c] = {"shares": shares, "cost": exec_px, "buy_date": date,
-                                "peak": exec_px}
+                                "first_buy_date": date, "peak": exec_px}
             trades.append({
                 "date": date, "code": c, "name": config.SECTOR_ETFS[c],
                 "side": "BUY", "shares": shares, "price": round(exec_px, 4),
@@ -220,7 +243,10 @@ class BacktestEngine:
             open_prices, close_prices = {}, {}
             for c, df in self.data.items():
                 o, cl = df["open"].iloc[i], df["close"].iloc[i]
-                if pd.notna(o):
+                # 场外基金：仅在当日已公布净值（volume=1）时允许申赎；
+                # 未公布净值日沿用上一净值估值，避免按过期净值虚构成交。
+                tradable = (not config.is_fund(c)) or float(df["volume"].iloc[i]) > 0
+                if pd.notna(o) and tradable:
                     open_prices[c] = float(o)
                 if pd.notna(cl):
                     close_prices[c] = float(cl)

@@ -12,7 +12,7 @@ strategies.py - 策略框架与内置策略
 ------------
 - CycleRotation   ：牛熊风格轮动（创业板 ↔ 银行ETF）
 - MonthlyRebalance：月末固定权重再平衡（创业板 + 银行ETF）
-- DividendSwing   ：红利低波100基金（008115）均线偏离高抛低吸（分红再投复权净值）
+- DividendSwing   ：红利低波100基金（016128）年线偏离高抛低吸（分红再投复权净值）
 
 如何新增策略
 ------------
@@ -263,23 +263,25 @@ class MonthlyRebalance(Strategy):
 
 class DividendSwing(Strategy):
     """
-    红利低波100基金（008115）高抛低吸：按净值相对中期均线的偏离度分档加减仓。
+    红利低波100基金（016128）高抛低吸：按净值相对年线的偏离度分档加减仓。
 
     逻辑（只用决策日及之前数据，无未来函数）：
       1. 偏离度 bias = 收盘价 / MA(ma_window) - 1；低于均线越深越便宜，高于越多越贵。
       2. 把 bias 在 [low_bias, high_bias] 之间线性映射到 [max_weight, min_weight]：
          bias <= low_bias  → 满仓（max_weight，默认 100%）
-         bias >= high_bias → 底仓（min_weight，默认 60%）
+         bias >= high_bias → 底仓（min_weight，默认 40%）
       3. 目标仓位按 step（默认 20%）离散成档位，并叠加 hysteresis 滞回带
          （默认 0.02：偏离度需越过相邻档位边界 2 个百分点才换档），配合引擎
          min_rebalance_diff（总资产 2%），避免在均线附近来回加减仓。
       4. 关闭个股止损：均值回归策略下跌是加仓机会，止损割肉会破坏低吸逻辑；
          高位保留底仓而非清仓，既锁定部分利润，也避免单边上涨行情踏空、持续领取分红。
       5. 场外基金分红已通过「分红再投复权净值」逐日反映在净值曲线中，无需
-         额外现金入账；C 类管理费/托管费/销售服务费已含在净值，持有满 7 天免赎回费。
+         额外现金入账；A 类管理费/托管费已含在净值（无销售服务费），申购费 0.12%
+         （平台 1 折优惠，原费率 1.20%），赎回费按持有自然日 <7 日 1.5%、
+         7~30 日 0.3%、≥30 日 0。
 
-    参数：code=008115, ma_window=120, low_bias=-0.03, high_bias=0.10,
-          min_weight=0.6, max_weight=1.0, step=0.2, hysteresis=0.02, rebalance_days=1
+    参数：code=016128, ma_window=240, low_bias=-0.03, high_bias=0.10,
+          min_weight=0.4, max_weight=1.0, step=0.2, hysteresis=0.02, rebalance_days=1
     """
 
     name = "dividend_swing"

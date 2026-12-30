@@ -6,8 +6,8 @@ engine.py - 回测引擎与模拟盘
 - 信号在 t 日 **收盘后** 生成，t+1 日 **开盘价** 成交，杜绝未来函数。
 - A 股 T+1：当日买入的 ETF 次日才能卖出。
 - ETF 免印花税，仅计佣金（万 2.5，最低 5 元）+ 单边滑点（万 5）。
-- 场外基金（008115）：按 T+1 日净值成交，无盘中滑点，0 申购费；
-  C 类持有满 7 天免赎回费、7 天内赎回收 1.5%，份额精确到 0.01 份。
+- 场外基金（016128）：按 T+1 日净值成交，无盘中滑点，申购费 0.12%（平台 1 折优惠，原费率 1.20%）；
+  A 类赎回费按持有自然日分段：<7 日 1.5%、7~30 日 0.3%、≥30 日 0，份额精确到 0.01 份。
 - 现金分红：新浪未复权行情在除息日价格自然跳空，引擎按持仓份额把现金分红
   计入现金，并同步下调持仓成本价，避免把除权当亏损、避免止损误触发。
 - 份额拆分（真实份额口径）：回测使用原始未复权价；在 config.ETF_SPLITS 指定的
@@ -45,14 +45,60 @@ class BacktestEngine:
 
     # ---------- 交易成本 ----------
     def _fee(self, amount: float, code: str | None = None,
-             short_redemption: bool = False) -> float:
-        # 场外基金（C 类）：0 申购费、0 印花税，持有满 7 天免赎回费；
-        # 7 天内赎回收 1.5% 惩罚性赎回费（管理费/托管费/销售服务费已含在净值中）。
+             short_redemption: bool = False, purchase: bool = False,
+             holding_days: int | None = None, redemption_rate: float | None = None) -> float:
+        # 场外基金（A 类）：申购费按平台 1 折优惠（016128 为 0.12%，原费率 1.20%）、0 印花税；
+        # 赎回费按 FIFO 卖出份额的实际持有自然日分段（redemption_tiers，
+        # 如 <7 日 1.5%、7~30 日 0.3%、≥30 日 0），兼容仅配置
+        # short_redemption_days/short_redemption_fee 的旧字段。
+        # 管理费/托管费已逐日计入净值，无销售服务费。
         if code and config.is_fund(code):
+            spec = config.OFF_EXCHANGE_FUNDS[code]
+            if purchase:
+                return abs(amount) * float(spec.get("purchase_fee", 0.0))
+            if redemption_rate is not None:
+                return abs(amount) * float(redemption_rate)
+            tiers = spec.get("redemption_tiers")
+            if tiers and holding_days is not None:
+                for tier in tiers:
+                    if holding_days < int(tier["max_days"]):
+                        return abs(amount) * float(tier["fee"])
+                return 0.0
             if short_redemption:
-                spec = config.OFF_EXCHANGE_FUNDS[code]
                 return abs(amount) * float(spec["short_redemption_fee"])
             return 0.0
+
+    @staticmethod
+    def _fund_redemption_rate(spec: dict, date, lots: list, sell_shares: float):
+        """按 FIFO 卖出份额的实际持有天数计算加权赎回费率，并扣减买入批次。
+
+        返回 (加权赎回费率, 剩余批次)。基金赎回按「先申购先赎回」确认份额，
+        batches 为 [买入日, 剩余份额]，确保 7 日 / 30 日分段费率真实生效。
+        """
+        tiers = spec.get("redemption_tiers")
+        need = float(sell_shares)
+        weighted = 0.0
+        remain: list = []
+        for buy_date, lot_shares in lots:
+            if need <= 1e-9:
+                remain.append([buy_date, lot_shares])
+                continue
+            use = min(need, float(lot_shares))
+            days = (date - pd.Timestamp(buy_date)).days
+            rate = 0.0
+            if tiers:
+                for tier in tiers:
+                    if days < int(tier["max_days"]):
+                        rate = float(tier["fee"])
+                        break
+            elif days < int(spec["short_redemption_days"]):
+                rate = float(spec["short_redemption_fee"])
+            weighted += rate * use
+            need -= use
+            left = float(lot_shares) - use
+            if left > 1e-9:
+                remain.append([buy_date, left])
+        return (weighted / float(sell_shares) if sell_shares > 0 else 0.0), remain
         commission = max(abs(amount) * self.tc["commission_rate"], self.tc["min_commission"])
         stamp = abs(amount) * self.tc["stamp_duty"]
         return commission + stamp
@@ -89,7 +135,7 @@ class BacktestEngine:
         target_value = {c: equity * w for c, w in target.items()}
 
         # 场内 ETF 按手（100 份）与佣金/滑点成交；场外基金按日净值申赎、
-        # 份额精确到 0.01 份、无滑点、C 类满 7 天免赎回费。
+        # 份额精确到 0.01 份、无滑点、A 类收申购费，赎回费按 FIFO 份额持有天数分段计收。
         def _slip(code):
             return 0.0 if config.is_fund(code) else float(self.tc["slippage"])
 
@@ -129,12 +175,12 @@ class BacktestEngine:
             if sell_shares <= 0:
                 continue
             amount = sell_shares * exec_px
-            short_redemption = False
+            redemption_rate = None
             if config.is_fund(c):
                 spec = config.OFF_EXCHANGE_FUNDS[c]
-                first_buy = pos.get("first_buy_date", pos["buy_date"])
-                short_redemption = (date - pd.Timestamp(first_buy)).days < int(spec["short_redemption_days"])
-            fee = self._fee(amount, c, short_redemption)
+                redemption_rate, pos["lots"] = self._fund_redemption_rate(
+                    spec, date, pos.get("lots", []), sell_shares)
+            fee = self._fee(amount, c, redemption_rate=redemption_rate)
             cash += amount - fee
             # 卖出原因（优先级：个股止损 > 移动止盈 > 策略调仓）。
             # 策略可实现 describe_sell 钩子，给出更具体的文本（如「转熊切防御」）。
@@ -169,14 +215,14 @@ class BacktestEngine:
             if shares <= 0:
                 continue
             amount = shares * exec_px
-            fee = self._fee(amount, c)
+            fee = self._fee(amount, c, purchase=True)
             # 现金不足则按比例缩减
             if amount + fee > cash:
                 shares = _round_shares(c, max(0.0, cash - fee) / exec_px)
                 if shares <= 0:
                     continue
                 amount = shares * exec_px
-                fee = self._fee(amount, c)
+                fee = self._fee(amount, c, purchase=True)
                 if amount + fee > cash:
                     continue
             cash -= amount + fee
@@ -186,9 +232,11 @@ class BacktestEngine:
                 pos["shares"] += shares
                 pos["cost"] = total_cost / pos["shares"]
                 pos["peak"] = max(pos.get("peak", pos["cost"]), exec_px)
+                pos.setdefault("lots", []).append([date, shares])
             else:
                 positions[c] = {"shares": shares, "cost": exec_px, "buy_date": date,
-                                "first_buy_date": date, "peak": exec_px}
+                                "first_buy_date": date, "peak": exec_px,
+                                "lots": [[date, shares]]}
             trades.append({
                 "date": date, "code": c, "name": config.SECTOR_ETFS[c],
                 "side": "BUY", "shares": shares, "price": round(exec_px, 4),
@@ -228,7 +276,11 @@ class BacktestEngine:
         }
 
         div_schedule = dividends.schedule(self.data)
+        # 场外基金分红已逐日再投进复权净值，不另发现金；此处仅按当日持仓份额
+        # 记录展示明细（in_nav=True），便于页面与报告披露每次分红，绝不重复入账。
+        fund_div_schedule = dividends.fund_schedule(self.data)
         dividend_records: list[dict] = []
+        fund_dividend_records: list[dict] = []
         # 份额拆分日对齐到交易日：{date: {code: ratio}}，ratio = 拆分后/拆分前净值比
         split_schedule: dict = {}
         for c in self.data:
@@ -267,6 +319,17 @@ class BacktestEngine:
                     "date": date, "code": c, "name": config.SECTOR_ETFS[c],
                     "shares": pos["shares"], "per_share": per_share,
                     "income": round(income, 2), "cash_after": round(cash, 2),
+                })
+
+            # 场外基金分红日：仅按当日持仓份额记录展示金额，不改动 cash / 成本 / 份额
+            for c, per_share in fund_div_schedule.get(date, []):
+                pos = positions.get(c)
+                if not pos or pos["shares"] <= 0:
+                    continue
+                fund_dividend_records.append({
+                    "date": date, "code": c, "name": config.SECTOR_ETFS[c],
+                    "shares": pos["shares"], "per_share": per_share,
+                    "income": round(pos["shares"] * per_share, 2), "in_nav": True,
                 })
 
             # 份额拆分日：持仓份额 ×(1/ratio)，成本与峰值 ×ratio（真实份额口径）。
@@ -407,12 +470,15 @@ class BacktestEngine:
         daily = pd.DataFrame(records).set_index("date")
         equity_curve = daily["equity"]
         div_df = pd.DataFrame(dividend_records)
+        fund_div_df = pd.DataFrame(fund_dividend_records)
         return {
             "daily": daily,
             "equity_curve": equity_curve,
             "trades": pd.DataFrame(trades),
             "dividends": div_df,
             "dividend_income": float(div_df["income"].sum()) if not div_df.empty else 0.0,
+            "fund_dividends": fund_div_df,
+            "fund_dividend_income": float(fund_div_df["income"].sum()) if not fund_div_df.empty else 0.0,
             "final_positions": positions,
             "final_cash": cash,
             "final_equity": float(equity_curve.iloc[-1]) if len(equity_curve) else cash,

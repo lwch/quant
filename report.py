@@ -247,31 +247,48 @@ def generate_report(results: dict, meta: dict, signals: dict | None = None,
     else:
         bench_html = ""
 
-    # 分红明细：未复权行情下除权跳空由引擎按现金分红还原，在此披露每笔入账
+    # 分红明细：场内 ETF 按除息日现金入账；场外基金分红已逐日再投进复权净值，
+    # 此处按当日持仓份额展示每次分红金额并标注「已含在复权净值」，不重复入账。
     div_parts = []
     total_div = 0.0
+    has_fund_div = False
     for name, res in results.items():
-        d = res.get("dividends")
-        if d is None or d.empty:
+        cash_d = res.get("dividends")
+        fund_d = res.get("fund_dividends")
+        frames = []
+        if cash_d is not None and not cash_d.empty:
+            frames.append(cash_d)
+        if fund_d is not None and not fund_d.empty:
+            frames.append(fund_d)
+            has_fund_div = True
+        if not frames:
             continue
-        total_div += float(res.get("dividend_income", 0.0))
+        total_div += float(res.get("dividend_income", 0.0)) + float(res.get("fund_dividend_income", 0.0))
+        merged = pd.concat(frames, ignore_index=True).sort_values(["date", "code"])
         rows = "".join(
             f"<tr><td class='name'>{str(r['date'].date()) if hasattr(r['date'],'date') else r['date']}</td>"
             f"<td>{r['code']} {r['name']}</td><td>{float(r['shares']):,.2f}</td>"
-            f"<td>{r['per_share']:.4f}</td><td class='up'>¥{r['income']:,.2f}</td></tr>"
-            for _, r in d.iterrows()
+            f"<td>{r['per_share']:.4f}</td><td class='up'>¥{r['income']:,.2f}</td>"
+            f"<td>{'已含在复权净值（再投）' if bool(r.get('in_nav', False)) else '现金入账'}</td></tr>"
+            for _, r in merged.iterrows()
         )
         div_parts.append(
             f"<p class='muted'>策略：{name}</p>"
             "<table class='data-table'><thead><tr><th>除息日</th><th>标的</th><th>持仓份额</th>"
-            f"<th>每份分红</th><th>计入现金</th></tr></thead><tbody>{rows}</tbody></table>"
+            f"<th>每份分红</th><th>分红金额</th><th>口径</th></tr></thead><tbody>{rows}</tbody></table>"
         )
     if div_parts:
-        div_html = (
-            "<h2>现金分红计入</h2><div class='card'>"
-            "<p class='muted'>行情为新浪<b>未复权</b>价格，除息日价格自然跳空并非亏损。引擎在除息日按持仓份额"
+        note = (
+            "场内 ETF 采用未复权价成交，除息日按持仓份额把现金分红计入现金并下调成本价；"
+            "场外基金分红已按日再投进复权净值，下表仅披露每次分红日期与金额，不重复入账。"
+            if has_fund_div else
+            "行情为新浪<b>未复权</b>价格，除息日价格自然跳空并非亏损。引擎在除息日按持仓份额"
             "把现金分红计入现金，并同步下调持仓成本价以免止损误触发；基准同样计入，口径一致。"
-            f"回测区间内策略累计计入分红 <b class='up'>¥{total_div:,.2f}</b>。</p>"
+        )
+        div_html = (
+            "<h2>分红明细</h2><div class='card'>"
+            f"<p class='muted'>{note}"
+            f"回测区间内策略累计分红 <b class='up'>¥{total_div:,.2f}</b>。</p>"
             + "".join(div_parts) + "</div>"
         )
     else:

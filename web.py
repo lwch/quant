@@ -113,16 +113,26 @@ def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = N
     # 否则列标签与数据错位。未传时用完整白名单顺序兜底。
     heat_codes = list(codes) if codes else list(config.SECTOR_ETFS.keys())
 
-    div = result.get("dividends")
-    div_rows = []
-    if div is not None and not div.empty:
-        for _, row in div.iterrows():
-            div_rows.append({
+    def _div_rows(frame) -> list[dict]:
+        if frame is None or frame.empty:
+            return []
+        rows = []
+        for _, row in frame.iterrows():
+            item = {
                 "date": str(row["date"].date()) if hasattr(row["date"], "date") else str(row["date"]),
                 "code": row["code"], "name": row["name"],
                 "shares": round(float(row["shares"]), 2), "per_share": round(float(row["per_share"]), 4),
                 "income": round(float(row["income"]), 2),
-            })
+            }
+            if "in_nav" in frame.columns:
+                item["in_nav"] = bool(row["in_nav"])
+            rows.append(item)
+        return rows
+
+    div_rows = _div_rows(result.get("dividends")) + _div_rows(result.get("fund_dividends"))
+    div_rows.sort(key=lambda r: (r["date"], r["code"]))
+    cash_div_income = round(float(result.get("dividend_income", 0.0)), 2)
+    fund_div_income = round(float(result.get("fund_dividend_income", 0.0)), 2)
 
     # 调仓明细：用于净值与 K 线图标注买卖点。成交日 t+1 开盘，落在净值曲线 category 轴上。
     trades = result.get("trades")
@@ -227,7 +237,9 @@ def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = N
             "values": monthly_values,
         },
         "metrics": metrics,
-        "dividend_income": round(float(result.get("dividend_income", 0.0)), 2),
+        "dividend_income": cash_div_income,
+        "fund_dividend_income": fund_div_income,
+        "total_dividend_income": round(cash_div_income + fund_div_income, 2),
         "dividends": div_rows,
         "trades": trade_rows,
     }
@@ -275,7 +287,7 @@ def _kline_payload(code: str, start: str, end: str) -> dict:
 
     div_rows = [
         {"date": str(ts.date()), "per_share": float(v)}
-        for ts, v in dividends.events_for(code, df.index)
+        for ts, v in dividends.display_events_for(code, df.index)
     ]
     return {
         "code": code,
@@ -288,6 +300,7 @@ def _kline_payload(code: str, start: str, end: str) -> dict:
         "ma_bull": str(ma_bull),            # 牛熊分界均线窗口，供 K 线图动态显示
         "macd": macd,                       # {'dif','dea','hist'}，MACD(12,26,9)
         "dividends": div_rows,
+        "is_fund": bool(config.is_fund(code)),
         "adjust": "qfq",
         "source": source,
         "adjust_note": "前复权（按现金分红还原，最新价不变）",

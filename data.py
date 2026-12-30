@@ -99,6 +99,8 @@ def fetch_open_fund(code: str, start: str = "2000-01-01", end: str = "2100-01-01
         raise ValueError(f"{code} 的净值数据为空")
 
     dividend = (df["累计净值"] - df["单位净值"]).diff().fillna(0.0).clip(lower=0.0)
+    # 同步落盘分红事件（仅用于页面/报告展示，回测收益已含在复权净值中，不重复入账）
+    _write_fund_dividends(code, dividend[dividend > 1e-4])
     total_ret = (df["单位净值"] + dividend) / df["单位净值"].shift(1) - 1.0
     total_ret = total_ret.fillna(0.0).clip(lower=-0.99)
     nav = float(df["单位净值"].iloc[0]) * (1.0 + total_ret).cumprod()
@@ -108,6 +110,47 @@ def fetch_open_fund(code: str, start: str = "2000-01-01", end: str = "2100-01-01
     }, index=df.index)
     out.index.name = "date"
     return out.loc[(out.index >= pd.Timestamp(start)) & (out.index <= pd.Timestamp(end))]
+
+
+def _fund_dividend_path(code: str) -> Path:
+    return config.CACHE_DIR / f"{code}_dividends.json"
+
+
+def _write_fund_dividends(code: str, div: pd.Series) -> None:
+    """把场外基金分红事件落盘，供展示用（不参与引擎现金入账）。"""
+    events = [
+        {"date": str(ts.date()), "per_share": round(float(v), 4)}
+        for ts, v in div.items() if pd.notna(v) and float(v) > 1e-4
+    ]
+    try:
+        _fund_dividend_path(code).write_text(
+            json.dumps(events, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    except OSError:
+        pass
+
+
+def fund_dividend_events(code: str) -> list[tuple[pd.Timestamp, float]]:
+    """返回场外基金全历史分红事件 [(除息日, 每份分红), ...]。
+
+    分红已通过「分红再投复权净值」逐日计入收益，引擎不重复发放现金；
+    本函数只供页面分红明细、K 线除息标记与报告披露使用。
+    缓存文件缺失时重新拉取净值并重建。
+    """
+    code = config.normalize_code(code)
+    if not config.is_fund(code):
+        return []
+    path = _fund_dividend_path(code)
+    if not path.exists():
+        try:
+            fetch_open_fund(code)
+        except Exception:  # noqa: BLE001 - 展示数据缺失不应中断回测
+            return []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return []
+    return [(pd.Timestamp(ev["date"]), float(ev["per_share"])) for ev in raw]
 
 
 def _sina_symbol(code: str) -> str:

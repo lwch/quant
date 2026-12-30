@@ -279,7 +279,7 @@ header .tag{font-size:12px;color:var(--muted)}
       <div class="card">
         <div class="muted">
           <b>回测口径</b>：t 日收盘生成信号，t+1 开盘成交 · A股 T+1 · 佣金万2.5(最低5元) · 滑点万5 · ETF 免印花税；
-          场外基金（008115）按分红再投复权净值、t+1 日净值成交，0 申购费，持有满 7 天免赎回费（7 天内 1.5%）。
+          场外基金（016128）按分红再投复权净值、t+1 日净值成交，申购费 0.12%（平台 1 折，原 1.20%），赎回费按持有天数：&lt;7 日 1.5% · 7~30 日 0.3% · ≥30 日 0。
           <br><b>免责声明</b>：以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。市场有风险，投资需谨慎。过往表现不预示未来收益。
         </div>
       </div>
@@ -299,7 +299,7 @@ var TRADE_FILTER_CODE = null; // 操作详情标的筛选（null=全部，跟随
 
 function fmtPct(x){ return (x*100).toFixed(2)+'%'; }
 function cls(x){ return x>0?'up':(x<0?'down':''); }
-function bestResult_div(d, key){ return d.results[key] ? (d.results[key].dividend_income||0) : 0; }
+function bestResult_div(d, key){ return d.results[key] ? (d.results[key].total_dividend_income!==undefined?d.results[key].total_dividend_income:(d.results[key].dividend_income||0)) : 0; }
 
 // 基准集合随勾选策略自适应：专属基准策略（如红利低波高抛低吸）只对比自身满仓持有
 function benchKeysFor(sel){
@@ -352,7 +352,7 @@ function loadConfig(){
       var params = '';
       var meta = s.param_meta || {};
       // 按逻辑顺序展示参数（API 的 JSON 会按字母序返回，这里重排更符合阅读习惯）
-      var PARAM_ORDER = ['code','ma_window','low_bias','high_bias','min_weight','max_weight','step',
+      var PARAM_ORDER = ['code','ma_window','low_bias','high_bias','min_weight','max_weight','step','hysteresis',
         'buffer','bull_code','bear_code','rebalance_days','slope_min','gap_max','weight_bull','weight_bear'];
       var keys = Object.keys(s.params).sort(function(a,b){
         var ia = PARAM_ORDER.indexOf(a), ib = PARAM_ORDER.indexOf(b);
@@ -630,7 +630,7 @@ function collectPayload(){
     var p = {};
     item.querySelectorAll('[data-param]').forEach(function(inp){
       var k = inp.getAttribute('data-param');
-      // 标的代码保留字符串，避免 parseFloat("008115") 丢掉前导零变成 8115
+      // 标的代码保留字符串，避免 parseFloat("016128") 丢掉前导零变成 16128
       p[k] = inp.getAttribute('data-code') === '1' ? inp.value.trim() : parseFloat(inp.value);
     });
     params[key] = p;
@@ -954,6 +954,10 @@ function render(d){
   var mh = bestResult.monthly_holdings;
   if(mh && mh.months.length){
     var mNames = mh.codes.map(function(c){return d.etf_names[c];});
+    // 图例只保留该策略实际持有过的标的，去掉从未持仓、点了也没效果的空图例
+    var legendNames = mNames.filter(function(_, ci){
+      return mh.weights.some(function(row){ return row[ci] > 0; });
+    });
     var mSeries = mh.codes.map(function(c, ci){
       return {
         name: mNames[ci], type:'bar', stack:'total', barMaxWidth:22,
@@ -971,7 +975,7 @@ function render(d){
         });
         return s+'</div>';
       }},
-      legend:{data:mNames,top:0,textStyle:{color:'#4e5969'}},
+      legend:{data:legendNames,top:0,textStyle:{color:'#4e5969'}},
       grid:{left:'8%',right:'4%',top:40,bottom:'14%'},
       xAxis:{type:'category',data:mh.months,axisLabel:{interval:Math.max(1,Math.floor(mh.months.length/12)),color:'#86909c',rotate:30}},
       yAxis:{type:'value',min:0,max:1,axisLabel:{color:'#86909c',formatter:function(v){return (v*100)+'%';}},splitLine:{lineStyle:{color:'#f0f1f2'}}},
@@ -1000,19 +1004,27 @@ function render(d){
     ss.innerHTML=sh;
   } else { ss.innerHTML=''; }
 
-  // 现金分红明细
+  // 分红明细（场内 ETF 现金入账 + 场外基金净值再投，均按当日持仓份额展示）
   var ds = document.getElementById('divSection');
   var divByStrategy = Object.keys(d.results).map(function(k){
-    return {key:k, income:(d.results[k].dividend_income||0), rows:(d.results[k].dividends||[])};
+    return {key:k, income:(d.results[k].total_dividend_income!==undefined?d.results[k].total_dividend_income:(d.results[k].dividend_income||0)),
+            rows:(d.results[k].dividends||[])};
   }).filter(function(x){ return x.rows.length; });
   if(divByStrategy.length){
-    var dh='<div class="card"><h2>💰 现金分红计入</h2>'+
-      '<div class="muted" style="margin-bottom:10px">行情为未复权价格，除息日自然跳空并非亏损；引擎按持仓份额把现金分红计入现金并同步下调成本价，避免止损误判与假回撤。基准同样计入，口径一致。</div>';
+    var hasFundDiv = divByStrategy.some(function(x){ return x.rows.some(function(r){ return r.in_nav; }); });
+    var dh='<div class="card"><h2>💰 分红明细</h2>'+
+      '<div class="muted" style="margin-bottom:10px">'+
+      (hasFundDiv
+        ? '场内 ETF 按除息日现金入账并下调成本价；场外基金分红已按日再投进复权净值，下表列出每次分红日期与金额（按当日持仓份额估算），<b>不重复计入现金</b>。'
+        : '行情为未复权价格，除息日自然跳空并非亏损；引擎按持仓份额把现金分红计入现金并同步下调成本价，避免止损误判与假回撤。基准同样计入，口径一致。')+
+      '</div>';
     divByStrategy.forEach(function(x){
-      dh+='<div style="margin-bottom:12px"><b>'+(LABELS[x.key]||x.key)+'</b> <span class="muted">累计计入 ¥'+Number(x.income).toLocaleString()+'</span>'+
-        '<table class="data-table" style="margin-top:6px"><thead><tr><th>除息日</th><th>标的</th><th>持仓份额</th><th>每份分红</th><th>计入现金</th></tr></thead><tbody>';
+      dh+='<div style="margin-bottom:12px"><b>'+(LABELS[x.key]||x.key)+'</b> <span class="muted">累计分红 ¥'+Number(x.income).toLocaleString()+'</span>'+
+        '<table class="data-table" style="margin-top:6px"><thead><tr><th>除息日</th><th>标的</th><th>持仓份额</th><th>每份分红</th><th>分红金额</th>'+
+        (hasFundDiv?'<th>口径</th>':'')+'</tr></thead><tbody>';
       x.rows.forEach(function(r){
-        dh+='<tr><td>'+r.date+'</td><td>'+r.code+' '+r.name+'</td><td>'+Number(r.shares).toLocaleString()+'</td><td>'+r.per_share.toFixed(4)+'</td><td class="up">¥'+Number(r.income).toLocaleString()+'</td></tr>';
+        dh+='<tr><td>'+r.date+'</td><td>'+r.code+' '+r.name+'</td><td>'+Number(r.shares).toLocaleString()+'</td><td>'+r.per_share.toFixed(4)+'</td><td class="up">¥'+Number(r.income).toLocaleString()+'</td>'+
+          (hasFundDiv?'<td>'+(r.in_nav?'<span class="muted">已含在复权净值（再投）</span>':'现金入账')+'</td>':'')+'</tr>';
       });
       dh+='</tbody></table></div>';
     });
@@ -1230,7 +1242,7 @@ function renderKline(k){
     ? ' · <span style="color:#c0392b">▲买入</span>/<span style="color:#1e8e5a">▼卖出</span> '+tradeMarks.length+' 个调仓点'
     : (DATA ? ' · 当前区间无该 ETF 调仓记录' : ' · 运行回测后可叠加调仓点');
   if(divMarks.length){
-    markerNote += ' · <span style="color:#2980b9">◆除息</span> '+divMarks.length+' 次（已前复权还原）';
+    markerNote += ' · <span style="color:#2980b9">◆除息</span> '+divMarks.length+' 次（'+(k.is_fund?'已再投进复权净值':'已前复权还原')+'）';
   }
   document.getElementById('klineFoot').innerHTML =
     '数据来源：'+(k.source||'—')+' · '+(k.adjust_note||'')+
@@ -1250,7 +1262,7 @@ function renderKline(k){
           if(p.data._div){
             var dv=p.data._div;
             return '<div style="font-size:12px;line-height:1.7"><b>'+dv.date+'</b> · <span style="color:#2980b9">◆ 除息</span><br/>'+
-              '每份派现 ¥'+dv.per_share+'<br/>K 线已按前复权还原，跳空非亏损</div>';
+              '每份派现 ¥'+dv.per_share+'<br/>'+(k.is_fund?'分红已按日再投进复权净值，不重复入账':'K 线已按前复权还原，跳空非亏损')+'</div>';
           }
           var t=p.data._t; if(!t) return '';
           var col=t.side==='BUY'?'#c0392b':'#1e8e5a';
@@ -1443,7 +1455,16 @@ setInterval(loadSchedulerConfig, 60000);
 if(new URLSearchParams(location.search).get('autorun')==='1'){
   var _t=setInterval(function(){
     if(CFG && document.getElementById('startDate').value){
-      clearInterval(_t); runBacktest();
+      clearInterval(_t);
+      var _want = new URLSearchParams(location.search).get('strategy');
+      if(_want){
+        document.querySelectorAll('#stratList .strat-item').forEach(function(item){
+          var cb = item.querySelector('input[type=checkbox]');
+          cb.checked = (cb.value===_want);
+          item.classList.toggle('on', cb.checked);
+        });
+      }
+      runBacktest();
     }
   },100);
 }

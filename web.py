@@ -16,9 +16,10 @@ web.py - 本地 Web 回测界面后端
     POST /api/wechat/send  生成并推送当日模拟盘信号
     GET  /api/scheduler    内置每日定时推送状态（含下次执行时间）
     POST /api/scheduler    保存每日定时推送设置
-    POST /api/scheduler/run 立即执行一次定时推送任务（记入执行历史）
+    POST /api/scheduler/run 立即执行一次定时任务（body {"task": "signal"|"bull"}，默认 signal）
     GET  /bull             牛市雷达页面（筛选贴近 260 日线的 ETF）
     GET  /api/bull-radar   牛市雷达扫描结果（可调偏离度阈值）
+    GET  /api/bull-radar/kline 牛市雷达详情 K 线（日/周/月/季线）
     GET  /api/health       健康检查
 
 说明：本服务仅在本地运行，回测引擎与数据源完全复用项目内各模块；
@@ -518,6 +519,20 @@ def api_bull_radar():
         return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
 
 
+@app.route("/api/bull-radar/kline")
+def api_bull_radar_kline():
+    """牛市雷达详情 K 线：支持日线/周线/月线/季线。"""
+    try:
+        code = str(request.args.get("code", "")).strip()
+        period = request.args.get("period", "day")
+        bars = request.args.get("bars")
+        refresh = request.args.get("refresh", "0") in ("1", "true", "True")
+        result = bull_radar.kline(code, period=period, bars=bars, refresh=refresh)
+        return jsonify({"success": True, "data": result})
+    except Exception as exc:  # noqa: BLE001 - 统一返回错误信息给前端
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
 @app.route("/api/health")
 def health():
     return jsonify({"ok": True, "service": "quant-web"})
@@ -641,7 +656,9 @@ def api_scheduler_save():
 @app.route("/api/scheduler/run", methods=["POST"])
 def api_scheduler_run():
     try:
-        res = scheduler.run_once("manual")
+        payload = request.get_json(silent=True) or {}
+        task = str(payload.get("task") or "signal")
+        res = scheduler.run_once("manual", task=task)
         return jsonify({
             "success": res["success"],
             "data": res,

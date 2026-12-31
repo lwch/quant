@@ -1,8 +1,11 @@
 """
-scheduler.py - Web 服务内置的每日模拟信号定时推送调度器
+scheduler.py - Web 服务内置的每日定时推送调度器
 
-不依赖 WorkBuddy 自动化或系统 crontab：随 web.py 启动一个后台守护线程，
-按页面配置的每天固定时间（默认 21:00）调用 notify.send_daily_signal() 推送。
+不依赖 WorkBuddy 自动化或系统 crontab：随 web.py 启动一个后台守护线程，按页面配置的
+每天固定时间执行两类任务：
+  - signal（每日模拟信号）：调用 notify.send_daily_signal() 推送模拟盘信号（默认 21:00）
+  - bull（牛市雷达日报）  ：调用 notify.send_bull_report() 刷新观察池与 200 只 ETF 日线，
+                            再按主页面微信配置推送牛市雷达日报（默认 21:10）
 
 配置保存在 data/scheduler_config.json（权限 0600，不入库）；
 默认与 WECHAT_CONFIG_PATH 位于同一目录，因此 Docker Compose 下自动落在
@@ -25,7 +28,14 @@ CONFIG_PATH = Path(
     or (notify.CONFIG_PATH.parent / "scheduler_config.json")
 )
 
+# 两个独立定时任务：signal 用无前缀字段（兼容旧配置），bull 用 bull_ 前缀字段
+TASKS = {
+    "signal": {"prefix": "", "label": "每日模拟信号推送"},
+    "bull": {"prefix": "bull_", "label": "牛市雷达每日更新与日报"},
+}
+
 DEFAULT_CONFIG = {
+    # 任务一：每日模拟信号推送
     "enabled": True,
     "hour": 21,
     "minute": 0,
@@ -36,6 +46,17 @@ DEFAULT_CONFIG = {
     "last_success": None,
     "last_status": "",
     "history": [],          # 最近 10 条执行记录
+    # 任务二：牛市雷达每日自动更新数据 + 微信日报
+    "bull_enabled": True,
+    "bull_hour": 21,
+    "bull_minute": 10,
+    "bull_catch_up": True,
+    "bull_last_run_at": None,
+    "bull_last_run_date": None,
+    "bull_last_error_at": None,
+    "bull_last_success": None,
+    "bull_last_status": "",
+    "bull_history": [],
 }
 
 _CHECK_INTERVAL = 15  # 秒
@@ -52,10 +73,31 @@ def _now() -> datetime:
     return datetime.now()
 
 
+def _prefix(task: str) -> str:
+    return TASKS.get(task, TASKS["signal"])["prefix"]
+
+
+def _normalize(cfg: dict) -> None:
+    """校验并规整两个任务的开关与时间字段。"""
+    for task, meta in TASKS.items():
+        p = meta["prefix"]
+        for key in ("hour", "minute"):
+            limit = 23 if key == "hour" else 59
+            try:
+                cfg[p + key] = max(0, min(limit, int(cfg[p + key])))
+            except (TypeError, ValueError):
+                cfg[p + key] = DEFAULT_CONFIG[p + key]
+        cfg[p + "enabled"] = bool(cfg[p + "enabled"])
+        cfg[p + "catch_up"] = bool(cfg[p + "catch_up"])
+        if not isinstance(cfg[p + "history"], list):
+            cfg[p + "history"] = []
+
+
 def load_config() -> dict:
     """读取定时配置；文件缺失或损坏时返回默认值。"""
     cfg = dict(DEFAULT_CONFIG)
     cfg["history"] = []
+    cfg["bull_history"] = []
     if CONFIG_PATH.exists():
         try:
             stored = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
@@ -65,15 +107,7 @@ def load_config() -> dict:
                         cfg[k] = stored[k]
         except (OSError, ValueError):
             pass
-    try:
-        cfg["hour"] = max(0, min(23, int(cfg["hour"])))
-        cfg["minute"] = max(0, min(59, int(cfg["minute"])))
-    except (TypeError, ValueError):
-        cfg["hour"], cfg["minute"] = 21, 0
-    cfg["enabled"] = bool(cfg["enabled"])
-    cfg["catch_up"] = bool(cfg["catch_up"])
-    if not isinstance(cfg["history"], list):
-        cfg["history"] = []
+    _normalize(cfg)
     return cfg
 
 
@@ -86,72 +120,88 @@ def _write_config(cfg: dict) -> None:
         pass
 
 
-def save_config(patch: dict) -> dict:
-    """更新定时设置并落盘（仅允许改 enabled/hour/minute/catch_up）。"""
+def save_config(patch: dict, task: str | None = None) -> dict:
+    """更新定时设置并落盘（仅允许改 enabled/hour/minute/catch_up）。
+
+    task 指定任务（'signal' 默认 / 'bull'）；也可在 patch 里传 {"task": "bull"}。
+    """
     cfg = load_config()
+    name = str(task or patch.get("task") or "signal")
+    if name not in TASKS:
+        name = "signal"
+    p = _prefix(name)
     if "enabled" in patch:
-        cfg["enabled"] = bool(patch["enabled"])
+        cfg[p + "enabled"] = bool(patch["enabled"])
     if "catch_up" in patch:
-        cfg["catch_up"] = bool(patch["catch_up"])
+        cfg[p + "catch_up"] = bool(patch["catch_up"])
     for key in ("hour", "minute"):
         if key in patch:
             try:
-                cfg[key] = int(patch[key])
+                cfg[p + key] = int(patch[key])
             except (TypeError, ValueError):
                 continue
-    cfg["hour"] = max(0, min(23, cfg["hour"]))
-    cfg["minute"] = max(0, min(59, cfg["minute"]))
+    _normalize(cfg)
     _write_config(cfg)
     return cfg
 
 
-def target_time(cfg: dict, now: datetime | None = None) -> datetime:
+def target_time(cfg: dict, task: str = "signal", now: datetime | None = None) -> datetime:
     """返回给定日期的每日触发时刻（本地时间）。"""
     now = now or _now()
-    return now.replace(hour=cfg["hour"], minute=cfg["minute"], second=0, microsecond=0)
+    p = _prefix(task)
+    return now.replace(hour=cfg[p + "hour"], minute=cfg[p + "minute"], second=0, microsecond=0)
 
 
-def next_run_at(cfg: dict, now: datetime | None = None) -> datetime | None:
+def next_run_at(cfg: dict, task: str = "signal", now: datetime | None = None) -> datetime | None:
     """计算下一次自动触发时间；未启用或当日已触发则顺延到明天。"""
-    if not cfg["enabled"]:
+    p = _prefix(task)
+    if not cfg[p + "enabled"]:
         return None
     now = now or _now()
-    t = target_time(cfg, now)
-    if now >= t or cfg["last_run_date"] == now.strftime("%Y-%m-%d"):
+    t = target_time(cfg, task, now)
+    if now >= t or cfg[p + "last_run_date"] == now.strftime("%Y-%m-%d"):
         t += timedelta(days=1)
     return t
 
 
-def should_run(cfg: dict, now: datetime | None = None) -> bool:
-    """判断当前是否应触发一次自动推送。"""
-    if not cfg["enabled"]:
+def should_run(cfg: dict, task: str = "signal", now: datetime | None = None) -> bool:
+    """判断当前是否应触发一次自动任务。"""
+    p = _prefix(task)
+    if not cfg[p + "enabled"]:
         return False
     now = now or _now()
     today = now.strftime("%Y-%m-%d")
-    if cfg["last_run_date"] == today:
+    if cfg[p + "last_run_date"] == today:
         return False
-    t = target_time(cfg, now)
+    t = target_time(cfg, task, now)
     if now < t:
         return False
-    if cfg.get("last_error_at"):
+    if cfg.get(p + "last_error_at"):
         try:
-            if now - datetime.strptime(cfg["last_error_at"], "%Y-%m-%d %H:%M:%S") < _RETRY_COOLDOWN:
+            if now - datetime.strptime(cfg[p + "last_error_at"], "%Y-%m-%d %H:%M:%S") < _RETRY_COOLDOWN:
                 return False
         except ValueError:
             pass
-    return bool(cfg["catch_up"]) or (now - t) <= _MISSED_WINDOW
+    return bool(cfg[p + "catch_up"]) or (now - t) <= _MISSED_WINDOW
 
 
-def run_once(trigger: str = "manual") -> dict:
-    """执行一次模拟信号推送并记入执行历史。
+def run_once(trigger: str = "manual", task: str = "signal") -> dict:
+    """执行一次定时任务并记入执行历史。
 
     trigger='scheduled' 才更新 last_run_date（防止同日重复）；
-    trigger='manual' 用于页面「立即执行一次」，不影响当天 21:00 的自动触发。
+    trigger='manual' 用于页面「立即执行一次」，不影响当天自动触发。
+    牛市雷达任务手动执行时会强制重新拉取行情，定时执行则同日复用已生成的报告缓存。
     """
+    if task not in TASKS:
+        task = "signal"
+    p = _prefix(task)
     with _lock:
         now = _now()
         try:
-            res = notify.send_daily_signal()
+            if task == "bull":
+                res = notify.send_bull_report(force=(trigger == "manual"))
+            else:
+                res = notify.send_daily_signal()
             ok, msg = bool(res.get("success")), str(res.get("message") or "")
         except Exception as exc:  # noqa: BLE001 - 调度线程不得因发送异常退出
             ok, msg, res = False, f"{type(exc).__name__}: {exc}", {"success": False, "message": ""}
@@ -160,29 +210,37 @@ def run_once(trigger: str = "manual") -> dict:
         stamp = now.strftime("%Y-%m-%d %H:%M:%S")
         if trigger == "scheduled":
             if ok:
-                cfg["last_run_date"] = now.strftime("%Y-%m-%d")
-                cfg["last_error_at"] = None
+                cfg[p + "last_run_date"] = now.strftime("%Y-%m-%d")
+                cfg[p + "last_error_at"] = None
+            elif task == "bull" and res.get("push_ready") is False:
+                # 行情已刷新但微信通道未配置/未启用：记为当日已执行，避免每 10 分钟反复刷新行情
+                cfg[p + "last_run_date"] = now.strftime("%Y-%m-%d")
+                cfg[p + "last_error_at"] = None
+                msg = f"{msg}（数据已更新，命中 {res.get('hit_count', '—')} 只；请到主页面配置并启用微信推送）"
             else:
-                cfg["last_error_at"] = stamp
-        cfg["last_run_at"] = stamp
-        cfg["last_success"] = ok
-        cfg["last_status"] = msg
+                cfg[p + "last_error_at"] = stamp
+        cfg[p + "last_run_at"] = stamp
+        cfg[p + "last_success"] = ok
+        cfg[p + "last_status"] = msg
         entry = {
             "at": stamp,
             "trigger": "定时" if trigger == "scheduled" else "手动",
+            "task": task,
             "success": ok,
             "status": msg,
         }
-        cfg["history"] = [entry] + list(cfg["history"] or [])[: _HISTORY_LIMIT - 1]
+        cfg[p + "history"] = [entry] + list(cfg[p + "history"] or [])[: _HISTORY_LIMIT - 1]
         _write_config(cfg)
-        return {**res, "trigger": trigger, "at": stamp, "success": ok, "message": msg}
+        return {**res, "trigger": trigger, "task": task, "at": stamp, "success": ok, "message": msg}
 
 
 def _loop() -> None:
     while not _stop_event.is_set():
         try:
-            if should_run(load_config()):
-                run_once("scheduled")
+            cfg = load_config()
+            for task in TASKS:
+                if should_run(cfg, task):
+                    run_once("scheduled", task)
         except Exception:  # noqa: BLE001 - 保底，后台线程永不静默死亡
             pass
         _stop_event.wait(_CHECK_INTERVAL)
@@ -206,28 +264,49 @@ def stop() -> None:
         _thread.join(timeout=3)
 
 
+def _public_task(cfg: dict, task: str, now: datetime) -> dict:
+    p = _prefix(task)
+    nxt = next_run_at(cfg, task, now)
+    return {
+        "key": task,
+        "label": TASKS[task]["label"],
+        "enabled": cfg[p + "enabled"],
+        "hour": cfg[p + "hour"],
+        "minute": cfg[p + "minute"],
+        "time": f"{cfg[p + 'hour']:02d}:{cfg[p + 'minute']:02d}",
+        "catch_up": cfg[p + "catch_up"],
+        "running": bool(_thread is not None and _thread.is_alive()),
+        "next_run_at": nxt.strftime("%Y-%m-%d %H:%M:%S") if nxt else None,
+        "last_run_at": cfg[p + "last_run_at"],
+        "last_success": cfg[p + "last_success"],
+        "last_status": cfg[p + "last_status"],
+        "history": cfg[p + "history"][:_HISTORY_LIMIT],
+    }
+
+
 def public_config() -> dict:
-    """返回给前端的调度器状态（含下次执行时间、运行标志与最近记录）。"""
+    """返回给前端的调度器状态（含下次执行时间、运行标志、最近记录与两个任务状态）。"""
     cfg = load_config()
     now = _now()
-    nxt = next_run_at(cfg, now)
+    sig = _public_task(cfg, "signal", now)
     wx = notify.load_config()
     return {
-        "enabled": cfg["enabled"],
-        "hour": cfg["hour"],
-        "minute": cfg["minute"],
-        "time": f"{cfg['hour']:02d}:{cfg['minute']:02d}",
-        "catch_up": cfg["catch_up"],
-        "running": bool(_thread is not None and _thread.is_alive()),
+        "enabled": sig["enabled"],
+        "hour": sig["hour"],
+        "minute": sig["minute"],
+        "time": sig["time"],
+        "catch_up": sig["catch_up"],
+        "running": sig["running"],
         "server_time": now.strftime("%Y-%m-%d %H:%M:%S"),
-        "next_run_at": nxt.strftime("%Y-%m-%d %H:%M:%S") if nxt else None,
-        "last_run_at": cfg["last_run_at"],
-        "last_success": cfg["last_success"],
-        "last_status": cfg["last_status"],
-        "history": cfg["history"][:_HISTORY_LIMIT],
+        "next_run_at": sig["next_run_at"],
+        "last_run_at": sig["last_run_at"],
+        "last_success": sig["last_success"],
+        "last_status": sig["last_status"],
+        "history": sig["history"],
         "notify_ready": bool(wx["enabled"] and notify._target_of(wx)),
         "config_file": (
             str(CONFIG_PATH.relative_to(config.BASE_DIR))
             if CONFIG_PATH.is_relative_to(config.BASE_DIR) else str(CONFIG_PATH)
         ),
+        "bull": _public_task(cfg, "bull", now),
     }

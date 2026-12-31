@@ -9,7 +9,10 @@ bull_radar.py - 牛市雷达：筛选「当前收盘价在 260 日线附近」�
   below_approaching（年线下方贴近且向上靠近，最优先）、
   just_above（近 20 日刚上穿或刚站上，次优先）、
   above（年线上方贴近）、below（年线下方且未向上靠近）。
-- 观察池为 config.BULL_RADAR_ETFS（主流宽基/行业场内 ETF），与交易白名单
+- 观察池为「全市场场内 ETF 剔除货币/债券/跨境/商品后，按近 20 个交易日日均成交额取前 200 名」
+  动态生成（缓存于 data/cache/radar/_pool.json，每日刷新一次）；列表来自新浪
+  `fund_etf_category_sina`，近 20 日成交额优先用新浪日线 `成交量×收盘价` 估算（腾讯日线兜底）。
+  拉取失败时回退到 config.BULL_RADAR_ETFS 的 22 只兜底池。观察池与交易白名单
   SECTOR_ETFS 完全隔离，不改变回测/模拟盘的白名单约束。
 - 行情沿用 data.fetch_sina（全历史日线）并按 config.ETF_SPLITS 做拆分前复权，
   雷达缓存独立放在 data/cache/radar/，不污染主回测缓存。
@@ -17,11 +20,16 @@ bull_radar.py - 牛市雷达：筛选「当前收盘价在 260 日线附近」�
 
 from __future__ import annotations
 
+import html as html_lib
 import json
-from datetime import datetime
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
+import requests
 
 import config
 import data
@@ -31,10 +39,20 @@ RADAR_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 MA_WINDOW = 260
 DEFAULT_THRESHOLD = 0.03
 SPARK_DAYS = 120
-# A 股场内 ETF 单日涨跌幅上限 10%/20%，超过 20% 的跌幅只可能来自份额折算或大额除息。
-# 按常见折算比例匹配后对折算日之前的价格前复权，避免 260 日线出现假跳空。
+# A 股场内 ETF 单日涨跌幅上限 10%/20%：
+# 超过 20% 的跌幅（份额折算/拆分、大额除息）与超过 25% 的涨幅（份额合并，如 510100
+# 于 2025-03-10 按 0.4972 比例合并、价格约 +100%）都只可能来自份额折算/合并。
+# 按常见比例匹配后对事件日之前的价格前复权，避免 260 日线出现假跳空。
 SPLIT_RATIOS = [0.2, 0.25, 1 / 3, 0.4, 0.5, 2 / 3, 0.75, 0.8]
+# 份额合并（价格向上跳）：价格为原份额的 1/ratio，前复权系数即价格实际涨幅
+SPLIT_UP_RATIOS = sorted(round(1 / x, 4) for x in SPLIT_RATIOS)
 SPLIT_DROP_LIMIT = 0.20
+SPLIT_UP_LIMIT = 0.25
+# 缓存口径版本：v2 起同时做份额折算与现金分红除息前复权（旧缓存自动重建）
+CACHE_VERSION = 2
+DIVIDEND_TTL_DAYS = 30
+DIVIDEND_URL = "https://fundf10.eastmoney.com/fhsp_{code}.html"
+_DIV_MEMO: dict[str, list[dict]] = {}
 
 
 def _cache_path(code: str) -> Path:
@@ -45,34 +63,178 @@ def _split_path(code: str) -> Path:
     return RADAR_CACHE_DIR / f"{code}_splits.json"
 
 
-def _read_splits(code: str) -> list[dict]:
+def _dividend_path(code: str) -> Path:
+    return RADAR_CACHE_DIR / f"{code}_dividends.json"
+
+
+def _read_adjust_meta(code: str) -> dict:
+    """读取复权元信息：{version, splits, dividends}；兼容旧版纯 splits 列表。"""
     path = _split_path(code)
     if not path.exists():
-        return []
+        return {"version": 0, "splits": [], "dividends": []}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
-        return []
+        return {"version": 0, "splits": [], "dividends": []}
+    if isinstance(raw, dict):
+        return {
+            "version": int(raw.get("version", 0)),
+            "splits": raw.get("splits") or [],
+            "dividends": raw.get("dividends") or [],
+        }
+    return {"version": 1, "splits": raw if isinstance(raw, list) else [], "dividends": []}
 
 
-def _write_splits(code: str, events: list[dict]) -> None:
-    _split_path(code).write_text(json.dumps(events, ensure_ascii=False), encoding="utf-8")
+def _read_splits(code: str) -> list[dict]:
+    return _read_adjust_meta(code)["splits"]
 
 
-def restore_splits(df: pd.DataFrame) -> tuple[pd.DataFrame, list[dict]]:
-    """自动检测并前复权还原份额折算（未复权源中超过 20% 的单日跌幅）。"""
+def _write_adjust_meta(code: str, splits: list[dict], dividends: list[dict]) -> None:
+    payload = {"version": CACHE_VERSION, "splits": splits, "dividends": dividends}
+    _split_path(code).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# 现金分红除息前复权
+# ---------------------------------------------------------------------------
+def _parse_dividend_html(html: str) -> list[dict]:
+    """解析天天基金「分红送配」表格：除息日 + 每份分红。"""
+    events: list[dict] = []
+    try:
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(html, "html.parser")
+        rows = []
+        for table in soup.find_all("table"):
+            if "每10份分红" in table.get_text():
+                for tr in table.find_all("tr"):
+                    tds = [td.get_text(strip=True) for td in tr.find_all("td")]
+                    if len(tds) >= 4:
+                        rows.append(tds)
+    except ImportError:
+        text = re.sub(r"<[^>]+>", " ", html)
+        rows = [
+            m.groups()
+            for m in re.finditer(
+                r"(\d{4}-\d{2}-\d{2})\s+(\d{4}-\d{2}-\d{2})\s+每10份派现金([\d.]+)元",
+                text,
+            )
+        ]
+        rows = [[r[0], r[0], r[1], r[2]] for r in rows]
+    seen = set()
+    for tds in rows:
+        if len(tds) < 4 or not re.match(r"\d{4}-\d{2}-\d{2}", tds[1] or ""):
+            continue
+        nums = re.findall(r"\d+\.\d+|\d+", tds[3])
+        amount = None
+        for n in nums:
+            if n != "10":
+                amount = float(n)
+                break
+        if amount is None and nums:
+            amount = float(nums[-1])
+        if amount is None or amount <= 0:
+            continue
+        ex_date = tds[2] if re.match(r"\d{4}-\d{2}-\d{2}", tds[2] or "") else tds[1]
+        key = (ex_date, round(amount / 10.0, 6))
+        if key in seen:
+            continue
+        seen.add(key)
+        events.append({"ex_date": ex_date, "per_share": round(amount / 10.0, 6)})
+    events.sort(key=lambda x: x["ex_date"])
+    return events
+
+
+def _read_dividends_cache(code: str) -> tuple[list[dict], str | None]:
+    path = _dividend_path(code)
+    if not path.exists():
+        return [], None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        events = raw.get("events", []) if isinstance(raw, dict) else raw
+        fetched_at = raw.get("fetched_at") if isinstance(raw, dict) else None
+        return events or [], fetched_at
+    except Exception:  # noqa: BLE001
+        return [], None
+
+
+def get_dividends(code: str, refresh: bool = False) -> list[dict]:
+    """获取单只 ETF 的现金分红除息记录（缓存 30 天，失败时退回旧缓存）。"""
+    if not refresh and code in _DIV_MEMO:
+        return _DIV_MEMO[code]
+    cached, fetched_at = _read_dividends_cache(code)
+    fresh = False
+    if fetched_at:
+        try:
+            age = (pd.Timestamp.now() - pd.Timestamp(fetched_at)).days
+            fresh = age <= DIVIDEND_TTL_DAYS
+        except Exception:  # noqa: BLE001
+            fresh = False
+    if fresh and not refresh:
+        _DIV_MEMO[code] = cached
+        return cached
+    try:
+        resp = requests.get(
+            DIVIDEND_URL.format(code=code), timeout=10,
+            headers={"User-Agent": "Mozilla/5.0", "Referer": "https://fundf10.eastmoney.com/"},
+        )
+        resp.raise_for_status()
+        resp.encoding = resp.apparent_encoding or "utf-8"
+        events = _parse_dividend_html(resp.text)
+        _dividend_path(code).write_text(
+            json.dumps({"fetched_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                        "events": events}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        _DIV_MEMO[code] = events
+        return events
+    except Exception:  # noqa: BLE001 - 网络失败不影响行情，退回旧缓存/空
+        _DIV_MEMO[code] = cached
+        return cached
+
+
+def restore_splits(df: pd.DataFrame, dividend_events: list[dict] | None = None) -> tuple[pd.DataFrame, list[dict]]:
+    """自动检测并前复权还原份额折算/合并。
+
+    - 向下跳空（单日跌幅 > 20%）：份额折算（拆股），事件日前价格 × ratio；
+    - 向上跳空（单日涨幅 > 25%）：份额合并（并股），事件日前价格 × ratio（>1）；
+    - 已由现金分红除息解释的跌幅不计为份额折算（如红利低波100ETF 2023-12-21
+      的 -25.6% 实际是每份 0.437 元的大额分红），避免二次复权。
+    """
     if df is None or df.empty:
         return df, []
     close = df["close"].astype(float)
     ratio = close / close.shift(1)
-    events = []
-    for dt, r in ratio[ratio < 1 - SPLIT_DROP_LIMIT].items():
-        if pd.isna(r) or r <= 0:
+    div_map: dict[pd.Timestamp, float] = {}
+    for ev in (dividend_events or []):
+        try:
+            div_map[pd.Timestamp(ev["ex_date"])] = float(ev["per_share"])
+        except Exception:  # noqa: BLE001
             continue
-        best = min(SPLIT_RATIOS, key=lambda x: abs(x - r))
+    events = []
+    for dt, r in ratio.dropna().items():
+        if r <= 0:
+            continue
+        kind = None
+        if r < 1 - SPLIT_DROP_LIMIT:
+            kind = "split"
+        elif r > 1 + SPLIT_UP_LIMIT:
+            kind = "merge"
+        if kind is None:
+            continue
+        prev_close = float(close.shift(1).loc[dt])
+        if kind == "split":
+            div = div_map.get(pd.Timestamp(dt), 0.0)
+            if div > 0 and prev_close > 0:
+                div_ratio = (prev_close - div) / prev_close
+                # 分红除息后理论跌幅与实际跌幅吻合（允许 5 个百分点误差），认定为纯除息
+                if abs(div_ratio - r) <= 0.05:
+                    continue
+        pool = SPLIT_UP_RATIOS if kind == "merge" else SPLIT_RATIOS
+        best = min(pool, key=lambda x: abs(x - r))
         adj = best if abs(best - r) <= 0.06 else round(float(r), 4)
         events.append({
             "date": dt.strftime("%Y-%m-%d"),
+            "type": kind,
             "ratio": round(adj, 4),
             "drop": round(float(r - 1.0), 4),
         })
@@ -83,6 +245,53 @@ def restore_splits(df: pd.DataFrame) -> tuple[pd.DataFrame, list[dict]]:
             if col in out.columns:
                 out.loc[out.index < ex, col] = out.loc[out.index < ex, col].astype(float) * ev["ratio"]
     return out, events
+
+
+def apply_dividends(
+    df: pd.DataFrame,
+    dividend_events: list[dict],
+    split_events: list[dict] | None = None,
+) -> tuple[pd.DataFrame, list[dict]]:
+    """按现金分红除息对历史价格前复权：除息日前价格乘以 (前收盘 - 每份分红) / 前收盘。
+
+    若某次分红发生在份额折算/合并之前，其每份分红按原份额计，需乘以该日之后
+    所有折算/合并事件的前复权系数，才能与已复权的价格序列保持同一份额口径。
+    """
+    if df is None or df.empty or not dividend_events:
+        return df, []
+    out = df.copy()
+    index = out.index
+    applied: list[dict] = []
+    splits = split_events or []
+    for ev in sorted(dividend_events, key=lambda x: x["ex_date"]):
+        ex = pd.Timestamp(ev["ex_date"])
+        pos = int(index.searchsorted(ex))
+        if pos <= 0 or pos >= len(index):
+            continue
+        prev_close = float(out["close"].iloc[pos - 1])
+        div = float(ev["per_share"])
+        # 除息日之后发生的折算/合并：对原份额口径的分红做同比例换算
+        post_factor = 1.0
+        for sp in splits:
+            try:
+                if pd.Timestamp(sp["date"]) > ex:
+                    post_factor *= float(sp["ratio"])
+            except Exception:  # noqa: BLE001
+                continue
+        div_adj = div * post_factor
+        if prev_close <= 0 or div_adj <= 0 or div_adj >= prev_close:
+            continue
+        factor = (prev_close - div_adj) / prev_close
+        mask = out.index < ex
+        for col in ("open", "high", "low", "close"):
+            if col in out.columns:
+                out.loc[mask, col] = out.loc[mask, col].astype(float) * factor
+        applied.append({
+            "date": ex.strftime("%Y-%m-%d"),
+            "per_share": round(div, 6),
+            "ratio": round(factor, 6),
+        })
+    return out, applied
 
 
 def _read_cache(code: str) -> pd.DataFrame | None:
@@ -100,30 +309,344 @@ def _write_cache(code: str, df: pd.DataFrame) -> None:
     df.to_csv(_cache_path(code))
 
 
-def load_history(code: str, refresh: bool = False) -> tuple[pd.DataFrame, str, list[dict]]:
-    """读取单只 ETF 的全历史日线（已还原份额折算），返回 (df, source, splits)。"""
+def load_history(code: str, refresh: bool = False) -> tuple[pd.DataFrame, str, list[dict], list[dict]]:
+    """读取单只 ETF 的全历史日线（已还原份额折算 + 现金分红除息前复权）。
+
+    返回 (df, source, splits, dividends)。
+    """
     cached = _read_cache(code)
+    meta = _read_adjust_meta(code)
     today = pd.Timestamp.today().normalize()
-    # 覆盖周末与长假：缓存最新日距今天不超过 10 天即视为最新
+    # 覆盖周末与长假：缓存最新日距今天不超过 10 天即视为最新，且复权口径为最新版本
     fresh = (cached is not None and not cached.empty
-             and cached.index.max() >= today - pd.Timedelta(days=10))
+             and cached.index.max() >= today - pd.Timedelta(days=10)
+             and meta["version"] >= CACHE_VERSION)
     if fresh and not refresh:
-        return cached, "cache", _read_splits(code)
+        return cached, "cache", meta["splits"], meta["dividends"]
     try:
         raw = data.fetch_sina(code, "2000-01-01", "2100-01-01")
         raw = data.apply_splits(raw, code)
-        raw, splits = restore_splits(raw)
+        divs = get_dividends(code, refresh=refresh)
+        raw, splits = restore_splits(raw, divs)
+        raw, applied_divs = apply_dividends(raw, divs, splits)
         _write_cache(code, raw)
-        _write_splits(code, splits)
-        return raw, "sina", splits
+        _write_adjust_meta(code, splits, applied_divs)
+        return raw, "sina", splits, applied_divs
     except Exception as exc:  # noqa: BLE001 - 网络失败时退回旧缓存
         if cached is not None and not cached.empty:
-            return cached, "cache_stale", _read_splits(code)
+            return cached, "cache_stale", meta["splits"], meta["dividends"]
         raise RuntimeError(f"{code} 行情获取失败：{exc}") from exc
 
 
+# ---------------------------------------------------------------------------
+# 动态观察池：全市场 ETF 近 20 日成交额前 N（剔除货币/债券）
+# ---------------------------------------------------------------------------
+POOL_PATH = RADAR_CACHE_DIR / "_pool.json"
+POOL_SIZE = 200
+POOL_TTL_DAYS = 1
+# 货币/债券类 ETF 不适合用 260 日线判断牛市，按名称关键词剔除
+POOL_EXCLUDE_KEYWORDS = (
+    "货币", "日利", "添益", "现金", "快线", "保证金", "理财", "短融",
+    "债", "国债", "城投", "信用", "转债", "利率", "存单", "质押",
+)
+# 跨境（QDII/港股/海外）与商品类 ETF 同样剔除，不进入观察池
+POOL_CROSSBORDER_KEYWORDS = (
+    "恒生", "恒指", "港股", "香港", "H股", "纳指", "纳斯达克", "标普", "道琼斯",
+    "日经", "东证", "德国", "DAX", "法国", "CAC", "中概", "海外", "亚太",
+    "东南亚", "沙特", "越南", "美国", "中韩", "中日", "全球", "国际", "QDII",
+    "225", "日本", "韩国", "印度", "巴西", "英国", "欧洲", "亚洲", "东盟", "新兴市场",
+)
+POOL_COMMODITY_KEYWORDS = (
+    "黄金", "白银", "豆粕", "原油", "商品", "金ETF", "上海金", "沪金", "能源化工",
+)
+# 注意：「黄金股 ETF」跟踪的是黄金开采股票而非商品，不属于商品类，需保留
+POOL_COMMODITY_EXCEPTION = ("黄金股", "黄金股票")
+
+
+def is_excluded_name(name: str) -> bool:
+    """观察池剔除规则：货币/债券、跨境、商品（黄金股 ETF 例外保留）。"""
+    if any(k in name for k in POOL_EXCLUDE_KEYWORDS):
+        return True
+    if any(k in name for k in POOL_CROSSBORDER_KEYWORDS):
+        return True
+    eff = name
+    for ex in POOL_COMMODITY_EXCEPTION:
+        eff = eff.replace(ex, "")
+    return any(k in eff for k in POOL_COMMODITY_KEYWORDS)
+# 板块分类规则：按顺序匹配名称关键词，命中即归入该组
+# 主题关键词（科技/医药/消费等）优先于宽基，避免「创业板人工智能」被归入宽基
+POOL_GROUP_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("红利", ("红利", "低波", "股息", "高息")),
+    ("跨境", ("恒生", "港股", "香港", "H股", "纳指", "纳斯达克", "标普", "道琼斯",
+              "日经", "德国", "法国", "中概", "海外", "亚太", "东南亚", "沙特",
+              "越南", "美国", "中韩", "中日", "全球", "国际", "QDII")),
+    ("商品", ("黄金", "白银", "豆粕", "原油", "商品", "金ETF")),
+    ("金融", ("银行", "证券", "券商", "保险", "金融", "非银")),
+    ("医药", ("医药", "医疗", "生物", "创新药", "中药", "疫苗", "器械", "药")),
+    ("科技", ("半导体", "芯片", "科技", "人工智能", "AI", "算力", "云计算", "软件",
+              "通信", "5G", "传媒", "游戏", "电子", "计算机", "机器人", "数据",
+              "信创", "互联网", "信息安全", "网络安全")),
+    ("消费", ("消费", "酒", "食品", "饮料", "家电", "旅游", "农业", "养殖", "畜牧",
+              "零售", "免税")),
+    ("制造", ("军工", "新能源", "光伏", "电池", "储能", "汽车", "智能车", "装备",
+              "机械", "航空", "航天", "工业母机", "电网", "电力设备", "卫星", "新材料")),
+    ("周期", ("煤炭", "石油", "能源", "化工", "钢铁", "建材", "基建", "地产",
+              "房地产", "电力", "公用", "有色", "稀土", "资源", "交通", "物流",
+              "港口", "环保")),
+    ("宽基", ("沪深300", "中证500", "中证1000", "中证2000", "中证A500", "A500",
+              "A50", "A100", "上证50", "上证180", "上证380", "上证580", "上证指数",
+              "科创50", "科创100", "科创200", "科创综指", "创业板", "深证100",
+              "深证成指", "中证100", "中证800", "中证A50", "北证50", "双创", "MSCI",
+              "价值", "成长",
+              "300", "500", "1000", "2000", "50", "100", "180", "800")),
+)
+POOL_RULE_TEXT = "全市场场内 ETF 剔除货币/债券/跨境/商品后，按近 20 日日均成交额取前 200 名"
+TENCENT_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+
+
+def classify_group(name: str) -> str:
+    # 黄金股 ETF 属股票型（周期/有色），不归入商品
+    if any(k in name for k in POOL_COMMODITY_EXCEPTION):
+        return "周期"
+    for group, keywords in POOL_GROUP_RULES:
+        if any(k in name for k in keywords):
+            return group
+    return "其他"
+
+
+def _fetch_etf_directory() -> list[dict]:
+    """全市场 ETF 列表（新浪，含代码/名称/当日成交额），按当日成交额降序。"""
+    import akshare as ak
+
+    df = ak.fund_etf_category_sina(symbol="ETF基金")
+    rows: list[dict] = []
+    for _, r in df.iterrows():
+        sym = str(r.get("代码", "")).strip()
+        if sym[:2] in ("sh", "sz"):
+            code = sym[2:]
+        else:
+            code = sym
+        if len(code) != 6 or not code.isdigit():
+            continue
+        name = str(r.get("名称", "")).strip()
+        try:
+            amount = float(r.get("成交额") or 0)
+        except (TypeError, ValueError):
+            amount = 0.0
+        rows.append({
+            "code": code,
+            "symbol": sym if sym[:2] in ("sh", "sz") else
+            (("sh" if code.startswith(("5", "6")) else "sz") + code),
+            "name": name,
+            "amount_today": amount,
+        })
+    rows.sort(key=lambda x: -x["amount_today"])
+    return rows
+
+
+SINA_KLINE_URL = ("https://quotes.sina.cn/cn/api/json_v2.php/"
+                  "CN_MarketDataService.getKLineData")
+
+
+def _fetch_amount_20d_sina(symbol: str) -> tuple[float | None, str | None]:
+    """新浪日线 JSON：近 20 个交易日「成交量(股) × 收盘价」估算日均成交额。
+
+    直接用 requests 而非 akshare（akshare 内部 py_mini_racer 不支持多线程并发）。
+    """
+    url = f"{SINA_KLINE_URL}?symbol={symbol}&scale=240&ma=no&datalen=20"
+    for attempt in range(2):
+        try:
+            r = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
+            rows = r.json()
+            if not isinstance(rows, list) or not rows:
+                return None, None
+            vals: list[float] = []
+            last_date: str | None = None
+            for k in rows[-20:]:
+                try:
+                    amt = float(k["close"]) * float(k["volume"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if amt > 0:
+                    vals.append(amt)
+                last_date = str(k.get("day"))
+            if vals:
+                return sum(vals) / len(vals), last_date
+            return None, None
+        except Exception:  # noqa: BLE001 - 单只失败尝试重试，仍失败走腾讯兜底
+            time.sleep(0.2 * (attempt + 1))
+    return None, None
+
+
+def _fetch_amount_20d_tencent(symbol: str) -> tuple[float | None, str | None]:
+    """腾讯日线估算近 20 个交易日日均成交额（成交量单位：手 ×100股 × 收盘价）。"""
+    today = pd.Timestamp.today()
+    start = (today - pd.Timedelta(days=90)).strftime("%Y-%m-%d")
+    end = (today + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    url = f"{TENCENT_KLINE_URL}?param={symbol},day,{start},{end},30,qfq"
+    for attempt in range(2):
+        try:
+            r = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
+            j = r.json()
+            d = (j.get("data") or {}).get(symbol) or {}
+            kl = d.get("qfqday") or d.get("day") or []
+            vals: list[float] = []
+            last_date: str | None = None
+            for k in kl[-20:]:
+                if len(k) >= 6:
+                    vals.append(float(k[2]) * float(k[5]) * 100.0)
+                    last_date = str(k[0])
+            if vals:
+                return sum(vals) / len(vals), last_date
+            return None, None
+        except Exception:  # noqa: BLE001 - 单只失败走兜底
+            time.sleep(0.2 * (attempt + 1))
+    return None, None
+
+
+def _fetch_amount_20d(symbol: str) -> tuple[float | None, str | None]:
+    """近 20 日日均成交额：优先新浪日线（成交量×收盘价），失败再用腾讯日线估算。"""
+    amt, last_date = _fetch_amount_20d_sina(symbol)
+    if amt is not None:
+        return amt, last_date
+    return _fetch_amount_20d_tencent(symbol)
+
+
+def _read_pool() -> dict | None:
+    if not POOL_PATH.exists():
+        return None
+    try:
+        raw = json.loads(POOL_PATH.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or not raw.get("items"):
+            return None
+        # 剔除规则变更后旧缓存作废，强制重建
+        if raw.get("rule") != POOL_RULE_TEXT:
+            return None
+        return raw
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _write_pool(pool: dict) -> None:
+    POOL_PATH.write_text(json.dumps(pool, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _fallback_pool(error: str | None = None) -> dict:
+    items = [{
+        "code": c,
+        "name": spec["name"],
+        "group": spec["group"],
+        "amount_20d": None,
+        "amount_today": None,
+    } for c, spec in config.BULL_RADAR_ETFS.items()]
+    return {
+        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "as_of": None,
+        "rule": POOL_RULE_TEXT,
+        "top_n": POOL_SIZE,
+        "total_scanned": len(items),
+        "source": "config_fallback",
+        "error": error,
+        "items": items,
+    }
+
+
+def _build_pool(top_n: int = POOL_SIZE) -> dict:
+    """全市场目录 → 剔除货币/债券/跨境/商品 → 并行取近 20 日日均成交额 → 取前 top_n。"""
+    directory = _fetch_etf_directory()
+    cand = [r for r in directory if not is_excluded_name(r["name"])]
+    if not cand:
+        raise RuntimeError("全市场 ETF 列表为空")
+    # 先按当日成交额粗筛，减少并发请求量：近 20 日成交额前 200 通常落在当日成交额前 500 内
+    pre = cand[:max(500, top_n * 3)]
+    with ThreadPoolExecutor(max_workers=10) as pool_exec:
+        stats = list(pool_exec.map(lambda r: _fetch_amount_20d(r["symbol"]), pre))
+    merged: list[dict] = []
+    for row, (amt20, last_date) in zip(pre, stats):
+        amount_20d = amt20 if amt20 is not None else row["amount_today"]
+        merged.append({**row, "amount_20d": amount_20d, "last_date": last_date})
+    merged.sort(key=lambda x: -(x["amount_20d"] or 0))
+    picked = merged[:top_n]
+    items = [{
+        "code": r["code"],
+        "name": r["name"],
+        "group": classify_group(r["name"]),
+        "amount_20d": round(float(r["amount_20d"] or 0), 0),
+        "amount_today": round(float(r["amount_today"] or 0), 0),
+    } for r in picked]
+    dates = [r["last_date"] for r in picked if r.get("last_date")]
+    return {
+        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "as_of": max(dates) if dates else None,
+        "rule": POOL_RULE_TEXT,
+        "top_n": top_n,
+        "total_scanned": len(cand),
+        "source": "dynamic",
+        "error": None,
+        "items": items,
+    }
+
+
+def get_pool(refresh: bool = False) -> dict:
+    """获取观察池：当日已构建且非强制刷新时读缓存，失败回退旧缓存/配置兜底池。"""
+    cached = _read_pool()
+    today = pd.Timestamp.now().strftime("%Y-%m-%d")
+    fresh = bool(cached and str(cached.get("generated_at", "")).startswith(today)
+                 and cached.get("source") == "dynamic")
+    if fresh and not refresh:
+        return cached
+    try:
+        pool = _build_pool()
+        _write_pool(pool)
+        return pool
+    except Exception as exc:  # noqa: BLE001 - 网络异常不阻断页面
+        if cached and cached.get("items"):
+            cached = dict(cached)
+            cached["stale"] = True
+            cached["error"] = f"{type(exc).__name__}: {exc}"
+            return cached
+        return _fallback_pool(f"{type(exc).__name__}: {exc}")
+
+
+def get_universe(refresh: bool = False) -> tuple[dict[str, dict], dict]:
+    """返回 (code -> spec, pool 元信息)。spec 含 name/group/amount_20d/amount_today。"""
+    pool = get_pool(refresh=refresh)
+    universe = {
+        x["code"]: {
+            "name": x["name"],
+            "group": x.get("group") or classify_group(x["name"]),
+            "amount_20d": x.get("amount_20d"),
+            "amount_today": x.get("amount_today"),
+        }
+        for x in pool.get("items", [])
+    }
+    meta = {
+        "rule": pool.get("rule", POOL_RULE_TEXT),
+        "top_n": pool.get("top_n", POOL_SIZE),
+        "total_scanned": pool.get("total_scanned"),
+        "generated_at": pool.get("generated_at"),
+        "as_of": pool.get("as_of"),
+        "source": pool.get("source", "config_fallback"),
+        "stale": bool(pool.get("stale")),
+        "error": pool.get("error"),
+    }
+    return universe, meta
+
+
+def _universe_spec(code: str, refresh: bool = False) -> dict | None:
+    """解析单只标的的 spec：优先当前动态池，其次配置兜底池。"""
+    universe, _ = get_universe(refresh=refresh)
+    if code in universe:
+        return universe[code]
+    if code in config.BULL_RADAR_ETFS:
+        spec = config.BULL_RADAR_ETFS[code]
+        return {"name": spec["name"], "group": spec["group"],
+                "amount_20d": None, "amount_today": None}
+    return None
+
+
 def _analyze(code: str, spec: dict, threshold: float, refresh: bool) -> dict:
-    df, source, splits = load_history(code, refresh)
+    df, source, splits, dividends = load_history(code, refresh)
     close = df["close"].astype(float)
     ma = close.rolling(MA_WINDOW, min_periods=MA_WINDOW).mean()
     ma20 = close.rolling(20, min_periods=20).mean()
@@ -132,6 +655,7 @@ def _analyze(code: str, spec: dict, threshold: float, refresh: bool) -> dict:
         "code": code,
         "name": spec["name"],
         "group": spec["group"],
+        "amount_20d": spec.get("amount_20d"),
         "date": last_date.strftime("%Y-%m-%d"),
         "source": source,
         "close": round(float(close.iloc[-1]), 4),
@@ -144,6 +668,7 @@ def _analyze(code: str, spec: dict, threshold: float, refresh: bool) -> dict:
         "status_label": "上市不足260日",
         "hit": False,
         "splits": splits,
+        "dividends": dividends,
         "spark": {"dates": [], "close": [], "ma260": []},
     }
     if pd.isna(ma.iloc[-1]):
@@ -210,18 +735,109 @@ _STATUS_PRIORITY = {
     "insufficient": 6,
 }
 
+# 详情 K 线支持的周期：日线直接取日线，周/月/季线由日线 OHLCV 聚合。
+# MA260 始终是「日线 260 交易日年线」，在每个周期最后一根 K 线上取对应日值，
+# 保持「牛市 = 收盘价在 260 日线附近」的口径不随周期改变。
+PERIODS = {"day": "日线", "week": "周线", "month": "月线", "quarter": "季线"}
+MAX_BARS = 10000
+
+
+def _clean(v, digits: int = 4):
+    if v is None or pd.isna(v):
+        return None
+    return round(float(v), digits)
+
+
+def kline(code: str, period: str = "day", bars: int | None = None,
+          refresh: bool = False) -> dict:
+    """返回牛市雷达详情 K 线（日/周/月/季线），已还原份额折算。"""
+    spec = _universe_spec(code)
+    if spec is None:
+        raise ValueError(f"标的不在当前牛市雷达观察池（近20日成交额前{POOL_SIZE}）内：{code}")
+    period = (period or "day").lower()
+    if period not in PERIODS:
+        period = "day"
+    df, source, splits, dividends = load_history(code, refresh)
+    df = df.copy()
+    close = df["close"].astype(float)
+    df["ma260"] = close.rolling(MA_WINDOW, min_periods=MA_WINDOW).mean()
+    df["ma20"] = close.rolling(20, min_periods=20).mean()
+
+    if period == "day":
+        agg = df.copy()
+    else:
+        freq = {"week": "W", "month": "M", "quarter": "Q"}[period]
+        key = df.index.to_period(freq)
+        first_idx = df.index.to_series().groupby(key).first()
+        last_idx = df.index.to_series().groupby(key).last()
+        vol = df["volume"] if "volume" in df.columns else pd.Series(0.0, index=df.index)
+        agg = pd.DataFrame({
+            "open": df["open"].astype(float).groupby(key).first(),
+            "high": df["high"].astype(float).groupby(key).max(),
+            "low": df["low"].astype(float).groupby(key).min(),
+            "close": df["close"].astype(float).groupby(key).last(),
+            "volume": vol.astype(float).groupby(key).sum(),
+            "ma260": df["ma260"].groupby(key).last(),
+            "ma20": df["ma20"].groupby(key).last(),
+        })
+        # 用该周期最后一个实际交易日作为 K 线日期（不用日历周末/月末）
+        agg.index = pd.DatetimeIndex(last_idx.values)
+
+    # 默认返回该周期的全部历史 K 线；仅在显式传入 bars 时截取最近 N 根
+    if bars is not None:
+        try:
+            n = max(20, min(MAX_BARS, int(bars)))
+            agg = agg.tail(n)
+        except (TypeError, ValueError):
+            pass
+
+    return {
+        "code": code,
+        "name": spec["name"],
+        "group": spec["group"],
+        "period": period,
+        "period_label": PERIODS[period],
+        "ma_window": MA_WINDOW,
+        "source": source,
+        "splits": splits,
+        "dividends": dividends,
+        "as_of": agg.index[-1].strftime("%Y-%m-%d") if not agg.empty else None,
+        "bars": len(agg),
+        "dates": [d.strftime("%Y-%m-%d") for d in agg.index],
+        "open": [_clean(v) for v in agg["open"].values],
+        "high": [_clean(v) for v in agg["high"].values],
+        "low": [_clean(v) for v in agg["low"].values],
+        "close": [_clean(v) for v in agg["close"].values],
+        "volume": [_clean(v, 0) for v in agg["volume"].values],
+        "ma260": [_clean(v) for v in agg["ma260"].values],
+        "ma20": [_clean(v) for v in agg["ma20"].values],
+    }
+
 
 def scan(threshold: float = DEFAULT_THRESHOLD,
          refresh: bool = False,
          codes: list[str] | None = None) -> dict:
     """扫描观察池，返回命中与全部结果。"""
     threshold = max(0.001, min(0.20, float(threshold)))
-    universe = config.BULL_RADAR_ETFS
-    selected = [c for c in (codes or universe.keys()) if c in universe]
-    if not selected:
-        selected = list(universe.keys())
+    universe, pool_meta = get_universe(refresh=refresh)
+    norm_codes = []
+    for c in (codes or []):
+        s = str(c).strip()
+        if s.endswith(".0"):
+            s = s[:-2]
+        s = s.zfill(6) if s.isdigit() else s
+        if s in universe:
+            norm_codes.append(s)
+    selected = norm_codes or list(universe.keys())
 
     items, errors = [], []
+    # 并行预取分红除息记录（缺失/过期才联网，缓存 30 天），避免逐只串行等待
+    if selected:
+        try:
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                list(pool.map(lambda c: get_dividends(c, refresh), selected))
+        except Exception:  # noqa: BLE001 - 分红拉取失败不影响扫描
+            pass
     for code in selected:
         try:
             items.append(_analyze(code, universe[code], threshold, refresh))
@@ -245,7 +861,329 @@ def scan(threshold: float = DEFAULT_THRESHOLD,
         "hit_count": len(hits),
         "crossing_count": sum(1 for x in items if x["status"] in ("below_approaching", "just_above")),
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "pool": pool_meta,
         "hits": hits,
         "items": items,
         "errors": errors,
     }
+
+
+# ---------------------------------------------------------------------------
+# 每日自动更新 + 微信报告
+# ---------------------------------------------------------------------------
+REPORT_PATH = RADAR_CACHE_DIR / "_report.json"
+REPORT_HIT_LIMIT = 15
+
+# 报告中的分组顺序：先「即将上穿」，再「刚站上年线」，最后贴近年线上/下方
+_STATUS_SECTIONS = (
+    ("below_approaching", "🚀 即将上穿（年线下方向上靠近）", "#c0392b", "#fef2f2"),
+    ("just_above", "✅ 刚站上年线", "#b45309", "#fff7ed"),
+    ("above", "📈 年线上方贴近", "#1d4ed8", "#eff6ff"),
+    ("below", "📉 年线下方贴近", "#475569", "#f8fafc"),
+)
+
+
+def _pct_text(v) -> str:
+    if v is None:
+        return "—"
+    return f"{float(v) * 100:+.2f}%"
+
+
+def _amount_text(v) -> str:
+    if not v:
+        return "—"
+    v = float(v)
+    if v >= 1e8:
+        return f"{v / 1e8:.1f}亿"
+    if v >= 1e4:
+        return f"{v / 1e4:.0f}万"
+    return f"{v:.0f}元"
+
+
+def _compact_hit(x: dict, new_codes: set[str]) -> dict:
+    return {
+        "code": x.get("code"),
+        "name": x.get("name"),
+        "group": x.get("group"),
+        "close": x.get("close"),
+        "ma260": x.get("ma260"),
+        "bias": x.get("bias"),
+        "bias_change_20d": x.get("bias_change_20d"),
+        "amount_20d": x.get("amount_20d"),
+        "status": x.get("status"),
+        "status_label": x.get("status_label"),
+        "is_new": x.get("code") in new_codes,
+    }
+
+
+def _load_report() -> dict | None:
+    try:
+        raw = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) and raw.get("hits") is not None else None
+    except Exception:  # noqa: BLE001 - 缓存缺失/损坏视为无缓存
+        return None
+
+
+def _write_report(report: dict) -> None:
+    REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    REPORT_PATH.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+
+
+def build_report_markdown(r: dict) -> str:
+    """生成企业微信 / Server酱 / 自定义 Webhook 用的 Markdown 日报。"""
+    pool = r.get("pool") or {}
+    counts = r.get("counts") or {}
+    as_of = r.get("as_of") or "—"
+    lines = [
+        f"**数据截止**：{as_of} · 更新于 {r.get('generated_at', '—')}",
+        f"**观察池**：{r.get('universe_size', 0)} 只（{pool.get('rule') or POOL_RULE_TEXT}）",
+        f"**扫描口径**：|收盘 / MA{MA_WINDOW} − 1| ≤ ±{r.get('threshold', DEFAULT_THRESHOLD) * 100:.1f}%"
+        f" · 命中 **{r.get('hit_count', 0)}** 只"
+        f"（即将上穿 {counts.get('below_approaching', 0)} · 刚站上年线 {counts.get('just_above', 0)}）",
+    ]
+    new_hits = [h for h in r.get("hits", []) if h.get("is_new")]
+    exited = r.get("exited") or []
+    if new_hits:
+        lines.append("**🆕 较上次新进**：" + "、".join(f"{h['name']}（{h['code']}）" for h in new_hits))
+    if exited:
+        lines.append("**↩ 较上次退出**：" + "、".join(f"{h['name']}（{h['code']}）" for h in exited))
+    lines.append("")
+
+    hits = r.get("hits") or []
+    if hits:
+        remain = REPORT_HIT_LIMIT
+        for status, label, _accent, _tint in _STATUS_SECTIONS:
+            group = [h for h in hits if h.get("status") == status]
+            if not group:
+                continue
+            lines.append(f"**{label}**（{len(group)} 只）")
+            for h in group[:remain]:
+                new_tag = "🆕 " if h.get("is_new") else ""
+                lines.append(
+                    f"- {new_tag}**{h['name']}**（{h['code']}）· {h.get('group') or '其他'}"
+                    f" · 偏离 {_pct_text(h.get('bias'))} · 20日均额 {_amount_text(h.get('amount_20d'))}"
+                )
+            remain = max(0, remain - len(group))
+            lines.append("")
+        if r.get("hit_count", 0) > REPORT_HIT_LIMIT:
+            lines.append(f"*其余 {r['hit_count'] - REPORT_HIT_LIMIT} 只命中未列出，详见牛市雷达页面。*")
+            lines.append("")
+    else:
+        lines.append(f"今日没有 ETF 收盘价落在年线 ±{r.get('threshold', DEFAULT_THRESHOLD) * 100:.1f}% 区间内。")
+        nearest = r.get("nearest") or []
+        if nearest:
+            lines.append("**最接近年线的 5 只**：")
+            for x in nearest:
+                lines.append(
+                    f"- {x['name']}（{x['code']}）· 偏离 {_pct_text(x.get('bias'))} · {x.get('status_label', '')}"
+                )
+        lines.append("")
+    if r.get("errors"):
+        lines.append(f"⚠ 本次有 {len(r['errors'])} 只 ETF 行情更新失败，已沿用缓存或跳过。")
+        lines.append("")
+    lines.append("仅供研究参考，不构成投资建议 · 牛市雷达")
+    return "\n".join(lines)
+
+
+def build_report_html(r: dict) -> str:
+    """生成 PushPlus（template=html）用的卡片式日报，纯内联样式适配微信服务号。"""
+    esc = html_lib.escape
+    pool = r.get("pool") or {}
+    counts = r.get("counts") or {}
+    as_of = r.get("as_of") or "—"
+    th = r.get("threshold", DEFAULT_THRESHOLD) * 100
+    parts = [
+        '<div style="font-family:-apple-system,BlinkMacSystemFont,\'PingFang SC\','
+        '\'Helvetica Neue\',Arial,sans-serif;color:#1f2937;font-size:14px;line-height:1.7;'
+        'max-width:640px;margin:0 auto">',
+        '<div style="background:#1e3a8a;color:#ffffff;padding:16px 18px;border-radius:10px">',
+        '<div style="font-size:18px;font-weight:700;letter-spacing:.3px">📡 牛市雷达 · 年线附近扫描</div>',
+        f'<div style="font-size:12px;opacity:.85;margin-top:6px">数据截止 {esc(str(as_of))} · '
+        f'观察池 {r.get("universe_size", 0)} 只 · 阈值 ±{th:.1f}%</div>',
+        "</div>",
+    ]
+
+    def stat(label: str, value, color: str) -> str:
+        return (
+            '<div style="flex:1;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;'
+            'padding:8px 6px;text-align:center">'
+            f'<div style="font-size:11px;color:#64748b">{esc(label)}</div>'
+            f'<div style="font-size:20px;font-weight:700;color:{color};line-height:1.3">{value}</div>'
+            "</div>"
+        )
+
+    parts += [
+        '<div style="display:flex;gap:8px;margin-top:14px">',
+        stat("命中年线附近", r.get("hit_count", 0), "#b91c1c"),
+        stat("即将上穿", counts.get("below_approaching", 0), "#c0392b"),
+        stat("刚站上年线", counts.get("just_above", 0), "#b45309"),
+        "</div>",
+    ]
+
+    new_hits = [h for h in r.get("hits", []) if h.get("is_new")]
+    exited = r.get("exited") or []
+    if new_hits or exited:
+        notes = []
+        if new_hits:
+            notes.append("🆕 新进：" + "、".join(esc(f"{h['name']}（{h['code']}）") for h in new_hits))
+        if exited:
+            notes.append("↩ 退出：" + "、".join(esc(f"{h['name']}（{h['code']}）") for h in exited))
+        parts.append(
+            '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;'
+            'padding:9px 12px;margin-top:12px;font-size:12px;color:#92400e">'
+            + "<br/>".join(notes) + "</div>"
+        )
+
+    hits = r.get("hits") or []
+    if hits:
+        remain = REPORT_HIT_LIMIT
+        for status, label, accent, tint in _STATUS_SECTIONS:
+            group = [h for h in hits if h.get("status") == status]
+            if not group or remain <= 0:
+                continue
+            rows_html = []
+            for h in group[:remain]:
+                new_tag = (
+                    '<span style="display:inline-block;background:#fee2e2;color:#b91c1c;'
+                    'padding:1px 5px;border-radius:4px;font-size:10px;margin-right:4px">NEW</span>'
+                    if h.get("is_new") else ""
+                )
+                bias_color = "#b91c1c" if (h.get("bias") or 0) >= 0 else "#15803d"
+                rows_html.append(
+                    '<tr>'
+                    f'<td style="padding:6px 0;border-bottom:1px solid #f1f5f9">{new_tag}'
+                    f'<b>{esc(str(h.get("name")))}</b> '
+                    f'<span style="color:#94a3b8;font-size:12px">{esc(str(h.get("code")))}</span>'
+                    f'<div style="font-size:11px;color:#64748b;margin-top:1px">{esc(str(h.get("group") or "其他"))}'
+                    f' · 20日均额 {esc(_amount_text(h.get("amount_20d")))}</div></td>'
+                    f'<td style="padding:6px 0;border-bottom:1px solid #f1f5f9;text-align:right;'
+                    f'font-weight:700;color:{bias_color};white-space:nowrap">{esc(_pct_text(h.get("bias")))}</td>'
+                    "</tr>"
+                )
+            remain = max(0, remain - len(group))
+            parts += [
+                f'<div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;'
+                f'margin-top:12px;background:#ffffff">',
+                f'<div style="font-size:14px;font-weight:700;color:{accent};border-left:4px solid {accent};'
+                f'padding-left:8px;margin-bottom:6px">{esc(label)}（{len(group)} 只）</div>',
+                '<table style="width:100%;border-collapse:collapse;font-size:13px">'
+                + "".join(rows_html) + "</table>",
+                "</div>",
+            ]
+        if r.get("hit_count", 0) > REPORT_HIT_LIMIT:
+            parts.append(
+                f'<div style="font-size:12px;color:#64748b;margin-top:10px">'
+                f'其余 {r["hit_count"] - REPORT_HIT_LIMIT} 只命中未列出，详见牛市雷达页面。</div>'
+            )
+    else:
+        nearest = r.get("nearest") or []
+        lines = "".join(
+            f'<div style="padding:4px 0;border-bottom:1px solid #f1f5f9">'
+            f'{esc(str(x.get("name")))} <span style="color:#94a3b8;font-size:12px">{esc(str(x.get("code")))}</span>'
+            f' · 偏离 {esc(_pct_text(x.get("bias")))}</div>'
+            for x in nearest
+        )
+        parts.append(
+            '<div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;'
+            'margin-top:12px;background:#ffffff">'
+            f'<div style="font-size:13px;color:#475569">今日没有 ETF 收盘价落在年线 ±{th:.1f}% 区间内。'
+            + ("最接近年线的 5 只：" + lines if lines else "")
+            + "</div></div>"
+        )
+
+    if r.get("errors"):
+        parts.append(
+            f'<div style="font-size:12px;color:#b45309;margin-top:10px">'
+            f'⚠ 本次有 {len(r["errors"])} 只 ETF 行情更新失败，已沿用缓存或跳过。</div>'
+        )
+    parts += [
+        '<div style="font-size:11px;color:#94a3b8;margin-top:14px;text-align:center">'
+        f"更新于 {esc(str(r.get('generated_at', '—')))} · 仅供研究参考，不构成投资建议</div>",
+        "</div>",
+    ]
+    return "".join(parts)
+
+
+def _report_cache_fresh(cached: dict, now: datetime) -> bool:
+    """判断当日缓存报告是否可直接复用。
+
+    收盘后（>=15:05）生成的报告当日一直有效；盘中/早晨生成的报告只在 30 分钟内有效，
+    既让推送失败重试复用缓存，也保证收盘后的定时任务会重新拉取当日最终收盘行情。
+    """
+    try:
+        built = datetime.strptime(str(cached.get("generated_at")), "%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return False
+    if built.hour > 15 or (built.hour == 15 and built.minute >= 5):
+        return True
+    return (now - built) <= timedelta(minutes=30)
+
+
+def daily_report(threshold: float = DEFAULT_THRESHOLD, refresh: bool = True,
+                 force: bool = False) -> dict:
+    """刷新观察池与全部 ETF 日线，生成牛市雷达日报（标题/正文摘要/Markdown/HTML）。
+
+    force=False 时同一天内重复调用直接复用当日已生成的报告缓存，避免推送失败重试
+    或页面重复触发时反复刷新 200 只 ETF；force=True 强制重新拉取行情并重建报告。
+    报告与上一次（不同数据截止日）的命中列表对比，标注新进/退出。
+    """
+    threshold = max(0.001, min(0.20, float(threshold)))
+    now = datetime.now()
+    today = now.strftime("%Y-%m-%d")
+    cached = _load_report()
+    if (not force and cached
+            and cached.get("generated_date") == today
+            and abs(float(cached.get("threshold", 0)) - threshold) < 1e-9
+            and _report_cache_fresh(cached, now)):
+        return cached
+
+    res = scan(threshold=threshold, refresh=refresh)
+    hit_items = res.get("hits") or []
+    cur_codes = {x["code"] for x in hit_items}
+    prev = cached if (cached and cached.get("as_of") and cached.get("as_of") != res.get("as_of")) else None
+    prev_hits = (prev or {}).get("hits") or []
+    prev_codes = {h.get("code") for h in prev_hits if h.get("code")}
+    new_codes = (cur_codes - prev_codes) if prev else set()
+
+    hits = [_compact_hit(x, new_codes) for x in hit_items]
+    exited = [
+        {"code": h.get("code"), "name": h.get("name"), "bias": h.get("bias"),
+         "status_label": h.get("status_label")}
+        for h in prev_hits if h.get("code") not in cur_codes
+    ] if prev else []
+    counts = {key: 0 for key, *_ in _STATUS_SECTIONS}
+    for h in hits:
+        counts[h["status"]] = counts.get(h["status"], 0) + 1
+    nearest = []
+    if not hits:
+        cand = [x for x in (res.get("items") or []) if x.get("bias") is not None]
+        cand.sort(key=lambda x: abs(x["bias"]))
+        nearest = [
+            {"code": x["code"], "name": x["name"], "bias": x["bias"],
+             "status_label": x.get("status_label")}
+            for x in cand[:5]
+        ]
+
+    as_of = res.get("as_of") or today
+    report = {
+        "generated_date": today,
+        "generated_at": res.get("generated_at") or datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "as_of": res.get("as_of"),
+        "threshold": threshold,
+        "ma_window": res.get("ma_window", MA_WINDOW),
+        "universe_size": res.get("universe_size", 0),
+        "hit_count": res.get("hit_count", 0),
+        "crossing_count": res.get("crossing_count", 0),
+        "pool": res.get("pool") or {},
+        "counts": counts,
+        "hits": hits,
+        "exited": exited,
+        "prev_as_of": (prev or {}).get("as_of"),
+        "nearest": nearest,
+        "errors": [{"code": e.get("code"), "error": e.get("error")} for e in (res.get("errors") or [])],
+    }
+    report["title"] = f"📡 牛市雷达 · {as_of} ｜ 命中 {report['hit_count']} 只"
+    report["markdown"] = build_report_markdown(report)
+    report["html"] = build_report_html(report)
+    _write_report(report)
+    return report

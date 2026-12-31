@@ -24,6 +24,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+import bull_radar
 import config
 import data
 import engine
@@ -319,9 +320,15 @@ def send_message(
 
 
 def collect_daily_signal() -> dict:
-    """用最新交易日行情生成模拟盘信号数据（不依赖 Web 服务常驻）。"""
+    """用最新交易日行情生成模拟盘信号数据（不依赖 Web 服务常驻）。
+
+    定时推送前按「最新交易日」补抓：严格模式下只要白名单标的缓存落后于数据源
+    已披露的最新交易日，就只重新抓取这些标的并写回缓存，确保推送的是当日收盘数据。
+    """
     codes = list(config.SECTOR_ETFS.keys())
-    universe, meta = data.load_universe(codes, config.DATA_CONFIG["start"], config.DATA_CONFIG["end"])
+    universe, meta = data.load_universe(
+        codes, config.DATA_CONFIG["start"], config.DATA_CONFIG["end"], strict_latest=True
+    )
     trade_cfg = dict(config.TRADE_CONFIG)
     risk_cfg = dict(config.RISK_CONFIG)
     strategies_data = []
@@ -479,13 +486,43 @@ def build_test_html() -> tuple[str, str]:
         '<div style="font-size:12px;opacity:.85;margin-top:6px">PushPlus · ETF 量化回测系统</div>'
         "</div>"
         '<div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;margin-top:14px">'
-        "每天 21:00 将自动发送当日模拟盘信号，包含牛熊轮动与月末再平衡两个策略的权益、持仓、"
-        "次日目标、待执行订单及风控参数，以卡片形式呈现。"
+        "每天将按「每日定时推送」设定的时间自动发送当日模拟盘信号与牛市雷达日报，"
+        "包含各策略权益、持仓、次日目标、待执行订单、风控参数及贴近 260 日线的 ETF 清单。"
         "</div>"
         '<div style="font-size:11px;color:#94a3b8;margin-top:12px;text-align:center">'
         "模拟盘信号，仅供研究参考，不构成投资建议</div></div>"
     )
     return title, content
+
+
+def send_bull_report(cfg: dict | None = None, threshold: float | None = None,
+                     force: bool = False) -> dict:
+    """刷新牛市雷达数据并推送当日微信报告（沿用主页面微信配置）。
+
+    force=False 时复用当日已生成的雷达报告缓存（推送失败重试不会重复刷新行情）；
+    force=True 强制重新拉取观察池与 200 只 ETF 日线后再推送。
+    """
+    cfg = cfg or load_config()
+    report = bull_radar.daily_report(
+        threshold=threshold if threshold is not None else bull_radar.DEFAULT_THRESHOLD,
+        refresh=True,
+        force=force,
+    )
+    title = report["title"]
+    push_ready = bool(cfg["enabled"] and _target_of(cfg))
+    if cfg["channel"] in PUSHPLUS_CHANNELS:
+        res = send_message(title, report["html"], cfg, template="html")
+    else:
+        res = send_message(title, report["markdown"], cfg)
+    return {
+        **res,
+        "title": title,
+        "content": report["markdown"],
+        "as_of": report.get("as_of"),
+        "hit_count": report.get("hit_count"),
+        "refreshed": True,
+        "push_ready": push_ready,
+    }
 
 
 def send_daily_signal(cfg: dict | None = None) -> dict:

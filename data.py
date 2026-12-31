@@ -16,6 +16,7 @@ data.py - 数据层：akshare 拉取 + 本地缓存 + 合成演示数据降级
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -392,17 +393,61 @@ def generate_synthetic(
 # ---------------------------------------------------------------------------
 # 统一加载入口
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# 最新交易日探测：用于定时推送前「按最新交易日补抓」
+# ---------------------------------------------------------------------------
+# 选沪深300ETF（510300）的新浪日线作为基准：成交最活跃、极少停牌，其最后一根
+# K 线的日期即当前数据源已披露的最新交易日。内存缓存 5 分钟避免同一轮推送重复请求。
+_LATEST_TD_CACHE: dict[str, object] = {"date": None, "at": 0.0}
+_LATEST_TD_TTL = 300.0
+_LATEST_TD_URL = (
+    "https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData"
+    "?symbol=sh510300&scale=240&ma=no&datalen=5"
+)
+
+
+def latest_trade_date(refresh: bool = False) -> pd.Timestamp | None:
+    """返回数据源已披露的最新交易日；接口异常或解析失败返回 None（调用方退回宽松判定）。"""
+    now = time.time()
+    cached = _LATEST_TD_CACHE.get("date")
+    if (not refresh and isinstance(cached, pd.Timestamp)
+            and now - float(_LATEST_TD_CACHE.get("at") or 0.0) < _LATEST_TD_TTL):
+        return cached
+    try:
+        import requests
+
+        r = requests.get(_LATEST_TD_URL, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+        rows = r.json()
+        if isinstance(rows, list) and rows:
+            day = str(rows[-1].get("day") or "")[:10]
+            ts = pd.Timestamp(day)
+            if not pd.isna(ts):
+                _LATEST_TD_CACHE.update(date=ts, at=now)
+                return ts
+    except Exception:  # noqa: BLE001 - 探测失败不阻断数据加载
+        pass
+    return None
+
+
 def load_universe(
     codes: list[str] | None = None,
     start: str | None = None,
     end: str | None = None,
     allow_synthetic: bool | None = None,
+    strict_latest: bool = False,
 ) -> tuple[dict[str, pd.DataFrame], dict]:
     """
     加载白名单 ETF 行情，返回 (数据字典, 元数据)。
 
     数据字典：{code: DataFrame(DatetimeIndex, open/high/low/close/volume)}
     元数据：包含 source / 抓取时点 / 被拒绝代码 / 是否合成等关键信息，供报告标注。
+
+    strict_latest=True 时按「最新交易日」判定缓存：
+    - 先探测数据源最新可得的交易日（见 latest_trade_date）；
+    - 缓存的最后日期早于该交易日 → 视为过期，仅重新抓取这些缺失标的并写回缓存；
+    - 缓存已覆盖最新交易日 → 直接复用，不重复请求；
+    - 探测失败时退回原有的「覆盖近 7 天即视为最新」宽松规则。
+    默认 False，回测页面仍走宽松规则，避免每次点击都触发网络请求。
     """
     cfg = config.DATA_CONFIG
     codes = list(codes) if codes else list(config.SECTOR_ETFS.keys())
@@ -425,11 +470,15 @@ def load_universe(
     fetch_log: dict[str, str] = {}
     eastmoney_blocked = False
     source_map = _read_source_map()
+    target_day = latest_trade_date() if strict_latest else None
+    refetched: list[str] = []
 
     req_start, req_end = pd.Timestamp(start), pd.Timestamp(end)
+    today = pd.Timestamp.today().normalize()
     for code in valid:
         df = None
         raw_full = None
+        cached = None
         if cfg["use_cache"]:
             cached = _read_cache(code)
             # 缓存存的是全历史，只要延伸到请求结束日即命中。
@@ -437,14 +486,19 @@ def load_universe(
             # 只能到自身上市日，这是数据本身的边界，不是缓存失效。
             if cached is not None and not cached.empty:
                 cache_end = cached.index.max()
-                # 请求结束日在今天或之后（默认 end=当年末）时，当日行情尚未生成，
-                # 缓存覆盖到最近 7 天内即视为最新，避免每次回测都重复请求接口触发限流。
-                today = pd.Timestamp.today().normalize()
-                fresh = (cache_end >= req_end or
-                         (req_end >= today and cache_end >= today - pd.Timedelta(days=7)))
+                if strict_latest and target_day is not None:
+                    # 严格模式：缓存须覆盖最新交易日（或至少覆盖请求结束日）
+                    fresh = cache_end >= target_day or cache_end >= req_end
+                else:
+                    # 请求结束日在今天或之后（默认 end=当年末）时，当日行情尚未生成，
+                    # 缓存覆盖到最近 7 天内即视为最新，避免每次回测都重复请求接口触发限流。
+                    fresh = (cache_end >= req_end or
+                             (req_end >= today and cache_end >= today - pd.Timedelta(days=7)))
                 if fresh:
                     df = cached.loc[(cached.index >= start) & (cached.index <= end)]
                     fetch_log[code] = source_map.get(code, "cache")
+                elif strict_latest:
+                    refetched.append(code)
         if df is None:
             if config.is_fund(code):
                 # 场外基金：按日净值拉取并还原分红再投复权净值
@@ -474,6 +528,10 @@ def load_universe(
                     _write_cache(code, raw_full)
                     source_map[code] = fetch_log[code]
                 df = raw_full.loc[(raw_full.index >= start) & (raw_full.index <= end)]
+            elif cached is not None and not cached.empty:
+                # 严格模式补抓失败（网络异常/数据源未更新）时沿用已有缓存，避免整条推送失败
+                df = cached.loc[(cached.index >= start) & (cached.index <= end)]
+                fetch_log[code] = source_map.get(code, "cache")
         if df is not None and not df.empty:
             data[code] = df
 
@@ -555,6 +613,9 @@ def load_universe(
         "errors": errors,
         "synthetic_codes": [c for c, s in fetch_log.items() if s == "synthetic"],
         "fetch_log": fetch_log,
+        "strict_latest": bool(strict_latest),
+        "latest_trade_date": str(target_day.date()) if target_day is not None else None,
+        "refetched_codes": refetched,
         "is_synthetic": "synthetic" in used,
         "adjust_note": (
             "场外基金分红再投复权净值，按 T+1 日净值成交（无盘中滑点）。"

@@ -507,16 +507,36 @@ function showDetail(code){
   card.scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 
+var SCAN_CTRL = null, SCAN_TIMER = null;
+var EMPTY_DEFAULT = '当前阈值下没有符合条件的 ETF，可调大偏离度阈值或切换「全部观察池」。';
 function loadData(force){
+  if(SCAN_CTRL){ return; }  // 已有扫描在途，忽略重复触发
   var btn = document.getElementById('scanBtn');
+  var emptyBox = document.getElementById('emptyBox');
   btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span>扫描中…';
+  var startedAt = Date.now();
+  btn.innerHTML = '<span class="spinner"></span>扫描中 0s';
+  emptyBox.style.display = 'block';
+  emptyBox.textContent = '正在构建观察池并更新约 200 只 ETF 的行情与分红记录，首次运行或数据过期可能需要 30~90 秒，请稍候…';
+  SCAN_TIMER = setInterval(function(){
+    var s = Math.floor((Date.now() - startedAt) / 1000);
+    if(SCAN_CTRL){ btn.innerHTML = '<span class="spinner"></span>扫描中 '+s+'s'; }
+  }, 1000);
+  var ctrl = SCAN_CTRL = (typeof AbortController !== 'undefined' ? new AbortController() : null);
+  var timeoutId = setTimeout(function(){ if(ctrl){ ctrl.abort(); } }, 240000);
+  function finish(){
+    if(ctrl && SCAN_CTRL === ctrl){ SCAN_CTRL = null; }
+    if(SCAN_TIMER){ clearInterval(SCAN_TIMER); SCAN_TIMER = null; }
+    clearTimeout(timeoutId);
+    btn.disabled = false; btn.textContent = '🔄 扫描';
+  }
   var th = document.getElementById('threshold').value;
   var url = '/api/bull-radar?threshold='+encodeURIComponent(th)+(force ? '&refresh=1' : '');
-  fetch(url).then(function(r){return r.json();}).then(function(res){
-    btn.disabled = false; btn.textContent = '🔄 扫描';
+  fetch(url, ctrl ? {signal: ctrl.signal} : {}).then(function(r){return r.json();}).then(function(res){
+    finish();
     if(!res.success){ throw new Error(res.error || '扫描失败'); }
     DATA = res.data;
+    emptyBox.textContent = EMPTY_DEFAULT;
     document.getElementById('asOfTag').textContent = '数据截止 '+(DATA.as_of||'—')+
       (DATA.generated_at ? ' · 生成 '+(DATA.generated_at||'').slice(11,16) : '');
     document.getElementById('ruleHint').textContent = 'MA'+DATA.ma_window+' · ±'+(DATA.threshold*100).toFixed(1)+'%';
@@ -526,12 +546,21 @@ function loadData(force){
     gs.innerHTML = '<option value="all">全部板块</option>' + Object.keys(groups).map(function(g){return '<option value="'+g+'">'+g+'</option>';}).join('');
     gs.value = groups[old] ? old : 'all';
     kpis(); renderTabs(); renderTable();
+    if(DATA.items.length === 0 && DATA.errors && DATA.errors.length){
+      emptyBox.style.display = 'block';
+      emptyBox.textContent = '扫描完成但行情获取失败（'+DATA.errors.length+' 只）：'+DATA.errors[0].error;
+    }
     if(SEL_CODE){ showDetail(SEL_CODE); }
+    var want = parseFloat(document.getElementById('threshold').value);
+    if(isFinite(want) && Math.abs(want - DATA.threshold) > 1e-9){ loadData(false); }
   }).catch(function(e){
-    btn.disabled = false; btn.textContent = '🔄 扫描';
+    finish();
     document.getElementById('tbody').innerHTML = '';
-    document.getElementById('emptyBox').style.display = 'block';
-    document.getElementById('emptyBox').textContent = '扫描失败：'+e.message;
+    emptyBox.style.display = 'block';
+    var msg = (e && e.name === 'AbortError')
+      ? '扫描超时（超过 4 分钟仍未返回）。请检查部署机器能否正常访问新浪/天天基金行情接口，或稍后点击「扫描」重试并查看服务端日志。'
+      : ('扫描失败：' + (e && e.message ? e.message : e));
+    emptyBox.textContent = msg;
   });
 }
 

@@ -17,6 +17,8 @@ web.py - 本地 Web 回测界面后端
     GET  /api/scheduler    内置每日定时推送状态（含下次执行时间）
     POST /api/scheduler    保存每日定时推送设置
     POST /api/scheduler/run 立即执行一次定时推送任务（记入执行历史）
+    GET  /bull             牛市雷达页面（筛选贴近 260 日线的 ETF）
+    GET  /api/bull-radar   牛市雷达扫描结果（可调偏离度阈值）
     GET  /api/health       健康检查
 
 说明：本服务仅在本地运行，回测引擎与数据源完全复用项目内各模块；
@@ -34,7 +36,7 @@ import numpy as np
 import pandas as pd
 from flask import Flask, jsonify, request, send_from_directory
 
-import analysis, benchmarks, config, data, dividends, engine, notify, scheduler, strategies
+import analysis, benchmarks, bull_radar, config, data, dividends, engine, notify, scheduler, strategies
 
 app = Flask(__name__, static_folder=None)
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -497,6 +499,23 @@ def index():
 def echarts_js():
     """本地 ECharts 静态文件，避免离线环境 CDN 不可达导致图表空白。"""
     return send_from_directory(WEB_DIR, "echarts.min.js")
+
+
+@app.route("/bull")
+def bull_page():
+    return send_from_directory(WEB_DIR, "bull.html")
+
+
+@app.route("/api/bull-radar")
+def api_bull_radar():
+    """扫描观察池，找出收盘价在 260 日线附近的 ETF。"""
+    try:
+        threshold = float(request.args.get("threshold", bull_radar.DEFAULT_THRESHOLD))
+        refresh = request.args.get("refresh", "0") in ("1", "true", "True")
+        result = bull_radar.scan(threshold=threshold, refresh=refresh)
+        return jsonify({"success": True, "data": result})
+    except Exception as exc:  # noqa: BLE001 - 统一返回错误信息给前端
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
 
 
 @app.route("/api/health")

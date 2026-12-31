@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>牛市雷达 · 260 日线靠近扫描</title>
+<script src="/echarts.min.js"></script>
+<script>if(typeof echarts==='undefined'){document.write('<script src="https://cdn.jsdelivr.net/npm/echarts@6/dist/echarts.min.js"><\/script>');}</script>
+<script>
+if (typeof echarts !== 'undefined') {
+  echarts.registerTheme('quantV5', {
+    color: ['#5470c6','#91cc75','#fac858','#ee6666','#73c0de','#3ba272','#fc8452','#9a60b4','#ea7ccc']
+  });
+}
+</script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2129;--muted:#86909c;--line:#e5e6eb;--up:#c0392b;--down:#1e8e5a;--accent:#2c5282;--accent2:#3b82f6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.55;font-size:14px}
+header{background:#fff;border-bottom:1px solid var(--line);padding:14px 24px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:20}
+header h1{font-size:18px;margin:0}
+header .tag{font-size:12px;color:var(--muted)}
+a.nav{font-size:12px;color:var(--accent2);text-decoration:none;padding:6px 12px;border:1px solid var(--line);border-radius:7px;background:#fff}
+a.nav:hover{border-color:var(--accent2)}
+.wrap{max-width:1480px;margin:0 auto;padding:18px 24px 50px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+.card h2{font-size:15px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+.muted{color:var(--muted);font-size:12px}
+.controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px}
+.ctrl{display:flex;flex-direction:column;gap:5px}
+.ctrl label{font-size:12px;color:var(--muted)}
+.ctrl select,.ctrl input{padding:7px 10px;border:1px solid var(--line);border-radius:7px;font-size:13px;background:#fff;color:var(--ink);min-width:130px}
+.btn{padding:8px 16px;border:none;border-radius:7px;background:var(--accent);color:#fff;font-size:13px;font-weight:600;cursor:pointer}
+.btn:hover{background:#1f3f66}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn.ghost{background:#fff;color:var(--accent);border:1px solid var(--accent)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi{background:#fafbfc;border:1px solid var(--line);border-radius:9px;padding:12px}
+.kpi .label{font-size:11px;color:var(--muted)}
+.kpi .value{font-size:22px;font-weight:700;margin-top:3px}
+.up{color:var(--up)}.down{color:var(--down)}
+.banner{padding:10px 14px;border-radius:8px;margin-bottom:14px;font-size:12px}
+.banner.info{background:#eef4ff;border:1px solid #c7d9f5;color:#2c5282}
+.banner.warn{background:#fff4e5;border:1px solid #ffd8a8;color:#a35a00}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.tab{padding:6px 12px;border:1px solid var(--line);border-radius:7px;cursor:pointer;font-size:12px;background:#fff}
+.tab.on{background:var(--accent2);color:#fff;border-color:var(--accent2)}
+.table-wrap{overflow-x:auto}
+.data-table{width:100%;border-collapse:collapse;font-size:12px}
+.data-table th,.data-table td{padding:8px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.data-table th{background:#f2f3f5;color:#4e5969;font-weight:600;position:sticky;top:0}
+.data-table td:first-child,.data-table th:first-child,.data-table td:nth-child(2),.data-table th:nth-child(2){text-align:left}
+.data-table tbody tr{cursor:pointer}
+.data-table tbody tr:hover td{background:#f0f6ff}
+.data-table tr.sel td{background:#e8f1ff}
+.code{font-family:monospace;color:var(--muted);font-size:11px}
+.name{font-weight:600}
+.pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
+.pill.hot{background:#fdecec;color:var(--up)}
+.pill.warm{background:#fff2e0;color:#c26a00}
+.pill.neutral{background:#eef4ff;color:#2c5282}
+.pill.cool{background:#e8f6ee;color:var(--down)}
+.spark{width:150px;height:36px;display:block}
+#detailChart{width:100%;height:320px}
+.empty{text-align:center;color:var(--muted);padding:36px 20px}
+.note-list{margin:0;padding-left:18px;font-size:12px;color:#4e5969;line-height:1.9}
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(max-width:900px){.wrap{padding:12px}.kpis{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>📡 牛市雷达 <span class="tag">260 日线靠近扫描</span></h1>
+  <div style="display:flex;align-items:center;gap:10px">
+    <span class="tag" id="asOfTag">加载中…</span>
+    <a class="nav" href="/">← 返回回测系统</a>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="card">
+    <h2>⚙️ 扫描条件 <span class="muted" id="ruleHint"></span></h2>
+    <div class="controls">
+      <div class="ctrl">
+        <label for="threshold">「260 日线附近」偏离度阈值</label>
+        <select id="threshold">
+          <option value="0.01">±1%（极贴近）</option>
+          <option value="0.02">±2%</option>
+          <option value="0.03" selected>±3%（默认）</option>
+          <option value="0.05">±5%</option>
+          <option value="0.08">±8%</option>
+        </select>
+      </div>
+      <div class="ctrl">
+        <label for="groupSel">板块分类</label>
+        <select id="groupSel"><option value="all">全部板块</option></select>
+      </div>
+      <div class="ctrl">
+        <label for="viewSel">显示范围</label>
+        <select id="viewSel">
+          <option value="hits" selected>仅命中（即将进入牛市）</option>
+          <option value="all">全部观察池</option>
+        </select>
+      </div>
+      <button class="btn" id="scanBtn">🔄 扫描</button>
+      <button class="btn ghost" id="refreshBtn">↻ 强制更新行情</button>
+    </div>
+    <div class="muted" style="margin-top:10px">
+      命中条件：<b>|最新收盘价 / MA260 − 1| ≤ 阈值</b>。命中结果按「即将上穿 → 刚站上年线 → 年线上方贴近 → 年线下方贴近」排序；点击任意行可查看近 120 日价格与年线走势。
+    </div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="card">
+    <h2>🎯 扫描结果 <span class="muted" id="resultCount"></span></h2>
+    <div class="tabs" id="statusTabs"></div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr>
+          <th>代码</th><th>ETF 名称</th><th>板块</th><th>状态</th>
+          <th>最新收盘</th><th>MA260</th><th>偏离度</th><th>20日偏离变化</th>
+          <th>20日动能</th><th>近120日走势（价格 / 年线）</th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="emptyBox" style="display:none">当前阈值下没有符合条件的 ETF，可调大偏离度阈值或切换「全部观察池」。</div>
+  </div>
+
+  <div class="card" id="detailCard" style="display:none">
+    <h2 id="detailTitle">📈 个股详情</h2>
+    <div class="muted" id="detailMeta"></div>
+    <div id="detailChart" style="margin-top:8px"></div>
+    <div class="muted" id="detailSplits" style="margin-top:6px"></div>
+  </div>
+
+  <div class="card">
+    <h2>📖 口径说明</h2>
+    <ul class="note-list">
+      <li><b>牛市定义</b>：当前最新收盘价位于 260 交易日简单移动平均线（年线）附近，即 <code>|close / MA260 − 1| ≤ 阈值</code>（默认 ±3%，页面可调）。「即将进入牛市」重点看两种信号：<b>年线下方贴近且近 20 日向上靠近（即将上穿）</b>、<b>近 20 日刚由下向上穿越年线（刚站上年线）</b>。</li>
+      <li><b>辅助指标</b>：20 日偏离变化 = 当前偏离度 − 20 个交易日前偏离度（正值代表向上靠近年线）；20 日动能 = 收盘价相对 MA20 的偏离度，用于判断短期 momentum。</li>
+      <li><b>行情与拆分还原</b>：沿用新浪全历史日线，自动检测超过 20% 的单日跌幅（A 股场内 ETF 单日涨跌幅上限 10%/20%，故必为份额折算或大额除息）并按折算比例前复权还原，再计算 260 日线，避免拆分腰斩造成假偏离；缓存独立存放于 <code>data/cache/radar/</code>，不影响回测白名单与主缓存。</li>
+      <li><b>观察池</b>：主流宽基与行业场内 ETF 共 22 只（<code>config.BULL_RADAR_ETFS</code>），与回测交易白名单 <code>SECTOR_ETFS</code> 隔离，仅用于选股观察，不改变「回测只能交易白名单内标的」的约束。</li>
+      <li><b>风险提示</b>：年线附近只是技术状态，不代表必然转牛，震荡市易反复假突破；本页面仅作信号筛查，不构成投资建议。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+var DATA = null, DETAIL_CHART = null, SEL_CODE = null;
+var STATUS_TABS = [
+  {key:'all', label:'全部结果'},
+  {key:'crossing', label:'即将上穿 / 刚站上'},
+  {key:'below_approaching', label:'即将上穿'},
+  {key:'just_above', label:'刚站上年线'},
+  {key:'above', label:'年线上方贴近'},
+  {key:'below', label:'贴近年线(下方)'}
+];
+var ACTIVE_TAB = 'all';
+
+function fmtPct(v, digits){
+  if(v === null || v === undefined || !isFinite(v)) return '—';
+  var s = (v*100).toFixed(digits === undefined ? 2 : digits);
+  return (v > 0 ? '+' : '') + s + '%';
+}
+function fmtNum(v, digits){
+  if(v === null || v === undefined || !isFinite(v)) return '—';
+  return Number(v).toFixed(digits === undefined ? 3 : digits);
+}
+function pillClass(st){
+  if(st === 'below_approaching') return 'hot';
+  if(st === 'just_above') return 'warm';
+  if(st === 'above' || st === 'confirmed_bull') return 'neutral';
+  return 'cool';
+}
+function sparkSvg(item){
+  var c = item.spark.close, m = item.spark.ma260;
+  if(!c || c.length < 2) return '';
+  var vals = c.concat(m.filter(function(v){return v !== null && v !== undefined;}));
+  var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+  if(hi - lo < 1e-9){ hi = lo + 1; }
+  var W = 150, H = 36, pad = 2;
+  function xy(v, i){
+    var x = pad + i * (W - 2*pad) / (c.length - 1);
+    var y = H - pad - (v - lo) / (hi - lo) * (H - 2*pad);
+    return x.toFixed(1) + ',' + y.toFixed(1);
+  }
+  var pc = [], pm = [];
+  for(var i=0;i<c.length;i++){ pc.push(xy(c[i], i)); if(m[i] !== null && m[i] !== undefined){ pm.push(xy(m[i], i)); } }
+  var col = item.bias >= 0 ? '#c0392b' : '#1e8e5a';
+  return '<svg class="spark" viewBox="0 0 '+W+' '+H+'">'+
+    '<polyline fill="none" stroke="#9aa4b2" stroke-width="1.1" stroke-dasharray="3,2" points="'+pm.join(' ')+'"/>'+
+    '<polyline fill="none" stroke="'+col+'" stroke-width="1.5" points="'+pc.join(' ')+'"/>'+
+    '<circle cx="'+pc[pc.length-1].split(',')[0]+'" cy="'+pc[pc.length-1].split(',')[1]+'" r="2.2" fill="'+col+'"/>'+
+    '</svg>';
+}
+
+function kpis(){
+  var d = DATA, items = d.items;
+  var near = items.filter(function(x){ return x.hit && x.bias !== null; })
+                  .sort(function(a,b){ return Math.abs(a.bias) - Math.abs(b.bias); })[0];
+  var h = '<div class="kpi"><div class="label">命中「年线附近」</div><div class="value up">'+d.hit_count+' <span class="muted" style="font-size:12px">/ '+d.universe_size+'</span></div></div>';
+  h += '<div class="kpi"><div class="label">即将上穿</div><div class="value up">'+items.filter(function(x){return x.status==='below_approaching';}).length+'</div></div>';
+  h += '<div class="kpi"><div class="label">刚站上年线</div><div class="value" style="color:#c26a00">'+items.filter(function(x){return x.status==='just_above';}).length+'</div></div>';
+  h += '<div class="kpi"><div class="label">已站上年线（偏离超阈值）</div><div class="value">'+items.filter(function(x){return x.status==='confirmed_bull';}).length+'</div></div>';
+  h += '<div class="kpi"><div class="label">最贴近年线</div><div class="value" style="font-size:15px">'+(near ? near.name+' '+fmtPct(near.bias) : '—')+'</div></div>';
+  h += '<div class="kpi"><div class="label">数据截止 / 生成时间</div><div class="value" style="font-size:13px">'+(d.as_of||'—')+'<br/><span class="muted" style="font-size:11px">'+d.generated_at+'</span></div></div>';
+  document.getElementById('kpis').innerHTML = h;
+}
+
+function renderTabs(){
+  var d = DATA;
+  var counts = {
+    all: (document.getElementById('viewSel').value === 'hits' ? d.hits : d.items).length,
+    crossing: d.items.filter(function(x){return x.status==='below_approaching'||x.status==='just_above';}).length,
+    below_approaching: d.items.filter(function(x){return x.status==='below_approaching';}).length,
+    just_above: d.items.filter(function(x){return x.status==='just_above';}).length,
+    above: d.items.filter(function(x){return x.status==='above';}).length,
+    below: d.items.filter(function(x){return x.status==='below';}).length
+  };
+  document.getElementById('statusTabs').innerHTML = STATUS_TABS.map(function(t){
+    return '<div class="tab '+(ACTIVE_TAB===t.key?'on':'')+'" data-tab="'+t.key+'">'+t.label+' ('+counts[t.key]+')</div>';
+  }).join('');
+}
+
+function renderTable(){
+  var d = DATA;
+  var base = document.getElementById('viewSel').value === 'hits' ? d.hits : d.items;
+  var group = document.getElementById('groupSel').value;
+  var rows = base.filter(function(x){ return group === 'all' || x.group === group; });
+  if(ACTIVE_TAB === 'crossing'){ rows = rows.filter(function(x){return x.status==='below_approaching'||x.status==='just_above';}); }
+  else if(ACTIVE_TAB !== 'all'){ rows = rows.filter(function(x){return x.status===ACTIVE_TAB;}); }
+
+  document.getElementById('resultCount').textContent = '共 '+rows.length+' 只 · 阈值 ±'+(d.threshold*100).toFixed(1)+'% · MA'+d.ma_window;
+  document.getElementById('emptyBox').style.display = rows.length ? 'none' : 'block';
+  document.getElementById('tbody').innerHTML = rows.map(function(x){
+    var bCls = x.bias >= 0 ? 'up' : 'down';
+    var dCls = x.bias_change_20d >= 0 ? 'up' : 'down';
+    var kCls = x.short_bias >= 0 ? 'up' : 'down';
+    return '<tr data-code="'+x.code+'" class="'+(SEL_CODE===x.code?'sel':'')+'">'+
+      '<td class="code">'+x.code+'</td>'+
+      '<td class="name">'+x.name+(x.splits && x.splits.length ? ' <span class="muted" title="已自动还原份额折算">✂'+x.splits.length+'</span>' : '')+'</td>'+
+      '<td>'+x.group+'</td>'+
+      '<td><span class="pill '+pillClass(x.status)+'">'+x.status_label+'</span></td>'+
+      '<td>'+fmtNum(x.close)+'</td>'+
+      '<td>'+fmtNum(x.ma260)+'</td>'+
+      '<td class="'+bCls+'" style="font-weight:700">'+fmtPct(x.bias)+'</td>'+
+      '<td class="'+dCls+'">'+fmtPct(x.bias_change_20d)+'</td>'+
+      '<td class="'+kCls+'">'+fmtPct(x.short_bias)+'</td>'+
+      '<td>'+sparkSvg(x)+'</td>'+
+      '</tr>';
+  }).join('');
+}
+
+function showDetail(code){
+  var item = DATA.items.filter(function(x){return x.code===code;})[0];
+  if(!item) return;
+  SEL_CODE = code;
+  renderTable();
+  var card = document.getElementById('detailCard');
+  card.style.display = 'block';
+  document.getElementById('detailTitle').innerHTML = '📈 '+item.name+' <span class="code">'+item.code+'</span> · <span class="pill '+pillClass(item.status)+'">'+item.status_label+'</span>';
+  document.getElementById('detailMeta').innerHTML =
+    '数据截止 '+item.date+' · 最新收盘 '+fmtNum(item.close)+' · MA260 '+fmtNum(item.ma260)+
+    ' · 偏离度 <b class="'+(item.bias>=0?'up':'down')+'">'+fmtPct(item.bias)+'</b>'+
+    ' · 近20日偏离变化 '+fmtPct(item.bias_change_20d)+' · 20日动能 '+fmtPct(item.short_bias)+
+    (item.crossed_up_20d ? ' · <span class="up">近20日曾上穿年线</span>' : '');
+  document.getElementById('detailSplits').innerHTML = (item.splits && item.splits.length)
+    ? '已自动还原份额折算：'+item.splits.map(function(s){return s.date+'（比例 '+s.ratio+'）';}).join('、')+'；折算日前价格已前复权，最新价不变。'
+    : '该标的近全历史未检测到超过 20% 的单日折算跳空。';
+  if(!DETAIL_CHART){ DETAIL_CHART = echarts.init(document.getElementById('detailChart'), 'quantV5'); }
+  var s = item.spark;
+  DETAIL_CHART.setOption({
+    animation:false,
+    tooltip:{trigger:'axis',formatter:function(ps){
+      if(!ps || !ps.length) return '';
+      var i = ps[0].dataIndex, c = s.close[i], m = s.ma260[i];
+      return '<b>'+s.dates[i]+'</b><br/>收盘 '+c+'<br/>MA260 '+(m==null?'—':m)+
+        '<br/>偏离度 '+(m ? fmtPct(c/m-1) : '—');
+    }},
+    legend:{data:['收盘价','MA260'],top:0,textStyle:{color:'#4e5969'}},
+    grid:{left:48,right:20,top:34,bottom:26},
+    xAxis:{type:'category',data:s.dates,axisLabel:{color:'#86909c'},axisLine:{lineStyle:{color:'#e5e6eb'}}},
+    yAxis:{scale:true,splitLine:{lineStyle:{color:'#f0f1f2'}},axisLabel:{color:'#86909c'}},
+    series:[
+      {name:'收盘价',type:'line',data:s.close,showSymbol:false,lineStyle:{width:2,color:item.bias>=0?'#c0392b':'#1e8e5a'},itemStyle:{color:item.bias>=0?'#c0392b':'#1e8e5a'}},
+      {name:'MA260',type:'line',data:s.ma260,showSymbol:false,lineStyle:{width:1.6,type:'dashed',color:'#5470c6'},itemStyle:{color:'#5470c6'}}
+    ]
+  }, true);
+  card.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+
+function loadData(force){
+  var btn = document.getElementById('scanBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>扫描中…';
+  var th = document.getElementById('threshold').value;
+  var url = '/api/bull-radar?threshold='+encodeURIComponent(th)+(force ? '&refresh=1' : '');
+  fetch(url).then(function(r){return r.json();}).then(function(res){
+    btn.disabled = false; btn.textContent = '🔄 扫描';
+    if(!res.success){ throw new Error(res.error || '扫描失败'); }
+    DATA = res.data;
+    document.getElementById('asOfTag').textContent = '数据截止 '+(DATA.as_of||'—');
+    document.getElementById('ruleHint').textContent = 'MA'+DATA.ma_window+' · ±'+(DATA.threshold*100).toFixed(1)+'%';
+    var groups = {};
+    DATA.items.forEach(function(x){ groups[x.group] = 1; });
+    var gs = document.getElementById('groupSel'), old = gs.value;
+    gs.innerHTML = '<option value="all">全部板块</option>' + Object.keys(groups).map(function(g){return '<option value="'+g+'">'+g+'</option>';}).join('');
+    gs.value = groups[old] ? old : 'all';
+    kpis(); renderTabs(); renderTable();
+    if(SEL_CODE){ showDetail(SEL_CODE); }
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = '🔄 扫描';
+    document.getElementById('tbody').innerHTML = '';
+    document.getElementById('emptyBox').style.display = 'block';
+    document.getElementById('emptyBox').textContent = '扫描失败：'+e.message;
+  });
+}
+
+document.getElementById('threshold').addEventListener('change', function(){ ACTIVE_TAB='all'; loadData(false); });
+document.getElementById('groupSel').addEventListener('change', renderTable);
+document.getElementById('viewSel').addEventListener('change', function(){ ACTIVE_TAB='all'; renderTabs(); renderTable(); });
+document.getElementById('scanBtn').addEventListener('click', function(){ loadData(false); });
+document.getElementById('refreshBtn').addEventListener('click', function(){ ACTIVE_TAB='all'; loadData(true); });
+document.getElementById('statusTabs').addEventListener('click', function(e){
+  var t = e.target.closest('[data-tab]');
+  if(!t) return;
+  ACTIVE_TAB = t.getAttribute('data-tab');
+  renderTabs(); renderTable();
+});
+document.getElementById('tbody').addEventListener('click', function(e){
+  var tr = e.target.closest('tr[data-code]');
+  if(tr){ showDetail(tr.getAttribute('data-code')); }
+});
+window.addEventListener('resize', function(){ if(DETAIL_CHART){ DETAIL_CHART.resize(); } });
+loadData(false);
+</script>
+</body>
+</html>

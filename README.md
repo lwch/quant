@@ -46,6 +46,7 @@ python3 web.py --port 9000
 - **风控**：单标的权重上限、无杠杆、个股止损（仅进攻端创业板）与移动止盈；止损/止盈后均不会次日立刻买回。已移除「最多持仓数」（由策略目标决定）与「组合回撤熔断」（满仓单只时总先于个股止损触发，令止损参数失效）。
 - **模拟盘**：输出最新持仓、次日目标权重与待执行订单，状态持久化到 JSON，不接真实交易接口。
 - **绩效报告**：HTML 研报，含净值曲线、回撤曲线、指标对比、策略对比表、模拟盘信号。
+- **牛市雷达（`/bull`）**：独立页面扫描 22 只主流宽基/行业场内 ETF，找出「当前收盘价在 260 日线附近」的标的，按即将上穿、刚站上年线、年线上方贴近等状态排序，支持偏离度阈值调节与近 120 日走势图；采用独立观察池 `config.BULL_RADAR_ETFS`，与回测交易白名单隔离。
 - **ETF K 线图**：Web 页面顶部独立展示两只 ETF 的**前复权**蜡烛图，含 MA5/10/20/60/260 均线、成交量副图、缩放滑块；红涨绿跌，随回测区间联动，可随时切换标的（`?kline=512800` 可直达银行ETF）。均线在全景历史上计算后截取当前区间，与策略年线口径一致。除息日以蓝色 ◆ 标出（悬停可看每份派现），现金分红与份额拆分的价格跳空均已消除。ECharts 已本地化到 `web/echarts.min.js`，离线也能正常显示。
 
 ## 内置策略：牛熊风格轮动（cycle_rotation）
@@ -288,7 +289,8 @@ python3 web.py --port 9000
   - **PushPlus 一对一用法**：在 [pushplus.plus](https://www.pushplus.plus/) 登录后获取「用户 Token」或「消息 Token」，选择「PushPlus（一对一/好友）」通道，只填 Token、好友令牌留空即推送给自己（`/send` 请求不传 `topic`/`to`）；若想发给指定好友，先在「好友消息」中扫码互加好友并复制好友令牌，填入「好友令牌」一栏即发送好友消息，多个好友令牌用英文逗号分隔（实名用户单次最多 10 个）。两个 PushPlus 通道共用同一个 Token，切换时无需重填。
   - **推送排版**：PushPlus 通道使用 `template=html` 发送卡片式 HTML 消息（渐变标题栏、策略卡片、权益大字、持仓与次日目标标签、买入红/卖出绿订单标签、风控条与免责声明，纯内联样式适配微信服务号；测试消息同样为卡片）。企业微信群机器人、Server酱、自定义 Webhook 仍使用原 markdown / 表单格式，返回给页面与定时任务的正文保持可读纯文本。
   - **PushPlus 一对多用法**：在「发送消息 → 一对多消息」创建群组并让成员扫码关注/加入群组；选择「PushPlus（一对多/群组）」通道，填入群组编码后一条消息会推送给群内所有成员（`topic` 参数，模板为 markdown，默认微信服务号渠道）；多个群组编码用英文逗号分隔会逐个发送。`topic` 与 `to` 不能共用（官方规定同时传入时优先 `topic`），页面按所选通道只传对应字段。注意 2024-08-01 起需完成实名认证才能调用发送接口，且接口返回 `code=200` 仅代表请求受理（异步送达，消息流水号会显示在发送结果中，可在 PushPlus 消息流水查询最终送达状态）。
-- REST API（供二次开发）：`GET /api/config`、`GET /api/health`、`GET /api/kline?code=159915&start=2019-01-01&end=2025-12-31`（返回前复权 OHLCV、均线、MACD、分红事件）、`POST /api/backtest`（`data.results.<策略>.trades` 返回逐笔调仓明细，含 `pnl`/`hold_days`/`cash_after`；`data.results.<策略>.monthly_holdings` 返回月末持仓权重与市值）、`POST /api/sim`、`GET/POST /api/wechat`（脱敏配置读写）、`POST /api/wechat/test`、`POST /api/wechat/send`、`GET/POST /api/scheduler`（内置定时推送设置与状态）、`POST /api/scheduler/run`（立即执行一次定时推送任务）。
+- **牛市雷达页面**（`/bull`，回测页顶部可一键跳转）：按「牛市 = 当前收盘价在 260 日线附近」筛选观察池 `config.BULL_RADAR_ETFS`（22 只主流宽基/行业场内 ETF：宽基、金融、消费、医药、科技、制造、周期、商品、红利）。命中条件为 `|close / MA260 − 1| ≤ 阈值`（默认 ±3%，可选 ±1%/±2%/±3%/±5%/±8%），并按状态细分排序：**即将上穿**（年线下方贴近且近 20 日偏离度向上靠近）、**刚站上年线**（近 20 日由下向上穿越或偏离度 ≤ 阈值一半）、**年线上方贴近**、**贴近年线(下方)**；辅助展示 20 日偏离变化、20 日动能（相对 MA20）与近 120 日价格/年线迷你走势图，点击行可查看大图与折算记录。行情沿用新浪全历史日线并独立缓存于 `data/cache/radar/`，自动检测超过 20% 的单日跌幅（A 股 ETF 单日涨跌幅上限 10%/20%，故必为份额折算或大额除息）按折算比例前复权还原，避免腰斩跳空污染 260 日线；观察池与交易白名单 `SECTOR_ETFS` 隔离，不改变回测/模拟盘白名单约束。
+- REST API（供二次开发）：`GET /api/config`、`GET /api/health`、`GET /api/bull-radar?threshold=0.03&refresh=0`（牛市雷达扫描结果，含命中列表、状态、偏离度与迷你走势）、`GET /api/kline?code=159915&start=2019-01-01&end=2025-12-31`（返回前复权 OHLCV、均线、MACD、分红事件）、`POST /api/backtest`（`data.results.<策略>.trades` 返回逐笔调仓明细，含 `pnl`/`hold_days`/`cash_after`；`data.results.<策略>.monthly_holdings` 返回月末持仓权重与市值）、`POST /api/sim`、`GET/POST /api/wechat`（脱敏配置读写）、`POST /api/wechat/test`、`POST /api/wechat/send`、`GET/POST /api/scheduler`（内置定时推送设置与状态）、`POST /api/scheduler/run`（立即执行一次定时推送任务）。
 
 ## 命令行（可选）
 
@@ -368,9 +370,11 @@ quant/                       # 仓库根目录 = 工作目录（模块平级导�
 ├── web.py           # Web 后端（Flask REST API）
 ├── notify.py        # 微信推送配置与消息发送（企业微信机器人 / Server酱 / PushPlus 一对一·好友·一对多 / 自定义 Webhook）
 ├── scheduler.py     # Web 内置每日定时推送调度器（后台线程 + 配置持久化 + 执行历史）
+├── bull_radar.py    # 牛市雷达扫描（260 日线偏离度、拆分还原、状态排序）
 ├── web/index.html   # Web 前端页面（含 K 线图、走势对比图、微信推送配置、每日定时推送）
+├── web/bull.html    # 牛市雷达页面（贴近 260 日线的 ETF 筛查与走势图）
 ├── web/echarts.min.js # 本地 ECharts 6.1.0（离线可用，避免 CDN 不可达；页面注册 v5 配色主题保持原有视觉）
-├── data/cache/      # 行情缓存
+├── data/cache/      # 行情缓存（含 radar/ 牛市雷达独立缓存）
 ├── output/          # 报告与模拟盘状态
 ├── Dockerfile       # Docker 镜像构建（pip 默认使用清华源）
 └── .dockerignore    # 构建上下文排除规则（保留 data/cache）

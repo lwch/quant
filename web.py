@@ -43,6 +43,14 @@ app = Flask(__name__, static_folder=None)
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
 
+@app.after_request
+def _disable_stale_cache(resp):
+    """接口与页面均禁止浏览器缓存，避免复权规则/数据更新后仍显示旧 K 线。"""
+    if request.path.startswith("/api/") or request.path in ("/", "/bull"):
+        resp.headers["Cache-Control"] = "no-store, max-age=0"
+    return resp
+
+
 # ---------------------------------------------------------------------------
 # 序列化工具
 # ---------------------------------------------------------------------------

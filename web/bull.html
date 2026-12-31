@@ -462,7 +462,7 @@ function loadDetailKline(code, period){
   }
   document.getElementById('periodHint').textContent = 'K 线加载中…';
   if(!DETAIL_CHART){ DETAIL_CHART = echarts.init(document.getElementById('detailChart'), 'quantV5'); }
-  fetch('/api/bull-radar/kline?code='+encodeURIComponent(code)+'&period='+encodeURIComponent(period))
+  fetch('/api/bull-radar/kline?code='+encodeURIComponent(code)+'&period='+encodeURIComponent(period)+'&_='+Date.now(), {cache:'no-store'})
     .then(function(r){ return r.json(); })
     .then(function(res){
       if(seq !== KL_SEQ) return; // 丢弃过期响应

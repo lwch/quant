@@ -53,6 +53,8 @@ SPLIT_UP_LIMIT = 0.25
 # v3 起记录分红抓取状态，分红抓取失败的历史缓存不再被视为最新，下次扫描自动重试
 CACHE_VERSION = 3
 DIVIDEND_TTL_DAYS = 30
+# 分红缓存格式版本：v2 起校验页面结构完整后才落盘；旧缓存（可能把限流页存成无分红）自动重抓
+DIV_CACHE_VERSION = 2
 DIVIDEND_URL = "https://fundf10.eastmoney.com/fhsp_{code}.html"
 _DIV_MEMO: dict[str, list[dict]] = {}
 # 分红接口连续失败的熔断保护：连续失败后 5 分钟内不再逐只重试（避免东财不可达时拖垮扫描）
@@ -119,7 +121,13 @@ def _div_circuit_open() -> bool:
 # 现金分红除息前复权
 # ---------------------------------------------------------------------------
 def _parse_dividend_html(html: str) -> list[dict]:
-    """解析天天基金「分红送配」表格：除息日 + 每份分红。"""
+    """解析天天基金「分红送配」表格：除息日 + 每份分红。
+
+    必须先校验页面结构完整：被限流/反爬拦截时接口仍可能返回 HTTP 200 的异常页面，
+    若直接当成「无分红」写入缓存，会导致除息跳空长期无法复权（如 515100）。
+    """
+    if "每10份分红" not in html or "拆分折算" not in html:
+        raise ValueError("分红页面结构异常（可能被限流或拦截）")
     events: list[dict] = []
     try:
         from bs4 import BeautifulSoup
@@ -165,17 +173,21 @@ def _parse_dividend_html(html: str) -> list[dict]:
     return events
 
 
-def _read_dividends_cache(code: str) -> tuple[list[dict], str | None]:
+def _read_dividends_cache(code: str) -> tuple[list[dict], str | None, int]:
     path = _dividend_path(code)
     if not path.exists():
-        return [], None
+        return [], None, 0
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-        events = raw.get("events", []) if isinstance(raw, dict) else raw
-        fetched_at = raw.get("fetched_at") if isinstance(raw, dict) else None
-        return events or [], fetched_at
+        if isinstance(raw, dict):
+            events = raw.get("events", [])
+            fetched_at = raw.get("fetched_at")
+            version = int(raw.get("version", 0))
+        else:
+            events, fetched_at, version = raw, None, 0
+        return events or [], fetched_at, version
     except Exception:  # noqa: BLE001
-        return [], None
+        return [], None, 0
 
 
 def get_dividends(code: str, refresh: bool = False) -> list[dict]:
@@ -187,9 +199,9 @@ def get_dividends(code: str, refresh: bool = False) -> list[dict]:
     global _DIV_FAIL_STREAK, _DIV_DISABLED_UNTIL
     if not refresh and code in _DIV_MEMO and code not in _DIV_FAILED:
         return _DIV_MEMO[code]
-    cached, fetched_at = _read_dividends_cache(code)
+    cached, fetched_at, cache_ver = _read_dividends_cache(code)
     fresh = False
-    if fetched_at:
+    if fetched_at and cache_ver >= DIV_CACHE_VERSION:
         try:
             age = (pd.Timestamp.now() - pd.Timestamp(fetched_at)).days
             fresh = age <= DIVIDEND_TTL_DAYS
@@ -216,11 +228,12 @@ def get_dividends(code: str, refresh: bool = False) -> list[dict]:
             resp.encoding = resp.apparent_encoding or "utf-8"
             events = _parse_dividend_html(resp.text)
             break
-        except requests.RequestException:
+        except (requests.RequestException, ValueError):
+            # 连接失败或返回页面结构异常（拦截页）都按抓取失败处理，重试后退回旧缓存
             network_failed = True
             time.sleep(0.25 * (attempt + 1))
     if events is None:
-        cached, _ = _read_dividends_cache(code)
+        cached, _, _ = _read_dividends_cache(code)
         with _DIV_STATE_LOCK:
             _DIV_FAILED.add(code)
             if network_failed:
@@ -231,7 +244,8 @@ def get_dividends(code: str, refresh: bool = False) -> list[dict]:
         _DIV_MEMO[code] = cached
         return cached
     _dividend_path(code).write_text(
-        json.dumps({"fetched_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        json.dumps({"version": DIV_CACHE_VERSION,
+                    "fetched_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                     "events": events}, ensure_ascii=False),
         encoding="utf-8",
     )
@@ -435,7 +449,7 @@ def _history_cache_state(code: str) -> tuple[pd.DataFrame | None, dict, bool]:
     cached = _read_cache(code)
     meta = _read_adjust_meta(code)
     today = pd.Timestamp.today().normalize()
-    _, div_fetched_at = _read_dividends_cache(code)
+    _, div_fetched_at, div_ver = _read_dividends_cache(code)
     # 覆盖周末与长假：缓存最新日距今天不超过 10 天即视为最新，且复权口径为最新版本。
     # 另外必须确认分红记录已成功抓取并与之同步：首次冷启动若东财限流/超时导致分红缺失，
     # 不能把未复权的历史缓存当成最新，否则会一直保留大额除息造成的假跳空（如 515100）。
@@ -443,7 +457,8 @@ def _history_cache_state(code: str) -> tuple[pd.DataFrame | None, dict, bool]:
                and cached.index.max() >= today - pd.Timedelta(days=10)
                and meta["version"] >= CACHE_VERSION)
     div_ok = meta.get("div_ok", False)
-    fresh = bool(base_ok and div_ok and meta.get("div_fetched_at") == div_fetched_at)
+    fresh = bool(base_ok and div_ok and div_ver >= DIV_CACHE_VERSION
+                 and meta.get("div_fetched_at") == div_fetched_at)
     if base_ok and not fresh and _div_circuit_open():
         # 东财持续不可达的熔断窗口内沿用现有缓存，避免每轮扫描重复下载历史行情
         fresh = True
@@ -503,12 +518,12 @@ def _prefetch_dividends(codes: list[str], refresh: bool, deadline: float = 45.0)
                 _, events = fut.result()
                 _DIV_MEMO.setdefault(c, events or [])
             except Exception:  # noqa: BLE001
-                cached, _ = _read_dividends_cache(c)
+                cached, _, _ = _read_dividends_cache(c)
                 _DIV_MEMO.setdefault(c, cached)
         for fut in not_done:
             fut.cancel()
             c = fmap[fut]
-            cached, _ = _read_dividends_cache(c)
+            cached, _, _ = _read_dividends_cache(c)
             _DIV_MEMO.setdefault(c, cached)
     finally:
         ex.shutdown(wait=False, cancel_futures=True)
@@ -556,7 +571,7 @@ def load_history(code: str, refresh: bool = False,
         divs = get_dividends(code, refresh=div_refresh)
         raw, splits = restore_splits(raw, divs)
         raw, applied_divs = apply_dividends(raw, divs, splits)
-        _, div_fetched_at = _read_dividends_cache(code)
+        _, div_fetched_at, _ = _read_dividends_cache(code)
         div_ok = code not in _DIV_FAILED
         _write_cache(code, raw)
         _write_adjust_meta(code, splits, applied_divs, div_ok=div_ok,

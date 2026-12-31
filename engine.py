@@ -67,6 +67,9 @@ class BacktestEngine:
             if short_redemption:
                 return abs(amount) * float(spec["short_redemption_fee"])
             return 0.0
+        commission = max(abs(amount) * self.tc["commission_rate"], self.tc["min_commission"])
+        stamp = abs(amount) * self.tc["stamp_duty"]
+        return commission + stamp
 
     @staticmethod
     def _fund_redemption_rate(spec: dict, date, lots: list, sell_shares: float):
@@ -99,9 +102,6 @@ class BacktestEngine:
             if left > 1e-9:
                 remain.append([buy_date, left])
         return (weighted / float(sell_shares) if sell_shares > 0 else 0.0), remain
-        commission = max(abs(amount) * self.tc["commission_rate"], self.tc["min_commission"])
-        stamp = abs(amount) * self.tc["stamp_duty"]
-        return commission + stamp
 
     # ---------- 风控约束 ----------
     def _apply_risk(self, target: dict[str, float]) -> dict[str, float]:

@@ -1147,7 +1147,7 @@ function renderCompare(){
     (separate
       ? '当前为<b>独立双刻度</b>（左轴 '+base.name+'、右轴 '+other.name+'，各自按自身波动自适应缩放以放大银行波动；曲线数值仍为归一化真实指数，可切换「共同刻度」直比涨幅）'
       : '当前为<b>共同刻度</b>（两条线共用左轴，可直接比较涨幅；可切换「独立刻度」放大银行波动）')+
-    '；下：相对强弱 '+base.code+'/'+other.code+'（起点=100，>100 表示 '+base.name+' 跑赢 '+other.name+'）。支持滚轮缩放与滑块拖动。';
+    '；下：相对强弱 '+base.code+'/'+other.code+'（起点=100，>100 表示 '+base.name+' 跑赢 '+other.name+'）。支持滚轮缩放、触摸板双指左右滑动平移与滑块拖动。';
 
   var total = dates.length;
   var rightPad = separate ? '9%' : '4%';
@@ -1246,7 +1246,7 @@ function renderKline(k){
   }
   document.getElementById('klineFoot').innerHTML =
     '数据来源：'+(k.source||'—')+' · '+(k.adjust_note||'')+
-    ' · 红涨绿跌 · 均线与 MACD(12,26,9) 均在前复权全景历史上计算后截取当前区间 · 调仓点悬停可同时看到前复权图上价与未复权实际成交价（与操作详情一致） · 支持滚轮缩放与下方滑块拖动。'+markerNote;
+    ' · 红涨绿跌 · 均线与 MACD(12,26,9) 均在前复权全景历史上计算后截取当前区间 · 调仓点悬停可同时看到前复权图上价与未复权实际成交价（与操作详情一致） · 支持滚轮缩放、触摸板双指左右滑动平移与下方滑块拖动（先缩放再左右滑）。'+markerNote;
 
   var maDefs = [
     {key:'5', color:'#e67e22'}, {key:'10', color:'#2980b9'}, {key:'20', color:'#8e44ad'},
@@ -1296,7 +1296,7 @@ function renderKline(k){
   series.push({name:'DEA', type:'line', data:macd.dea||[], xAxisIndex:2, yAxisIndex:2,
     showSymbol:false, smooth:false, lineStyle:{width:1.2,color:'#2980b9'}, itemStyle:{color:'#2980b9'}});
 
-  // 默认显示全部 K 线；如需细看可用下方滑块或滚轮缩放
+  // 默认显示全部 K 线；如需细看可用滚轮缩放、触摸板双指左右滑平移或下方滑块
   var total = dates.length;
 
   setChart('chartKline', {
@@ -1354,6 +1354,39 @@ function renderKline(k){
 function setChart(id, option){
   if(!CHARTS[id]){ CHARTS[id] = echarts.init(document.getElementById(id), 'quantV5'); }
   CHARTS[id].setOption(option, true);
+  enableTrackpadPan(id);
+}
+
+// 触摸板双指左右滑动（横向 wheel.deltaX）平移时间窗口；纵向滚轮仍走 ECharts 缩放。
+// 监听挂在父容器的捕获阶段，横向手势时阻止事件到达 ECharts，避免被误判为缩放；
+// 已全量显示（start=0,end=100）时不拦截，留给页面默认行为。
+var PAN_BOUND = {};
+function enableTrackpadPan(id){
+  if(PAN_BOUND[id]) return;
+  var el = document.getElementById(id);
+  if(!el || !el.parentNode) return;
+  PAN_BOUND[id] = true;
+  el.parentNode.addEventListener('wheel', function(e){
+    if(!CHARTS[id] || !(el === e.target || el.contains(e.target))) return;
+    var unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? el.clientWidth : 1);
+    var dx = (e.deltaX || 0) * unit;
+    var dy = (e.deltaY || 0) * unit;
+    if(Math.abs(dx) <= Math.abs(dy) || Math.abs(dx) < 1) return;
+    var dz = CHARTS[id].getOption().dataZoom || [];
+    var inside = null;
+    for(var i=0;i<dz.length;i++){ if(dz[i].type === 'inside'){ inside = dz[i]; break; } }
+    if(!inside) return;
+    var s = Number(inside.start), en = Number(inside.end);
+    if(!isFinite(s) || !isFinite(en)) return;
+    var span = en - s;
+    if(span >= 99.999) return;
+    var plotW = el.clientWidth * 0.90;
+    var shift = dx / Math.max(plotW, 1) * span;
+    var ns = Math.max(0, Math.min(100 - span, s - shift));
+    e.preventDefault();
+    e.stopPropagation();
+    CHARTS[id].dispatchAction({type:'dataZoom', start:ns, end:ns + span});
+  }, {capture:true, passive:false});
 }
 
 function resetDefault(){

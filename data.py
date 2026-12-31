@@ -435,10 +435,16 @@ def load_universe(
             # 缓存存的是全历史，只要延伸到请求结束日即命中。
             # 起点不要求覆盖：部分标的是在请求起始日之后才上市的，其缓存最早
             # 只能到自身上市日，这是数据本身的边界，不是缓存失效。
-            if (cached is not None and not cached.empty
-                    and cached.index.max() >= req_end):
-                df = cached.loc[(cached.index >= start) & (cached.index <= end)]
-                fetch_log[code] = source_map.get(code, "cache")
+            if cached is not None and not cached.empty:
+                cache_end = cached.index.max()
+                # 请求结束日在今天或之后（默认 end=当年末）时，当日行情尚未生成，
+                # 缓存覆盖到最近 7 天内即视为最新，避免每次回测都重复请求接口触发限流。
+                today = pd.Timestamp.today().normalize()
+                fresh = (cache_end >= req_end or
+                         (req_end >= today and cache_end >= today - pd.Timedelta(days=7)))
+                if fresh:
+                    df = cached.loc[(cached.index >= start) & (cached.index <= end)]
+                    fetch_log[code] = source_map.get(code, "cache")
         if df is None:
             if config.is_fund(code):
                 # 场外基金：按日净值拉取并还原分红再投复权净值
@@ -454,7 +460,7 @@ def load_universe(
                     fetch_log[code] = "akshare_hfq"
                 except Exception as exc:  # noqa: BLE001 - 网络/接口异常统一降级
                     errors[code] = f"{type(exc).__name__}: {exc}"
-                    if any(k in str(exc) for k in ("RateLimit", "限流", "断开")):
+                    if any(k in str(exc) for k in ("RateLimit", "限流", "断开", "_BrokerProtocolError")):
                         eastmoney_blocked = True
             if raw_full is None:
                 try:

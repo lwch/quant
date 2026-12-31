@@ -500,9 +500,17 @@ function showDetail(code){
       return s.date+(s.type==='merge' ? ' 份额合并（前复权系数 ×'+s.ratio+'）' : ' 份额折算（前复权系数 ×'+s.ratio+'）');
     }).join('、'));
   }
-  document.getElementById('detailSplits').innerHTML = adjParts.length
-    ? '已做前复权处理 → ' + adjParts.join('；') + '。事件日前的历史价格已按复权系数缩放，最新价不变，跳空缺口已消除。'
-    : '该标的近全历史未检测到份额折算/合并或现金分红除息缺口。';
+  var adjHtml;
+  if(item.dividends_ok === false){
+    adjHtml = '⚠ 分红数据获取失败，当前 K 线未完全做除息前复权，大额分红日可能仍显示跳空；'+
+      '请确认服务器可访问 fundf10.eastmoney.com 后重新扫描。'+
+      (adjParts.length ? '（已按现有记录处理 → '+adjParts.join('；')+'）' : '');
+  } else {
+    adjHtml = adjParts.length
+      ? '已做前复权处理 → ' + adjParts.join('；') + '。事件日前的历史价格已按复权系数缩放，最新价不变，跳空缺口已消除。'
+      : '该标的近全历史未检测到份额折算/合并或现金分红除息缺口。';
+  }
+  document.getElementById('detailSplits').innerHTML = adjHtml;
   loadDetailKline(code, CUR_PERIOD);
   card.scrollIntoView({behavior:'smooth',block:'nearest'});
 }

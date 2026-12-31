@@ -49,8 +49,9 @@ SPLIT_RATIOS = [0.2, 0.25, 1 / 3, 0.4, 0.5, 2 / 3, 0.75, 0.8]
 SPLIT_UP_RATIOS = sorted(round(1 / x, 4) for x in SPLIT_RATIOS)
 SPLIT_DROP_LIMIT = 0.20
 SPLIT_UP_LIMIT = 0.25
-# 缓存口径版本：v2 起同时做份额折算与现金分红除息前复权（旧缓存自动重建）
-CACHE_VERSION = 2
+# 缓存口径版本：v2 起同时做份额折算与现金分红除息前复权（旧缓存自动重建）；
+# v3 起记录分红抓取状态，分红抓取失败的历史缓存不再被视为最新，下次扫描自动重试
+CACHE_VERSION = 3
 DIVIDEND_TTL_DAYS = 30
 DIVIDEND_URL = "https://fundf10.eastmoney.com/fhsp_{code}.html"
 _DIV_MEMO: dict[str, list[dict]] = {}
@@ -79,27 +80,39 @@ def _read_adjust_meta(code: str) -> dict:
     """读取复权元信息：{version, splits, dividends}；兼容旧版纯 splits 列表。"""
     path = _split_path(code)
     if not path.exists():
-        return {"version": 0, "splits": [], "dividends": []}
+        return {"version": 0, "splits": [], "dividends": [],
+                "div_ok": False, "div_fetched_at": None}
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
-        return {"version": 0, "splits": [], "dividends": []}
+        return {"version": 0, "splits": [], "dividends": [],
+                "div_ok": False, "div_fetched_at": None}
     if isinstance(raw, dict):
         return {
             "version": int(raw.get("version", 0)),
             "splits": raw.get("splits") or [],
             "dividends": raw.get("dividends") or [],
+            "div_ok": bool(raw.get("div_ok", False)),
+            "div_fetched_at": raw.get("div_fetched_at"),
         }
-    return {"version": 1, "splits": raw if isinstance(raw, list) else [], "dividends": []}
+    return {"version": 1, "splits": raw if isinstance(raw, list) else [],
+            "dividends": [], "div_ok": False, "div_fetched_at": None}
 
 
 def _read_splits(code: str) -> list[dict]:
     return _read_adjust_meta(code)["splits"]
 
 
-def _write_adjust_meta(code: str, splits: list[dict], dividends: list[dict]) -> None:
-    payload = {"version": CACHE_VERSION, "splits": splits, "dividends": dividends}
+def _write_adjust_meta(code: str, splits: list[dict], dividends: list[dict],
+                       div_ok: bool = True, div_fetched_at: str | None = None) -> None:
+    payload = {"version": CACHE_VERSION, "splits": splits, "dividends": dividends,
+               "div_ok": bool(div_ok), "div_fetched_at": div_fetched_at}
     _split_path(code).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def _div_circuit_open() -> bool:
+    with _DIV_STATE_LOCK:
+        return time.time() < _DIV_DISABLED_UNTIL
 
 
 # ---------------------------------------------------------------------------
@@ -172,7 +185,7 @@ def get_dividends(code: str, refresh: bool = False) -> list[dict]:
     持续不可达（连接/超时）连续失败 10 次后才熔断 5 分钟，避免首次扫描被拖到数分钟。
     """
     global _DIV_FAIL_STREAK, _DIV_DISABLED_UNTIL
-    if not refresh and code in _DIV_MEMO:
+    if not refresh and code in _DIV_MEMO and code not in _DIV_FAILED:
         return _DIV_MEMO[code]
     cached, fetched_at = _read_dividends_cache(code)
     fresh = False
@@ -422,10 +435,18 @@ def _history_cache_state(code: str) -> tuple[pd.DataFrame | None, dict, bool]:
     cached = _read_cache(code)
     meta = _read_adjust_meta(code)
     today = pd.Timestamp.today().normalize()
-    # 覆盖周末与长假：缓存最新日距今天不超过 10 天即视为最新，且复权口径为最新版本
-    fresh = (cached is not None and not cached.empty
-             and cached.index.max() >= today - pd.Timedelta(days=10)
-             and meta["version"] >= CACHE_VERSION)
+    _, div_fetched_at = _read_dividends_cache(code)
+    # 覆盖周末与长假：缓存最新日距今天不超过 10 天即视为最新，且复权口径为最新版本。
+    # 另外必须确认分红记录已成功抓取并与之同步：首次冷启动若东财限流/超时导致分红缺失，
+    # 不能把未复权的历史缓存当成最新，否则会一直保留大额除息造成的假跳空（如 515100）。
+    base_ok = (cached is not None and not cached.empty
+               and cached.index.max() >= today - pd.Timedelta(days=10)
+               and meta["version"] >= CACHE_VERSION)
+    div_ok = meta.get("div_ok", False)
+    fresh = bool(base_ok and div_ok and meta.get("div_fetched_at") == div_fetched_at)
+    if base_ok and not fresh and _div_circuit_open():
+        # 东财持续不可达的熔断窗口内沿用现有缓存，避免每轮扫描重复下载历史行情
+        fresh = True
     return cached, meta, fresh
 
 
@@ -462,7 +483,7 @@ def _prefetch_histories(codes: list[str], deadline: float = 45.0) -> None:
                 _PREFETCH_ERRORS[code] = err or "下载失败"
 
 
-def _prefetch_dividends(codes: list[str], refresh: bool, deadline: float = 25.0) -> None:
+def _prefetch_dividends(codes: list[str], refresh: bool, deadline: float = 45.0) -> None:
     """并发预取分红除息记录（限时），超时/失败时写入旧缓存，后续不再逐个联网。"""
     if not codes:
         return
@@ -491,10 +512,10 @@ def _prefetch_dividends(codes: list[str], refresh: bool, deadline: float = 25.0)
             _DIV_MEMO.setdefault(c, cached)
     finally:
         ex.shutdown(wait=False, cancel_futures=True)
-    # 并发下东财偶发 514 限流：对失败项做一遍串行补抓（限时 10 秒）
+    # 并发下东财偶发 514 限流：对失败项做一遍串行补抓（限时 15 秒）
     retry_codes = [c for c in codes if c in _DIV_FAILED]
     if retry_codes:
-        retry_until = time.time() + 10.0
+        retry_until = time.time() + 15.0
         for c in retry_codes:
             if time.time() >= retry_until:
                 break
@@ -509,14 +530,16 @@ def _prefetch_dividends(codes: list[str], refresh: bool, deadline: float = 25.0)
 
 
 def load_history(code: str, refresh: bool = False,
-                 div_refresh: bool | None = None) -> tuple[pd.DataFrame, str, list[dict], list[dict]]:
+                 div_refresh: bool | None = None) -> tuple[pd.DataFrame, str, list[dict], list[dict], bool]:
     """读取单只 ETF 的全历史日线（已还原份额折算 + 现金分红除息前复权）。
 
-    返回 (df, source, splits, dividends)。
+    返回 (df, source, splits, dividends, div_ok)；div_ok=False 表示分红记录抓取失败，
+    当前序列可能仍包含未复权的除息跳空，缓存不会被标记为最新，下次扫描会自动重试。
     """
     cached, meta, fresh = _history_cache_state(code)
     if fresh and not refresh:
-        return cached, "cache", meta["splits"], meta["dividends"]
+        return (cached, "cache", meta["splits"], meta["dividends"],
+                bool(meta.get("div_ok", False)))
     if div_refresh is None:
         div_refresh = refresh
     try:
@@ -533,12 +556,16 @@ def load_history(code: str, refresh: bool = False,
         divs = get_dividends(code, refresh=div_refresh)
         raw, splits = restore_splits(raw, divs)
         raw, applied_divs = apply_dividends(raw, divs, splits)
+        _, div_fetched_at = _read_dividends_cache(code)
+        div_ok = code not in _DIV_FAILED
         _write_cache(code, raw)
-        _write_adjust_meta(code, splits, applied_divs)
-        return raw, "sina", splits, applied_divs
+        _write_adjust_meta(code, splits, applied_divs, div_ok=div_ok,
+                           div_fetched_at=div_fetched_at)
+        return raw, "sina", splits, applied_divs, div_ok
     except Exception as exc:  # noqa: BLE001 - 网络失败时退回旧缓存
         if cached is not None and not cached.empty:
-            return cached, "cache_stale", meta["splits"], meta["dividends"]
+            return (cached, "cache_stale", meta["splits"], meta["dividends"],
+                    bool(meta.get("div_ok", False)))
         raise RuntimeError(f"{code} 行情获取失败：{exc}") from exc
 
 
@@ -888,7 +915,7 @@ def _universe_spec(code: str, refresh: bool = False) -> dict | None:
 
 def _analyze(code: str, spec: dict, threshold: float, refresh: bool,
              div_refresh: bool | None = None) -> dict:
-    df, source, splits, dividends = load_history(code, refresh, div_refresh=div_refresh)
+    df, source, splits, dividends, div_ok = load_history(code, refresh, div_refresh=div_refresh)
     close = df["close"].astype(float)
     ma = close.rolling(MA_WINDOW, min_periods=MA_WINDOW).mean()
     ma20 = close.rolling(20, min_periods=20).mean()
@@ -911,6 +938,7 @@ def _analyze(code: str, spec: dict, threshold: float, refresh: bool,
         "hit": False,
         "splits": splits,
         "dividends": dividends,
+        "dividends_ok": bool(div_ok),
         "spark": {"dates": [], "close": [], "ma260": []},
     }
     if pd.isna(ma.iloc[-1]):
@@ -999,7 +1027,7 @@ def kline(code: str, period: str = "day", bars: int | None = None,
     period = (period or "day").lower()
     if period not in PERIODS:
         period = "day"
-    df, source, splits, dividends = load_history(code, refresh)
+    df, source, splits, dividends, div_ok = load_history(code, refresh)
     df = df.copy()
     close = df["close"].astype(float)
     df["ma260"] = close.rolling(MA_WINDOW, min_periods=MA_WINDOW).mean()
@@ -1043,6 +1071,7 @@ def kline(code: str, period: str = "day", bars: int | None = None,
         "source": source,
         "splits": splits,
         "dividends": dividends,
+        "dividends_ok": bool(div_ok),
         "as_of": agg.index[-1].strftime("%Y-%m-%d") if not agg.empty else None,
         "bars": len(agg),
         "dates": [d.strftime("%Y-%m-%d") for d in agg.index],
@@ -1080,15 +1109,16 @@ def _scan_impl(threshold: float, refresh: bool, codes: list[str] | None) -> dict
     with _PREFETCH_LOCK:
         _PREFETCH_TEXTS.clear()
         _PREFETCH_ERRORS.clear()
-    # 并发预下载需要更新的历史行情（纯 HTTP），随后串行解码、复权并写入缓存
+    # 先并行预取分红除息记录（缺失/过期才联网，缓存 30 天；限时 + 失败熔断），
+    # 再判断哪些历史缓存需要重建：新分红入账或上次分红抓取失败都会触发重算
+    _prefetch_dividends(selected, refresh)
     need_hist = []
     for c in selected:
         _, _, fresh = _history_cache_state(c)
         if refresh or not fresh:
             need_hist.append(c)
+    # 并发预下载需要更新的历史行情（纯 HTTP），随后串行解码、复权并写入缓存
     _prefetch_histories(need_hist)
-    # 并行预取分红除息记录（缺失/过期才联网，缓存 30 天；限时 + 失败熔断）
-    _prefetch_dividends(selected, refresh)
 
     items, errors = [], []
     for code in selected:

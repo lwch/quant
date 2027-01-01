@@ -44,6 +44,44 @@ python3 web.py --port 9000
 - **消息与定时**：支持企业微信群机器人、Server酱、PushPlus（一对一 / 一对多）、自定义 Webhook；Web 服务内置每日定时任务。
 - **PWA**：三个页面均可安装为手机全屏应用。
 
+## 项目截图
+
+截图为本地服务实际运行画面（日报示例，数据截至 2026-12-31）。
+
+### 回测页 `/`
+
+策略与参数配置、ETF K 线（蜡烛 + 均线 + 成交量 + MACD）与净值 / 回撤对比。
+
+![回测页](docs/screenshots/backtest.png)
+
+### 区间报告 `/report`
+
+**大盘概览与研判**：8 大指数、量能 / 均线 / 分化 / 波动扩展指标、主要指数多周期表现表与「研判」。
+
+![区间报告 · 大盘概览](docs/screenshots/report-overview.png)
+
+**市场主线与研判**：KPI 概览、领涨 / 垫底方向明细、结构特征与「研判」。
+
+![区间报告 · 市场主线](docs/screenshots/report-market.png)
+
+**ETF 热力网格与研判**：全池涨跌热力瓦片，附分布、资金与色阶研判。
+
+![区间报告 · 热力网格](docs/screenshots/report-heat.png)
+
+### 牛市雷达 `/bull`
+
+扫描条件、命中统计、结果表与近 120 日走势迷你图。
+
+![牛市雷达](docs/screenshots/bull-radar.png)
+
+### 移动端
+
+区间报告与牛市雷达适配手机窄屏，均可安装为 PWA 全屏应用。
+
+| 移动端 · 区间报告 | 移动端 · 牛市雷达 |
+|---|---|
+| <img src="docs/screenshots/mobile-report.png" alt="移动端 · 区间报告" width="300"> | <img src="docs/screenshots/mobile-bull.png" alt="移动端 · 牛市雷达" width="300"> |
+
 ## Web 页面
 
 ### 回测页 `/`
@@ -300,6 +338,7 @@ quant/                        # 仓库根目录即工作目录，模块平级导
 │   ├── manifest.webmanifest  # PWA 清单
 │   ├── sw.js                 # Service Worker
 │   └── icons/                # PWA 图标
+├── docs/screenshots/         # README 项目截图
 ├── data/cache/               # 行情缓存（radar/ 为雷达独立缓存，不入库）
 ├── output/                   # 回测报告与模拟盘状态（不入库）
 ├── Dockerfile

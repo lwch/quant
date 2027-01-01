@@ -854,53 +854,53 @@ def _build_insight(label, kpi, group_stats, valid, n_days, indices=None,
 
         pts = []
         if lf is None:
-            pts.append(["rsk", f"资金覆盖不足，当前仅能依据区间收益与板块广度判断主线，需等待资金数据恢复后再做确认。"])
+            pts.append(["rsk", "资金覆盖", f"资金覆盖不足，当前仅能依据区间收益与板块广度判断主线，需等待资金数据恢复后再做确认。"])
         elif lf <= 0:
-            pts.append(["rsk", f"领涨板块中位收益 {pct(g['median'])} 居首，但{main_label}主力净流出 "
-                               f"<b>{abs(lf):.2f} 亿</b>，上涨更多由价差与情绪驱动，缺乏增量资金背书，追高需谨慎。"])
+            pts.append(["rsk", "价量背离", f"领涨板块中位收益 {pct(g['median'])} 居首，但{main_label}主力净流出 "
+                                          f"<b>{abs(lf):.2f} 亿</b>，上涨更多由价差与情绪驱动，缺乏增量资金背书，追高需谨慎。"])
         elif lrk and lrk <= 3:
             share = (f"，占全池主力净流入 {lf / _pool_flow:.1%}"
                      if _pool_flow and _pool_flow > 0 and lf > 0 else "")
-            pts.append(["drv", f"领涨板块资金同步居于前列（第 {lrk} 位{share}），价格与增量资金形成同向共振，"
-                               f"主线确认度较高。"])
+            pts.append(["drv", "资金共振", f"领涨板块资金同步居于前列（第 {lrk} 位{share}），价格与增量资金形成同向共振，"
+                                          f"主线确认度较高。"])
         else:
-            pts.append(["obs", f"资金方向同向但仅列第 {lrk or '—'} 位，增量资金尚未向单一板块集中，"
-                               f"主线仍处于扩散与轮动阶段，宜均衡参与而非押注单一方向。"])
+            pts.append(["obs", "资金分散", f"资金方向同向但仅列第 {lrk or '—'} 位，增量资金尚未向单一板块集中，"
+                                          f"主线仍处于扩散与轮动阶段，宜均衡参与而非押注单一方向。"])
 
         if win is not None:
-            pts.append(["obs", f"板块内部广度：{li['up']} 涨 {li['down']} 跌（胜率 {win:.0%}），"
-                               + (f"组内首尾极差 {spread * 100:.1f} 个百分点，"
-                                  + ("内部分化明显，应精选核心标的、回避高位补涨" if spread >= 0.05
-                                     else "组内一致性较好，板块效应相对扎实")
-                                  if spread is not None else "")
-                               + (f"；当日量能 {vr:.2f} 倍（20 日均额，"
-                                  + ("放量确认" if vr >= 1.1 else "缩量推进，持续性待验证" if vr < 0.9 else "量能平稳")
-                                  + "）" if vr is not None else "") + "。"])
+            pts.append(["obs", "板块广度", f"{li['up']} 涨 {li['down']} 跌（胜率 {win:.0%}），"
+                                          + (f"组内首尾极差 {spread * 100:.1f} 个百分点，"
+                                             + ("内部分化明显，应精选核心标的、回避高位补涨" if spread >= 0.05
+                                                else "组内一致性较好，板块效应相对扎实")
+                                             if spread is not None else "")
+                                          + (f"；当日量能 {vr:.2f} 倍（20 日均额，"
+                                             + ("放量确认" if vr >= 1.1 else "缩量推进，持续性待验证" if vr < 0.9 else "量能平稳")
+                                             + "）" if vr is not None else "") + "。"])
         if gap is not None:
-            pts.append(["obs", f"市场扩散度：{outperform}/{len(group_stats)} 个板块中位收益跑赢上证"
-                               f"（{pct(sh_ret)}），全池 10→90 分位极差 {gap:.1f} 个百分点，"
-                               + ("赚钱效应集中在少数主线，结构重于指数" if gap >= 5
-                                  else "板块间分化温和，主线优势不突出") + "。"])
+            pts.append(["obs", "市场扩散", f"{outperform}/{len(group_stats)} 个板块中位收益跑赢上证"
+                                          f"（{pct(sh_ret)}），全池 10→90 分位极差 {gap:.1f} 个百分点，"
+                                          + ("赚钱效应集中在少数主线，结构重于指数" if gap >= 5
+                                             else "板块间分化温和，主线优势不突出") + "。"])
         if li.get("amount_share") is not None:
-            pts.append(["obs", f"成交与高度：领涨板块占观察池成交额 {li['amount_share']:.1%}，"
-                               f"创新高 {li['new_high']} 只；对照弱势方向 <b>{lag_i['group']}</b>"
-                               f"（{pct(lag_i['median'])}，{_b(lag_i['flow_main_yi']) if lag_i['flow_main_yi'] is not None else '资金暂无覆盖'}），"
-                               f"关注强势方向的资金是否向次级板块外溢。"])
+            pts.append(["obs", "成交高度", f"领涨板块占观察池成交额 {li['amount_share']:.1%}，"
+                                          f"创新高 {li['new_high']} 只；对照弱势方向 <b>{lag_i['group']}</b>"
+                                          f"（{pct(lag_i['median'])}，{_b(lag_i['flow_main_yi']) if lag_i['flow_main_yi'] is not None else '资金暂无覆盖'}），"
+                                          f"关注强势方向的资金是否向次级板块外溢。"])
         if _degraded:
-            pts.append(["rsk", f"口径提示：多日资金源暂不可用，{main_label}资金为当日全单净流入快照，"
-                               f"与{label}收益周期不完全一致，请结合价格与广度交叉验证。"])
+            pts.append(["rsk", "口径提示", f"多日资金源暂不可用，{main_label}资金为当日全单净流入快照，"
+                                          f"与{label}收益周期不完全一致，请结合价格与广度交叉验证。"])
 
         if lf is not None and lf <= 0:
-            watch = (f"主线跟踪：若 <b>{g['group']}</b> {main_label}主力净流出继续扩大、"
+            watch = (f"若 <b>{g['group']}</b> {main_label}主力净流出继续扩大、"
                      f"板块胜率跌破 50% 且中位收益跌出板块前 3，则价强资金背离确认，需下调关注；"
                      f"若主力转为净流入并进入板块资金前 3，可上修为主线候选。")
         else:
-            watch = (f"主线跟踪：若 <b>{g['group']}</b> {main_label}主力净流入转负、板块胜率跌破 50% "
+            watch = (f"若 <b>{g['group']}</b> {main_label}主力净流入转负、板块胜率跌破 50% "
                      f"且中位收益跌出板块前 3，则主线判定失效；若资金排名升至首位且组内首尾极差收窄至 "
                      f"3 个百分点以内，可上调为主线核心。")
         detail["judge"] = {
             "tone": tone, "conf": conf, "verdict": verdict,
-            "points": [{"kind": k, "text": t} for k, t in pts], "watch": watch,
+            "points": [{"kind": k, "label": lb, "text": t} for k, lb, t in pts], "watch": watch,
             "flow_label": main_label,
         }
     else:
@@ -972,52 +972,56 @@ def _build_heat_judge(label, main_label, tiles, valid, kpi, group_stats, flows) 
     ]
 
     pts = []
-    pts.append(["obs", f"分布与极端值：涨幅 ≥3% 共 <b>{big_up}</b> 只、跌幅 ≥3% 共 <b>{big_dn}</b> 只；"
-                       f"最强 {kpi['best']['name']} <b>{pct(kpi['best']['ret'])}</b>、"
-                       f"最弱 {kpi['worst']['name']} <b>{pct(kpi['worst']['ret'])}</b>"
-                       + (f"，首尾差 {(kpi['best']['ret'] - kpi['worst']['ret']) * 100:.1f} 个百分点"
-                          if kpi.get("best") and kpi.get("worst") else "") + "。"])
+    pts.append(["obs", "分布极值", f"涨幅 ≥3% 共 <b>{big_up}</b> 只、跌幅 ≥3% 共 <b>{big_dn}</b> 只；"
+                                  f"最强 {kpi['best']['name']} <b>{pct(kpi['best']['ret'])}</b>、"
+                                  f"最弱 {kpi['worst']['name']} <b>{pct(kpi['worst']['ret'])}</b>"
+                                  + (f"，首尾差 {(kpi['best']['ret'] - kpi['worst']['ret']) * 100:.1f} 个百分点"
+                                     if kpi.get("best") and kpi.get("worst") else "") + "。"])
     if flow_tiles:
         du = sorted(diverge_up, key=lambda x: x["flow_yi"])[:2]
         dd = sorted(diverge_dn, key=lambda x: -x["flow_yi"])[:2]
-        seg = [f"价格-资金一致性：上涨标的中有资金覆盖的 {flow_up} 只里，"
-               + (f"<b>{len(align_up)} 只（{align_ratio:.0%}）</b> 同步获{main_label}主力净流入" if align_ratio is not None else "暂无同向样本")]
-        if diverge_up:
-            seg.append(f"「涨但主力流出」{len(diverge_up)} 只，以 "
-                       + "、".join(f"{t['name']}（{_b(t['flow_yi'])}）" for t in du) + " 为代表，属背离需防冲高回落")
-        if diverge_dn:
-            seg.append(f"「跌但主力流入」{len(diverge_dn)} 只，以 "
-                       + "、".join(f"{t['name']}（{_b(t['flow_yi'])}）" for t in dd) + " 为代表，存在低位承接迹象")
-        pts.append(["rsk" if len(diverge_up) > len(align_up) else "drv", "；".join(seg) + "。"])
+        pts.append(["drv" if align_ratio is not None and align_ratio >= 0.6 else "obs", "资金同向",
+                    f"上涨且有资金覆盖的 {flow_up} 只中，"
+                    + (f"<b>{len(align_up)} 只（{align_ratio:.0%}）</b> 同步获{main_label}主力净流入"
+                       if align_ratio is not None else "暂无同向样本") + "。"])
+        if diverge_up or diverge_dn:
+            seg = []
+            if diverge_up:
+                seg.append(f"「涨但主力流出」{len(diverge_up)} 只，以 "
+                           + "、".join(f"{t['name']}（{_b(t['flow_yi'])}）" for t in du) + " 为代表，需防冲高回落")
+            if diverge_dn:
+                seg.append(f"「跌但主力流入」{len(diverge_dn)} 只，以 "
+                           + "、".join(f"{t['name']}（{_b(t['flow_yi'])}）" for t in dd) + " 为代表，存在低位承接")
+            pts.append(["rsk" if len(diverge_up) > len(align_up) else "obs", "资金背离", "；".join(seg) + "。"])
     else:
-        pts.append(["rsk", f"{main_label}主力资金暂无覆盖，热力分布仅反映价格涨跌，无法校验资金承接。"])
+        pts.append(["rsk", "资金覆盖", f"{main_label}主力资金暂无覆盖，热力分布仅反映价格涨跌，无法校验资金承接。"])
 
-    seg2 = [f"热力色阶：满色阶 ≈ {max_abs * 100:.1f}%，"
-            + (f"涨幅封顶 {capped_up} 只、跌幅封顶 {capped_dn} 只，头部/尾部强度被截断" if (capped_up or capped_dn)
+    seg2 = [f"满色阶 ≈ {max_abs * 100:.1f}%，"
+            + (f"涨幅封顶 {capped_up} 只、跌幅封顶 {capped_dn} 只，两端强度被截断" if (capped_up or capped_dn)
                else "两端均未触及封顶，色阶可完整区分强弱")]
     if kpi.get("valid"):
         seg2.append(f"年线上方 {kpi['above_ma260']}/{kpi['valid']}（{kpi['above_ma260'] / kpi['valid']:.0%}）、"
-                    f"创新高 {kpi['new_high']} 只 / 创新低 {kpi['new_low']} 只")
-    pts.append(["obs", "；".join(seg2) + "。"])
+                    f"创新高 {kpi['new_high']} / 新低 {kpi['new_low']}")
+    pts.append(["obs", "色阶位置", "；".join(seg2) + "。"])
     if _degraded:
-        pts.append(["rsk", f"口径提示：{main_label}资金为当日全单净流入快照，与{label}收益周期不完全一致，"
-                           f"资金背离统计仅供参考。"])
+        pts.append(["rsk", "口径提示", f"{main_label}资金为当日全单净流入快照，与{label}收益周期不完全一致，"
+                                      f"资金背离统计仅供参考。"])
 
     if ur < 0.4:
-        watch = (f"观察条件：当前上涨占比已低于 40%，若跌幅尾部持续扩散且「跌但主力流入」收窄，"
+        watch = (f"当前上涨占比已低于 40%，若跌幅尾部持续扩散且「跌但主力流入」收窄，"
                  f"则维持防守；若上涨占比回升至 50% 以上、<b>{t_grp}</b> 头部效应重现且"
                  f"价涨资金同向率抬升，可确认修复启动。")
     elif ur >= 0.65:
-        watch = (f"观察条件：若上涨占比跌破 50%、涨幅头部由 <b>{t_grp}</b> 切换至低位防守板块且"
+        watch = (f"若上涨占比跌破 50%、涨幅头部由 <b>{t_grp}</b> 切换至低位防守板块且"
                  f"「涨但主力流出」扩大，则普涨结构转弱；反之维持 60% 以上且资金同向率抬升，"
                  f"可确认赚钱效应向全池扩散。")
     else:
-        watch = (f"观察条件：若上涨占比跌破 40%、涨幅头部由 <b>{t_grp}</b> 切换至低位防守板块且"
+        watch = (f"若上涨占比跌破 40%、涨幅头部由 <b>{t_grp}</b> 切换至低位防守板块且"
                  f"「涨但主力流出」持续扩大，则当前热力结构转弱；反之若上涨占比升破 60% 且"
                  f"价涨资金同向率抬升，可确认赚钱效应向全池扩散。")
     return {
         "tone": tone, "regime": regime, "verdict": verdict,
-        "stats": stats, "points": [{"kind": k, "text": t} for k, t in pts],
+        "stats": stats, "points": [{"kind": k, "label": lb, "text": t} for k, lb, t in pts],
         "watch": watch, "flow_label": main_label, "degraded": _degraded,
     }
 

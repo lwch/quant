@@ -83,43 +83,56 @@ section{margin-top:22px}
 .idx .amt{font-size:10px;color:var(--dim);margin-top:4px;font-family:var(--mono)}
 .breadth{display:flex;height:7px;border-radius:4px;overflow:hidden;margin:8px 0 5px;background:var(--panel3)}
 .breadth i{display:block;height:100%}
-.mainline{margin-top:10px;background:linear-gradient(100deg,rgba(245,185,66,.09),rgba(14,21,34,.95) 46%);
-  border:1px solid rgba(245,185,66,.32);border-radius:8px;padding:13px 16px;display:flex;gap:14px;align-items:flex-start}
-.ml-tag{flex:0 0 auto;background:var(--gold);color:#111520;font-weight:800;font-size:11px;padding:3px 8px;border-radius:4px;letter-spacing:.5px;white-space:nowrap}
-.ml-body{font-size:12.5px;color:#d5dfee;line-height:1.8}
+.mainline{margin-top:10px;background:var(--panel);border:1px solid var(--border);border-top:2px solid var(--gold);
+  border-radius:8px;padding:12px 14px}
+.ml-tag{display:inline-block;background:rgba(245,185,66,.13);color:var(--gold);border:1px solid rgba(245,185,66,.34);
+  font-weight:800;font-size:10px;padding:2px 8px;border-radius:4px;letter-spacing:.4px;margin-right:8px;vertical-align:1px;white-space:nowrap}
+.ml-body{font-size:12px;color:#d5dfee;line-height:1.8}
 .ml-body b{color:var(--gold);font-weight:700}
-.ml-body strong{color:var(--gold);font-weight:700;font-size:13px}
-.ml-rows{margin-top:10px;display:flex;flex-direction:column;gap:8px}
-.ml-row{background:rgba(19,28,44,.72);border:1px solid var(--border);border-radius:6px;padding:8px 11px}
-.ml-row .lr-hd{display:flex;justify-content:space-between;gap:8px 14px;align-items:baseline;flex-wrap:wrap}
-.ml-row .lr-name{font-size:12.5px;font-weight:700;color:var(--txt)}
-.ml-row .lr-stats{font-size:10.5px;color:var(--muted);font-family:var(--mono);text-align:right}
-.ml-row .lr-stats b{font-weight:700}
-.ml-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
-.ml-chip{font-size:10.5px;padding:2px 8px;border:1px solid var(--border2);border-radius:3px;background:var(--panel);color:var(--muted)}
+.ml-body strong{color:var(--txt);font-weight:600;font-size:12px}
+.ml-sub{margin:10px 0 6px;font-size:10px;font-family:var(--mono);color:var(--dim);letter-spacing:.5px}
+.ml-rows{margin-top:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ml-rows.leaders{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ml-row{background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:9px 11px;min-width:0}
+.ml-row .lr-hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px;
+  padding-bottom:6px;border-bottom:1px solid var(--border)}
+.ml-row .lr-name{font-size:12.5px;font-weight:700;color:var(--txt);white-space:nowrap}
+.ml-row .lr-med{font-size:15px;font-weight:800;font-family:var(--mono);white-space:nowrap}
+.ml-metrics{display:flex;flex-wrap:wrap;gap:4px 5px;margin-top:7px}
+.ml-metrics span{font-size:10px;font-family:var(--mono);color:var(--muted);background:var(--panel);
+  border:1px solid var(--border);border-radius:3px;padding:1px 6px;white-space:nowrap}
+.ml-metrics b{font-weight:700}
+.ml-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.ml-chip{font-size:10px;padding:2px 7px;border:1px solid var(--border2);border-radius:3px;background:var(--panel);color:var(--muted)}
 .ml-chip b{font-family:var(--mono)}
-.ml-struct{margin-top:10px;padding-top:9px;border-top:1px dashed var(--border2);font-size:11px;color:var(--dim);line-height:1.75}
-.ml-row .lr-note{margin-top:5px;font-size:10px;color:var(--dim);font-family:var(--mono)}
-.judge{margin-top:10px;background:var(--panel2);border:1px solid var(--border2);border-left:2px solid var(--gold);
-  border-radius:6px;padding:10px 12px}
-.judge.confirm{border-left-color:var(--up)} .judge.weak{border-left-color:var(--down)}
+.ml-row .lr-note{margin-top:7px;padding-top:6px;border-top:1px dashed var(--border2);font-size:10px;color:var(--muted);line-height:1.5}
+.lr-note i{font-style:normal;color:var(--gold);font-weight:700;margin-right:6px;font-family:var(--mono)}
+.ml-struct{margin-top:9px;padding:7px 10px;background:var(--panel2);border-radius:5px;font-size:10.5px;color:var(--dim);line-height:1.7}
+.judge{margin-top:10px;background:linear-gradient(180deg,rgba(28,40,60,.45),var(--panel));
+  border:1px solid var(--border2);border-top:2px solid var(--gold);border-radius:7px;padding:11px 13px}
+.judge.confirm{border-top-color:var(--up)} .judge.weak{border-top-color:var(--down)}
 .jg-hd{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
-.jg-tag{font-size:10px;font-weight:800;letter-spacing:.5px;color:var(--gold);
+.jg-tag{font-size:10px;font-weight:800;letter-spacing:.4px;color:var(--gold);
   border:1px solid rgba(245,185,66,.35);background:rgba(245,185,66,.1);padding:2px 7px;border-radius:3px}
 .jg-conf{font-size:10px;font-family:var(--mono);color:var(--muted)}
 .judge.confirm .jg-conf{color:var(--up)} .judge.weak .jg-conf{color:var(--down)}
 .jg-verdict{font-size:12px;color:#d5dfee;line-height:1.8}
 .jg-verdict b{color:var(--txt)}
-.jg-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
-.jg-stat{background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:5px 8px}
-.jg-stat span{display:block;font-size:9.5px;color:var(--dim)}
-.jg-stat b{display:block;font-size:11.5px;font-family:var(--mono);color:var(--txt);margin-top:2px}
-.jg-points{margin:7px 0 0;padding-left:16px;font-size:11px;color:var(--muted);line-height:1.75}
-.jg-points li{margin:2px 0}
-.jg-points li b{color:var(--txt)}
-.jg-points li.rsk::marker{color:var(--down)}
-.jg-points li.drv::marker{color:var(--up)}
-.jg-watch{margin-top:7px;padding-top:6px;border-top:1px dashed var(--border2);font-size:10.5px;color:var(--dim);line-height:1.7}
+.jg-metrics{display:flex;flex-wrap:wrap;margin-top:8px;background:var(--panel);border:1px solid var(--border);
+  border-radius:5px;padding:6px 10px}
+.jg-m{display:flex;align-items:baseline;gap:6px;padding:0 11px;font-size:10px;color:var(--dim);white-space:nowrap}
+.jg-m:first-child{padding-left:0} .jg-m + .jg-m{border-left:1px solid var(--border2)}
+.jg-m b{font-size:11.5px;color:var(--txt);font-family:var(--mono)}
+.jg-list{margin-top:8px;display:flex;flex-direction:column;gap:5px}
+.jg-p{display:grid;grid-template-columns:56px 1fr;gap:8px;align-items:start;font-size:11px;color:var(--muted);line-height:1.7}
+.jg-k{font-size:9.5px;font-family:var(--mono);color:var(--gold);background:rgba(245,185,66,.08);
+  border:1px solid rgba(245,185,66,.24);border-radius:3px;padding:1px 4px;text-align:center;white-space:nowrap;margin-top:1px}
+.jg-p.drv .jg-k{color:var(--up);background:rgba(255,77,94,.08);border-color:rgba(255,77,94,.28)}
+.jg-p.rsk .jg-k{color:var(--down);background:rgba(20,195,142,.08);border-color:rgba(20,195,142,.28)}
+.jg-t b{color:var(--txt)}
+.jg-watch{margin-top:8px;padding:7px 10px;background:var(--panel);border-left:2px solid var(--gold);
+  border-radius:0 4px 4px 0;font-size:10.5px;color:var(--muted);line-height:1.7}
+.jg-watch i{font-style:normal;color:var(--gold);font-weight:700;margin-right:6px;font-family:var(--mono)}
 .jg-watch b{color:var(--gold)}
 .heat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .tile{border-radius:7px;padding:12px 13px;border:1px solid var(--border2);position:relative;min-height:120px;
@@ -134,7 +147,8 @@ section{margin-top:22px}
 .t-flow{margin-top:5px;font-size:10px;font-family:var(--mono);color:rgba(231,238,249,.82);
   background:rgba(7,11,18,.52);border-radius:3px;padding:2px 6px;display:flex;justify-content:space-between;gap:6px}
 .t-flow b.up{color:var(--up-soft)} .t-flow b.down{color:var(--down-soft)}
-.legend{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--dim);font-family:var(--mono)}
+.legend{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--dim);font-family:var(--mono);white-space:nowrap;flex:0 0 auto}
+.heat-actions{display:inline-flex;gap:6px;flex-wrap:nowrap;white-space:nowrap}
 .lg-bar{width:130px;height:7px;border-radius:4px;background:linear-gradient(90deg,#0e7c5b,#14c38e,#263247,#ff4d5e,#b31f32)}
 .flow-wrap{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .flow-list{display:flex;flex-direction:column;gap:3px}
@@ -241,14 +255,19 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .mkt-tbl{font-size:10px}
   .mkt-tbl th,.mkt-tbl td{padding:5px 4px}
   .mkt-tbl .col-hide{display:none}
-  .ml-row .lr-stats{text-align:left;width:100%}
+  .ml-rows,.ml-rows.leaders{grid-template-columns:1fr}
+  .ml-row .lr-med{font-size:14px}
+  .lg-bar{width:84px}
+  .heat-actions{width:100%}
   .heat-grid{grid-template-columns:repeat(2,1fr)}
   .tile{min-height:102px;padding:10px 11px}
   .tile .t-pct{font-size:17px}
-  .mainline{padding:11px 12px;gap:10px}
-  .ml-tag{writing-mode:vertical-rl;letter-spacing:2px}
+  .mainline{padding:10px 11px}
+  .ml-tag{margin-right:5px}
   .judge{padding:9px 10px}
-  .jg-stats{grid-template-columns:repeat(2,1fr)}
+  .jg-m{flex:1 0 42%;padding:3px 0 3px 10px}
+  .jg-m:nth-child(odd){padding-left:0;border-left:none}
+  .jg-p{grid-template-columns:50px 1fr;gap:6px;font-size:10.5px}
   .frow{grid-template-columns:50px 1fr 128px;gap:6px;font-size:11px;height:auto;min-height:36px;padding:2px 0}
   .fsub{font-size:8.5px;line-height:1.3}
   .fsub .fflow{white-space:normal}
@@ -473,25 +492,25 @@ function render(d, anchor){
   var ml = d.insight;
   function mlRow(L){
     if(!L) return "";
-    var stats = ['中位 <b class="' + cls(L.median) + '">' + pctT(L.median) + '</b>',
-                 '主力(' + fl + ') <b class="' + cls(L.flow_main_yi) + '">' + flowYiT(L.flow_main_yi) + '</b>',
-                 L.up + '涨/' + L.down + '跌'];
-    if(L.mean != null) stats.push('均值 ' + pctT(L.mean));
-    if(L.spread != null) stats.push('内部分化 ' + (L.spread*100).toFixed(1) + 'pp');
+    var m = ['主力(' + fl + ') <b class="' + cls(L.flow_main_yi) + '">' + flowYiT(L.flow_main_yi) + '</b>',
+             L.up + '涨/' + L.down + '跌'];
+    if(L.mean != null) m.push('均值 ' + pctT(L.mean));
+    if(L.spread != null) m.push('分化 ' + (L.spread*100).toFixed(1) + 'pp');
     if(L.volume_ratio != null){
       var vr = L.volume_ratio;
-      stats.push('量能 <b class="' + (vr >= 1.1 ? 'up' : (vr < 0.9 ? 'down' : 'flat')) + '">'
+      m.push('量能 <b class="' + (vr >= 1.1 ? 'up' : (vr < 0.9 ? 'down' : 'flat')) + '">'
         + vr.toFixed(2) + 'x' + (vr >= 1.1 ? ' 放量' : (vr < 0.9 ? ' 缩量' : '')) + '</b>');
     }
-    if(L.amount_share != null) stats.push('成交占比 ' + (L.amount_share*100).toFixed(1) + '%');
-    if(L.new_high) stats.push('创新高 ' + L.new_high + ' 只');
+    if(L.amount_share != null) m.push('成交 ' + (L.amount_share*100).toFixed(1) + '%');
+    if(L.new_high) m.push('新高 ' + L.new_high + '只');
     var chips = (L.top_etfs || []).map(function(e){
       return '<span class="ml-chip">' + e.name + ' <b class="' + cls(e.ret) + '">' + pctT(e.ret) + '</b></span>';
     }).join('');
     return '<div class="ml-row"><div class="lr-hd"><span class="lr-name">' + L.group + '</span>'
-      + '<span class="lr-stats">' + stats.join(' · ') + '</span></div>'
+      + '<span class="lr-med ' + cls(L.median) + '">' + pctT(L.median) + '</span></div>'
+      + '<div class="ml-metrics">' + m.map(function(x){ return '<span>' + x + '</span>'; }).join('') + '</div>'
       + (chips ? '<div class="ml-chips">' + chips + '</div>' : '')
-      + (L.note ? '<div class="lr-note">研判：' + L.note + '</div>' : '')
+      + (L.note ? '<div class="lr-note"><i>研判</i>' + L.note + '</div>' : '')
       + '</div>';
   }
   function judgeHtml(title, J){
@@ -500,25 +519,30 @@ function render(d, anchor){
       + (J.conf || J.regime ? '<span class="jg-conf">' + (J.conf || J.regime) + '</span>' : '') + '</div>'
       + '<div class="jg-verdict">' + (J.verdict || '') + '</div>';
     if(J.stats && J.stats.length){
-      s += '<div class="jg-stats">' + J.stats.map(function(x){
-        return '<div class="jg-stat"><span>' + x.label + '</span><b>' + x.value + '</b></div>';
+      s += '<div class="jg-metrics">' + J.stats.map(function(x){
+        return '<div class="jg-m"><span>' + x.label + '</span><b>' + x.value + '</b></div>';
       }).join('') + '</div>';
     }
     if(J.points && J.points.length){
-      s += '<ul class="jg-points">' + J.points.map(function(p){
-        return '<li class="' + (p.kind || 'obs') + '">' + p.text + '</li>';
-      }).join('') + '</ul>';
+      s += '<div class="jg-list">' + J.points.map(function(p){
+        return '<div class="jg-p ' + (p.kind || 'obs') + '"><span class="jg-k">' + (p.label || '观察')
+          + '</span><span class="jg-t">' + p.text + '</span></div>';
+      }).join('') + '</div>';
     }
-    if(J.watch) s += '<div class="jg-watch">' + J.watch + '</div>';
+    if(J.watch) s += '<div class="jg-watch"><i>跟踪</i>' + J.watch + '</div>';
     return s + '</div>';
   }
   html += '<div class="mainline"><div class="ml-tag">' + PERIOD_TEXT[d.period] + '主线</div>'
     + '<div class="ml-body"><strong>' + ml.mainline + '</strong>';
   if(ml.detail && ml.detail.leaders && ml.detail.leaders.length){
-    html += '<div class="ml-rows">';
+    html += '<div class="ml-sub">领涨前三</div><div class="ml-rows leaders">';
     ml.detail.leaders.forEach(function(L){ html += mlRow(L); });
-    (ml.detail.laggards || []).forEach(function(L){ html += mlRow(L); });
     html += '</div>';
+    if(ml.detail.laggards && ml.detail.laggards.length){
+      html += '<div class="ml-sub">垫底方向</div><div class="ml-rows laggards">';
+      ml.detail.laggards.forEach(function(L){ html += mlRow(L); });
+      html += '</div>';
+    }
     if(ml.detail.structure) html += '<div class="ml-struct">结构特征：' + ml.detail.structure + '</div>';
     if(ml.detail.judge) html += judgeHtml('主线研判', ml.detail.judge);
   }
@@ -530,9 +554,10 @@ function render(d, anchor){
   html += '<section><div class="sec-hd"><div class="sec-title">ETF 涨跌热力网格</div>'
     + '<div class="sec-note" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">'
     + '<span class="legend"><span>跌</span><i class="lg-bar"></i><span>涨</span></span>'
+    + '<span class="heat-actions">'
     + '<button class="btn ' + (state.heatMode==="top"?"on":"") + '" id="hTop">涨幅前8 + 跌幅后8</button>'
     + '<button class="btn ' + (state.heatMode==="all"?"on":"") + '" id="hAll">全部 ' + d.tiles.length + ' 只</button>'
-    + '</div></div>';
+    + '</span></div></div>';
   if(d.heat_judge) html += judgeHtml('热力研判', d.heat_judge);
   html += '<div class="heat-grid" id="heat"></div>'
     + '<div class="sec-note" style="margin-top:8px">色阶按区间涨跌幅绝对值映射（红涨绿跌），满色阶 ≈ ' + (maxAbs*100).toFixed(1) + '%，超出封顶；卡片标注「' + fl + '」主力净流入（' + flowSrc + '）。点击色块可跳转牛市雷达详情。</div></section>';

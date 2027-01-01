@@ -41,7 +41,7 @@ services:
 
   # Tailscale sidecar（可选组件，profile: tailscale）
   # userspace 模式运行，无需 TUN 设备与特权；通过内置 serve 把
-  # https://quant-etf.<tailnet>.ts.net（证书自动签发续期）反代到 quant-etf:9000。
+  # https://quant-etf.<tailnet>.ts.net（证书自动签发续期）反代到宿主机网关 host.docker.internal:9000。
   # 启用：.env 中设置 TS_AUTHKEY，然后 docker compose --profile tailscale up -d --build
   # 未放入 Auth Key 时，docker compose logs tailscale 里会出现登录链接，点击登录同样有效。
   tailscale:
@@ -57,6 +57,10 @@ services:
       TS_STATE_DIR: /var/lib/tailscale
       TS_USERSPACE: "true"
       TS_SERVE_CONFIG: /config/serve-config.json
+    extra_hosts:
+      # serve 反代经宿主机网关访问 quant-etf 发布的 9000 端口；
+      # 不能直接用容器名 quant-etf：本容器 hostname 也是 quant-etf，会被 /etc/hosts 解析到自己
+      - "host.docker.internal:host-gateway"
     volumes:
       - tailscale_state:/var/lib/tailscale
       - ./serve-config.json:/config/serve-config.json:ro

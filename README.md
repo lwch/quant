@@ -326,7 +326,7 @@ Tailscale 以可选 sidecar 容器运行（userspace 模式，无需 TUN 设备�
 
 说明：
 - 证书自动签发与续期，前提是 Tailscale 管理台的 **MagicDNS** 已开启（默认开启）；设备名取自容器 `hostname: quant-etf`，可在管理台改名。
-- `serve-config.json` 把 443 的 HTTPS 反代到内部 `quant-etf:9000`；检查状态用 `docker exec quant-tailscale tailscale serve status`。
+- `serve-config.json` 把 443 的 HTTPS 反代到宿主机网关 `host.docker.internal:9000`（即 quant-etf 发布的 9000 端口）；检查状态用 `docker exec quant-tailscale tailscale serve status`。
 - 不带 `--profile tailscale` 启动时 Tailscale 容器不运行，行为与原来完全一致；局域网 `http://IP:9000` 访问不受影响。
 - 不想用容器方式的话，也可以在宿主机直接安装 Tailscale 并执行 `sudo tailscale serve --bg 9000`，效果相同。
 

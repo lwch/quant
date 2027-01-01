@@ -1164,6 +1164,14 @@ def kline(code: str, period: str = "day", bars: int | None = None,
         except (TypeError, ValueError):
             pass
 
+    # MACD(12,26,9)：按当前周期收盘价计算；柱状图用 A 股常用的 2 倍口径 (DIF−DEA)×2
+    macd_close = agg["close"].astype(float)
+    ema12 = macd_close.ewm(span=12, adjust=False).mean()
+    ema26 = macd_close.ewm(span=26, adjust=False).mean()
+    dif = ema12 - ema26
+    dea = dif.ewm(span=9, adjust=False).mean()
+    hist = (dif - dea) * 2
+
     return {
         "code": code,
         "name": spec["name"],
@@ -1185,6 +1193,9 @@ def kline(code: str, period: str = "day", bars: int | None = None,
         "volume": [_clean(v, 0) for v in agg["volume"].values],
         "ma260": [_clean(v) for v in agg["ma260"].values],
         "ma20": [_clean(v) for v in agg["ma20"].values],
+        "dif": [_clean(v) for v in dif.values],
+        "dea": [_clean(v) for v in dea.values],
+        "macd": [_clean(v) for v in hist.values],
     }
 
 

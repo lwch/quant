@@ -67,7 +67,7 @@ a.nav:hover{border-color:var(--accent2)}
 .pill.neutral{background:#eef4ff;color:#2c5282}
 .pill.cool{background:#e8f6ee;color:var(--down)}
 .spark{width:150px;height:36px;display:block}
-#detailChart{width:100%;height:430px;margin-top:4px}
+#detailChart{width:100%;height:560px;margin-top:4px}
 .period-tabs{display:flex;gap:6px;margin:12px 0 2px;flex-wrap:wrap;align-items:center}
 .period-tabs .tab{padding:4px 12px}
 .empty{text-align:center;color:var(--muted);padding:36px 20px}
@@ -88,7 +88,7 @@ a.nav:hover{border-color:var(--accent2)}
   .controls .btn{flex:1 1 120px}
   #statusTabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}
   #statusTabs .tab{flex:0 0 auto;white-space:nowrap}
-  #detailChart{height:340px}
+  #detailChart{height:480px}
   .table-wrap{max-height:none}
 }
 </style>
@@ -203,7 +203,7 @@ a.nav:hover{border-color:var(--accent2)}
       <li><b>牛市定义</b>：当前最新收盘价位于 260 交易日简单移动平均线（年线）附近，即 <code>|close / MA260 − 1| ≤ 阈值</code>（默认 ±3%，页面可调）。「即将进入牛市」重点看两种信号：<b>年线下方贴近且近 20 日向上靠近（即将上穿）</b>、<b>近 20 日刚由下向上穿越年线（刚站上年线）</b>。</li>
       <li><b>辅助指标</b>：20 日偏离变化 = 当前偏离度 − 20 个交易日前偏离度（正值代表向上靠近年线）；20 日动能 = 收盘价相对 MA20 的偏离度，用于判断短期 momentum。</li>
       <li><b>行情与复权还原</b>：沿用新浪全历史未复权日线，再做三类前复权：① <b>现金分红除息</b>——按天天基金「分红送配」记录，在除息日对之前价格乘以 (除息前收盘 − 每份分红) / 除息前收盘，消除红利类 ETF 除息造成的向下跳空（如红利低波100ETF 2025-12-23 每份派 0.1053 元、红利ETF 每年 1 月除息约 0.14 元）；② <b>份额折算</b>——自动检测超过 20% 的单日跌幅且无法被当日分红解释的，按折算比例前复权还原，已被分红解释的大额除息（如 515100 于 2023-12-21 每份 0.437 元）不再误判为折算；③ <b>份额合并</b>——自动检测超过 25% 的单日涨幅（A 股 ETF 单日涨幅上限 20%，超出只可能来自份额合并，如 510100 上证50ETF易方达 2025-03-10 按 0.4972 比例合并、价格约 +100%），按对应比例前复权还原，避免历史价格出现假跳空。分红发生在折算/合并之前的，每份分红额会按之后事件的比例同步换算，保持同一份额口径；复权后再计算 260 日线，避免假跳空污染偏离度；缓存独立存放于 <code>data/cache/radar/</code>（行情、复权记录与分红记录），不影响回测白名单与主缓存。</li>
-      <li><b>K 线周期</b>：详情 K 线支持日线、周线、月线、季线，周/月/季线由（已还原折算的）日线 OHLC 聚合（开盘取首日、最高取最大、最低取最小、收盘取末日、成交量求和），日期取该周期最后一个实际交易日；<b>MA260 始终为日线 260 交易日均线</b>，在每根周期 K 线上取对应值，确保与扫描口径一致。图表交互：触摸板双指左右滑动平移时间窗口，纵向滚轮/捏合缩放，也可拖动底部滑块区间。</li>
+      <li><b>K 线周期与副图</b>：详情 K 线支持日线、周线、月线、季线，周/月/季线由（已还原折算的）日线 OHLC 聚合（开盘取首日、最高取最大、最低取最小、收盘取末日、成交量求和），日期取该周期最后一个实际交易日；<b>MA260 始终为日线 260 交易日均线</b>，在每根周期 K 线上取对应值，确保与扫描口径一致。主图下方附<b>成交量柱</b>（红涨绿跌，单位份）与 <b>MACD(12,26,9) 副图</b>（DIF、DEA 及柱状图 (DIF−DEA)×2，按当前周期收盘价计算），悬浮提示同步显示成交量与 DIF/DEA/MACD 数值。图表交互：触摸板双指左右滑动平移时间窗口，纵向滚轮/捏合缩放，也可拖动底部滑块区间（三个副图联动缩放）。</li>
       <li><b>观察池</b>：全市场场内 ETF（约 1700 只）剔除货币、债券、跨境（港股/海外/QDII）与商品类后，按<b>近 20 个交易日日均成交额取前 200 名</b>动态生成；每日自动刷新一次（缓存于 <code>data/cache/radar/_pool.json</code>），点击「强制更新行情」会同时重建观察池。成交额由新浪日线「成交量 × 收盘价」估算（腾讯日线兜底），列表来自新浪全市场 ETF 目录；接口异常时回退到 <code>config.BULL_RADAR_ETFS</code> 的 21 只兜底池。观察池与回测交易白名单 <code>SECTOR_ETFS</code> 隔离，仅用于选股观察，不改变「回测只能交易白名单内标的」的约束。</li>
       <li><b>风险提示</b>：年线附近只是技术状态，不代表必然转牛，震荡市易反复假突破；本页面仅作信号筛查，不构成投资建议。</li>
     </ul>
@@ -348,6 +348,20 @@ function renderPeriodTabs(){
   }).join('');
 }
 
+function fmtVol(v){
+  if(v === null || v === undefined || !isFinite(v)) return '—';
+  var n = Number(v);
+  if(Math.abs(n) >= 1e8) return (n/1e8).toFixed(2) + ' 亿份';
+  if(Math.abs(n) >= 1e4) return (n/1e4).toFixed(1) + ' 万份';
+  return n.toFixed(0) + ' 份';
+}
+function fmtVolShort(v){
+  if(v === null || v === undefined || !isFinite(v)) return '';
+  var n = Number(v);
+  if(Math.abs(n) >= 1e8) return (n/1e8).toFixed(1) + '亿';
+  if(Math.abs(n) >= 1e4) return (n/1e4).toFixed(0) + '万';
+  return String(n);
+}
 function klineTooltip(ps, k){
   if(!ps || !ps.length) return '';
   var i = ps[0].dataIndex;
@@ -358,14 +372,19 @@ function klineTooltip(ps, k){
   var m = k.ma260[i];
   var m20 = k.ma20[i];
   var vs = k.volume ? k.volume[i] : null;
+  var dif = k.dif ? k.dif[i] : null, dea = k.dea ? k.dea[i] : null, macd = k.macd ? k.macd[i] : null;
   return '<b>'+k.dates[i]+'</b> <span style="color:#86909c">('+k.period_label+')</span><br/>'+
     '开盘 '+fmtNum(o)+'　最高 '+fmtNum(h)+'<br/>'+
     '最低 '+fmtNum(l)+'　收盘 <b>'+fmtNum(c)+'</b><br/>'+
     '涨跌幅 <b class="'+pCls+'">'+fmtPct(pct)+'</b>'+
-    (vs !== null && vs !== undefined ? '<br/>成交量 '+Number(vs).toLocaleString() : '')+
+    (vs !== null && vs !== undefined ? '<br/>成交量 '+fmtVol(vs) : '')+
     '<br/>MA260 '+(m==null?'—':fmtNum(m))+
     '　偏离度 '+(m ? fmtPct(c/m-1) : '—')+
-    (m20!=null ? '<br/>MA20 '+fmtNum(m20) : '');
+    (m20!=null ? '<br/>MA20 '+fmtNum(m20) : '')+
+    (dif !== null && dif !== undefined
+      ? '<br/>DIF '+fmtNum(dif,4)+'　DEA '+fmtNum(dea,4)+
+        '<br/>MACD <b class="'+(macd >= 0 ? 'up' : 'down')+'">'+fmtNum(macd,4)+'</b>'
+      : '');
 }
 
 // 触摸板双指左右滑动（横向 wheel.deltaX）平移 K 线时间窗口；纵向滚轮/捏合仍走 ECharts 缩放。
@@ -404,46 +423,107 @@ function renderDetailKline(k, item){
   if(!DETAIL_CHART){ DETAIL_CHART = echarts.init(document.getElementById('detailChart'), 'quantV5'); }
   var ohlc = k.dates.map(function(_, i){ return [k.open[i], k.close[i], k.low[i], k.high[i]]; });
   var up = '#c0392b', down = '#1e8e5a';
+  var axisColor = '#86909c', lineColor = '#e5e6eb', splitColor = '#f0f1f2';
+  var volData = (k.volume || []).map(function(v, i){
+    return { value: v, itemStyle: { color: k.close[i] >= k.open[i] ? up : down } };
+  });
+  var macdData = (k.macd || []).map(function(v){
+    return { value: v, itemStyle: { color: (v !== null && v >= 0) ? up : down } };
+  });
+  var grids = [
+    { left: 58, right: 20, top: 34, height: '47%' },
+    { left: 58, right: 20, top: '57%', height: '12%' },
+    { left: 58, right: 20, top: '73%', height: '17%' }
+  ];
+  var xAxis = [0, 1, 2].map(function(idx){
+    return {
+      type: 'category', gridIndex: idx, data: k.dates, boundaryGap: true,
+      axisLabel: { show: idx === 2, color: axisColor },
+      axisLine: { lineStyle: { color: lineColor } },
+      axisTick: { show: false },
+      axisPointer: { label: { show: idx === 2 } }
+    };
+  });
+  var yAxis = [
+    {
+      type: 'value', gridIndex: 0, scale: true,
+      splitLine: { lineStyle: { color: splitColor } },
+      axisLabel: { color: axisColor }
+    },
+    {
+      type: 'value', gridIndex: 1, min: 0, splitNumber: 2,
+      name: '成交量', nameLocation: 'end', nameGap: 4,
+      nameTextStyle: { color: axisColor, fontSize: 10, align: 'left' },
+      splitLine: { show: false },
+      axisLine: { show: true, lineStyle: { color: lineColor } },
+      axisTick: { show: false },
+      axisLabel: { color: axisColor, fontSize: 10, formatter: function(v){ return fmtVolShort(v); } },
+      axisPointer: { label: { formatter: function(p){ return fmtVolShort(p.value); } } }
+    },
+    {
+      type: 'value', gridIndex: 2, splitNumber: 2,
+      name: 'MACD(12,26,9)', nameLocation: 'end', nameGap: 4,
+      nameTextStyle: { color: axisColor, fontSize: 10, align: 'left' },
+      splitLine: { show: false },
+      axisLine: { show: true, lineStyle: { color: lineColor } },
+      axisTick: { show: false },
+      axisLabel: { color: axisColor, fontSize: 10, formatter: function(v){ return Number(v).toFixed(3); } },
+      axisPointer: { label: { formatter: function(p){ return Number(p.value).toFixed(4); } } }
+    }
+  ];
   DETAIL_CHART.setOption({
     animation: false,
+    axisPointer: {
+      link: [{ xAxisIndex: 'all' }],
+      label: { backgroundColor: '#6e7079' }
+    },
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'cross', lineStyle: { color: '#9aa4b2', type: 'dashed' } },
       formatter: function(ps){ return klineTooltip(ps, k); }
     },
     legend: { data: ['K线', 'MA260', 'MA20'], top: 0, textStyle: { color: '#4e5969' } },
-    grid: { left: 58, right: 20, top: 36, bottom: 66 },
-    xAxis: {
-      type: 'category', data: k.dates, boundaryGap: true,
-      axisLabel: { color: '#86909c' },
-      axisLine: { lineStyle: { color: '#e5e6eb' } },
-      axisTick: { show: false }
-    },
-    yAxis: {
-      scale: true,
-      splitLine: { lineStyle: { color: '#f0f1f2' } },
-      axisLabel: { color: '#86909c' }
-    },
+    grid: grids,
+    xAxis: xAxis,
+    yAxis: yAxis,
     dataZoom: [
-      { type: 'inside', start: 0, end: 100, minValueSpan: 10 },
-      { type: 'slider', height: 18, bottom: 8, start: 0, end: 100, borderColor: '#e5e6eb',
-        fillerColor: 'rgba(59,130,246,.14)', handleStyle: { color: '#3b82f6' },
-        textStyle: { color: '#86909c', fontSize: 10 } }
+      { type: 'inside', xAxisIndex: [0, 1, 2], start: 0, end: 100, minValueSpan: 10 },
+      { type: 'slider', xAxisIndex: [0, 1, 2], height: 18, bottom: 10, start: 0, end: 100,
+        borderColor: '#e5e6eb', fillerColor: 'rgba(59,130,246,.14)',
+        handleStyle: { color: '#3b82f6' }, textStyle: { color: '#86909c', fontSize: 10 } }
     ],
     series: [
       {
-        name: 'K线', type: 'candlestick', data: ohlc,
+        name: 'K线', type: 'candlestick', xAxisIndex: 0, yAxisIndex: 0, data: ohlc,
         itemStyle: { color: up, color0: down, borderColor: up, borderColor0: down }
       },
       {
-        name: 'MA260', type: 'line', data: k.ma260, showSymbol: false,
+        name: 'MA260', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: k.ma260, showSymbol: false,
         lineStyle: { width: 1.6, type: 'dashed', color: '#5470c6' },
         itemStyle: { color: '#5470c6' }
       },
       {
-        name: 'MA20', type: 'line', data: k.ma20, showSymbol: false,
+        name: 'MA20', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: k.ma20, showSymbol: false,
         lineStyle: { width: 1.2, color: '#e6a23c' },
         itemStyle: { color: '#e6a23c' }
+      },
+      {
+        name: '成交量', type: 'bar', xAxisIndex: 1, yAxisIndex: 1, data: volData,
+        barMaxWidth: 12
+      },
+      {
+        name: 'DIF', type: 'line', xAxisIndex: 2, yAxisIndex: 2, data: k.dif || [], showSymbol: false,
+        lineStyle: { width: 1.1, color: '#1d2129' }, itemStyle: { color: '#1d2129' }
+      },
+      {
+        name: 'DEA', type: 'line', xAxisIndex: 2, yAxisIndex: 2, data: k.dea || [], showSymbol: false,
+        lineStyle: { width: 1.1, color: '#d97706' }, itemStyle: { color: '#d97706' }
+      },
+      {
+        name: 'MACD', type: 'bar', xAxisIndex: 2, yAxisIndex: 2, data: macdData,
+        barMaxWidth: 8,
+        markLine: { silent: true, symbol: 'none', label: { show: false },
+          lineStyle: { color: '#d9dde3', width: 1, type: 'solid' }, data: [{ yAxis: 0 }] }
       }
     ]
   }, true);

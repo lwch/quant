@@ -2,8 +2,15 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ETF 量化交易系统 · Web 回测</title>
+<meta name="theme-color" content="#0f2b46">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="量化回测">
 <script src="/echarts.min.js"></script>
 <script>if(typeof echarts==='undefined'){document.write('<script src="https://cdn.jsdelivr.net/npm/echarts@6/dist/echarts.min.js"><\/script>');}</script>
 <script>
@@ -1521,6 +1528,15 @@ if(new URLSearchParams(location.search).get('autorun')==='1'){
       runBacktest();
     }
   },100);
+}
+
+// PWA：注册 Service Worker（页面与接口不缓存，仅静态资源离线可用）
+if('serviceWorker' in navigator){
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('/sw.js').catch(function(err){
+      console.warn('Service Worker 注册失败（不影响正常使用）:', err);
+    });
+  });
 }
 </script>
 </body>

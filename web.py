@@ -517,6 +517,27 @@ def bull_page():
     return send_from_directory(WEB_DIR, "bull.html")
 
 
+@app.route("/manifest.webmanifest")
+def pwa_manifest():
+    """PWA 应用清单。"""
+    return send_from_directory(WEB_DIR, "manifest.webmanifest",
+                               mimetype="application/manifest+json")
+
+
+@app.route("/sw.js")
+def pwa_service_worker():
+    """PWA Service Worker，允许接管整个 scope。"""
+    resp = send_from_directory(WEB_DIR, "sw.js", mimetype="application/javascript")
+    resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
+
+
+@app.route("/icons/<path:filename>")
+def pwa_icons(filename):
+    """PWA 图标静态目录。"""
+    return send_from_directory(WEB_DIR / "icons", filename)
+
+
 @app.route("/api/bull-radar")
 def api_bull_radar():
     """扫描观察池，找出收盘价在 260 日线附近的 ETF。"""

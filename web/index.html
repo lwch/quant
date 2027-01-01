@@ -101,6 +101,17 @@ header .tag{font-size:12px;color:var(--muted)}
 .pill.sell{background:#e8f6ee;color:var(--down)}
 .two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 @media(max-width:1100px){.layout{grid-template-columns:1fr}.panel{position:static;max-height:none}.two-col{grid-template-columns:1fr}}
+@media(max-width:640px){
+  header{flex-wrap:wrap;gap:6px;padding:12px 14px}
+  .layout{padding:12px 12px 40px}
+  .panel{padding:14px}
+  .two-col{grid-template-columns:1fr !important}
+  .param-box{grid-template-columns:1fr}
+  .chart{height:300px}
+  .chart.sm{height:260px}
+  #cmpTable{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .data-table{min-width:640px}
+}
 </style>
 </head>
 <body>
@@ -108,7 +119,7 @@ header .tag{font-size:12px;color:var(--muted)}
   <h1>📊 ETF 量化交易系统 <span class="tag">Web 回测</span></h1>
   <div style="display:flex;align-items:center;gap:12px">
     <span class="tag" id="headerTag">行业 ETF 轮动 · 本地引擎</span>
-    <a href="/bull" style="font-size:12px;color:var(--accent2);text-decoration:none;padding:6px 12px;border:1px solid var(--line);border-radius:7px;background:#fff">📡 牛市雷达</a>
+    <a href="/bull" style="font-size:12px;color:var(--accent2);text-decoration:none;padding:6px 12px;border:1px solid var(--line);border-radius:7px;background:#fff;white-space:nowrap">📡 牛市雷达</a>
   </div>
 </header>
 

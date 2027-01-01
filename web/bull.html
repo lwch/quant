@@ -97,6 +97,17 @@ a.nav:hover{border-color:var(--accent2)}
   #statusTabs .tab{flex:0 0 auto;white-space:nowrap}
   #detailChart{height:480px}
   .table-wrap{max-height:none}
+  /* 窄屏隐藏次要列（板块/成交额/20日偏离变化/20日动能/走势图/MA260 数值），保证偏离度完整可见 */
+  .data-table th:nth-child(3),.data-table td:nth-child(3),
+  .data-table th:nth-child(4),.data-table td:nth-child(4),
+  .data-table th:nth-child(7),.data-table td:nth-child(7),
+  .data-table th:nth-child(9),.data-table td:nth-child(9),
+  .data-table th:nth-child(10),.data-table td:nth-child(10),
+  .data-table th:nth-child(11),.data-table td:nth-child(11){display:none}
+  .data-table{font-size:11px}
+  .data-table th,.data-table td{padding:6px 5px}
+  .data-table td.name{white-space:nowrap;max-width:78px;overflow:hidden;text-overflow:ellipsis}
+  .pill{padding:2px 6px;font-size:10px}
 }
 </style>
 </head>

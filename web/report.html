@@ -544,7 +544,7 @@ function render(d, anchor){
       html += '</div>';
     }
     if(ml.detail.structure) html += '<div class="ml-struct">结构特征：' + ml.detail.structure + '</div>';
-    if(ml.detail.judge) html += judgeHtml('主线研判', ml.detail.judge);
+    if(ml.detail.judge) html += judgeHtml('研判', ml.detail.judge);
   }
   html += '</div></div>';
   html += '</section>';
@@ -558,9 +558,10 @@ function render(d, anchor){
     + '<button class="btn ' + (state.heatMode==="top"?"on":"") + '" id="hTop">涨幅前8 + 跌幅后8</button>'
     + '<button class="btn ' + (state.heatMode==="all"?"on":"") + '" id="hAll">全部 ' + d.tiles.length + ' 只</button>'
     + '</span></div></div>';
-  if(d.heat_judge) html += judgeHtml('热力研判', d.heat_judge);
   html += '<div class="heat-grid" id="heat"></div>'
-    + '<div class="sec-note" style="margin-top:8px">色阶按区间涨跌幅绝对值映射（红涨绿跌），满色阶 ≈ ' + (maxAbs*100).toFixed(1) + '%，超出封顶；卡片标注「' + fl + '」主力净流入（' + flowSrc + '）。点击色块可跳转牛市雷达详情。</div></section>';
+    + '<div class="sec-note" style="margin-top:8px">色阶按区间涨跌幅绝对值映射（红涨绿跌），满色阶 ≈ ' + (maxAbs*100).toFixed(1) + '%，超出封顶；卡片标注「' + fl + '」主力净流入（' + flowSrc + '）。点击色块可跳转牛市雷达详情。</div>';
+  if(d.heat_judge) html += judgeHtml('研判', d.heat_judge);
+  html += '</section>';
 
   // 3. 板块排行 + 广度趋势
   var gs = d.groups;

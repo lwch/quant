@@ -569,23 +569,7 @@ function render(d, anchor){
   html += '</div></div>';
   html += '</section>';
 
-  // 2. 热力网格
-  var maxAbs = Math.max(0.02, Math.min(0.10, Math.abs(d.tiles[0].ret||0), Math.abs(d.tiles[d.tiles.length-1].ret||0)));
-  html += '<section><div class="sec-hd"><div class="sec-title">ETF 涨跌热力网格</div>'
-    + '<div class="sec-note">红涨绿跌 · 点击色块跳转牛市雷达详情</div></div>'
-    + '<div class="toolbar">'
-    + '<span class="legend"><span>跌</span><i class="lg-bar"></i><span>涨</span></span>'
-    + '<span class="heat-actions">'
-    + '<button class="btn ' + (state.heatMode==="top"?"on":"") + '" id="hTop">涨幅前8 + 跌幅后8</button>'
-    + '<button class="btn ' + (state.heatMode==="all"?"on":"") + '" id="hAll">全部 ' + d.tiles.length + ' 只</button>'
-    + '</span></div>';
-  html += '<div class="heat-grid" id="heat"></div>'
-    + '<div class="sec-note" style="margin-top:8px">色阶按区间涨跌幅绝对值映射，满色阶 ≈ ' + (maxAbs*100).toFixed(1)
-    + '%，超出封顶；卡片标注「' + fl + '」主力净流入（' + flowSrc + '）。</div>';
-  if(d.heat_judge) html += judgeHtml('研判', d.heat_judge);
-  html += '</section>';
-
-  // 3. 板块排行 + 广度趋势
+  // 2. 板块排行 + 广度趋势
   var gs = d.groups;
   var gAbs = Math.max(0.005, Math.abs(gs[0].median||0), Math.abs(gs[gs.length-1].median||0));
   html += '<section><div class="sec-hd"><div class="sec-title">板块轮动 · 中位收益排行</div>'
@@ -603,7 +587,7 @@ function render(d, anchor){
     + d.breadth_trend.dates.length + '日全池上涨家数占比</span></div>'
     + '<div class="svg-holder" id="trendSvg"></div></div></div></section>';
 
-  // 3.5 主力资金（主指标随报告周期切换：日报今日 / 周报近5日 / 月报近10日）
+  // 3. 主力资金（主指标随报告周期切换：日报今日 / 周报近5日 / 月报近10日）
   if(d.flows && d.flows.groups && d.flows.groups.length){
     var fg = d.flows.groups;
     var fMax = Math.max(0.1, Math.max.apply(null, fg.map(function(g){ return Math.abs(g.main_yi || 0); })));
@@ -644,7 +628,7 @@ function render(d, anchor){
       + '</div></div></section>';
   }
 
-  // 3.6 风格轮动（参考终端页：强弱象限 + 相对收益平衡条 + 净值/RS 曲线）
+  // 4. 风格轮动（参考终端页：强弱象限 + 相对收益平衡条 + 净值/RS 曲线）
   if(d.style && d.style.cards && d.style.cards.length){
     var st = d.style;
     var sPct = function(v){ return v == null ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(2) + "%"; };
@@ -695,7 +679,23 @@ function render(d, anchor){
       + '<div class="sec-note" id="styleNote" style="margin-top:6px"></div></div></div></section>';
   }
 
-  // 4. 雷达状态 + 成交额
+  // 5. 热力网格
+  var maxAbs = Math.max(0.02, Math.min(0.10, Math.abs(d.tiles[0].ret||0), Math.abs(d.tiles[d.tiles.length-1].ret||0)));
+  html += '<section><div class="sec-hd"><div class="sec-title">ETF 涨跌热力网格</div>'
+    + '<div class="sec-note">红涨绿跌 · 点击色块跳转牛市雷达详情</div></div>'
+    + '<div class="toolbar">'
+    + '<span class="legend"><span>跌</span><i class="lg-bar"></i><span>涨</span></span>'
+    + '<span class="heat-actions">'
+    + '<button class="btn ' + (state.heatMode==="top"?"on":"") + '" id="hTop">涨幅前8 + 跌幅后8</button>'
+    + '<button class="btn ' + (state.heatMode==="all"?"on":"") + '" id="hAll">全部 ' + d.tiles.length + ' 只</button>'
+    + '</span></div>';
+  html += '<div class="heat-grid" id="heat"></div>'
+    + '<div class="sec-note" style="margin-top:8px">色阶按区间涨跌幅绝对值映射，满色阶 ≈ ' + (maxAbs*100).toFixed(1)
+    + '%，超出封顶；卡片标注「' + fl + '」主力净流入（' + flowSrc + '）。</div>';
+  if(d.heat_judge) html += judgeHtml('研判', d.heat_judge);
+  html += '</section>';
+
+  // 6. 雷达状态 + 成交额
   html += '<section><div class="sec-hd"><div class="sec-title">牛市雷达 · 年线信号</div>'
     + '<div class="sec-note">口径：前复权收盘 vs 260 日年线，|偏离|≤3% 计入命中</div></div>'
     + '<div class="flow-wrap"><div><div class="kv"><span>年线上方 / 下方</span><b class="num"><i class="up">' + k.above_ma260 + '</i> / <i class="down">' + k.below_ma260 + '</i></b></div>'
@@ -724,7 +724,7 @@ function render(d, anchor){
   });
   html += '</tbody></table></div></div></section>';
 
-  // 5. 轮动研判
+  // 7. 轮动研判
   var rot = d.rotation || {};
   var st = rot.state || {};
   var stCls = st.cls === "ow" ? "ow" : (st.cls === "uw" ? "uw" : "n");

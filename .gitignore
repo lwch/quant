@@ -9,3 +9,4 @@ output/
 .venv/
 venv/
 *.egg-info/
+.env

@@ -1,0 +1,16 @@
+{
+  "TCP": {
+    "443": {
+      "HTTPS": true
+    }
+  },
+  "Web": {
+    "https:443": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://quant-etf:9000"
+        }
+      }
+    }
+  }
+}

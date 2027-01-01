@@ -8,6 +8,13 @@
 #     重建镜像或容器重启后配置不丢失；docker compose down 不会删除卷，down -v 才会删除。
 #   - quant_cache 卷保存行情缓存，quant_output 卷保存报告与模拟盘状态。
 #   - 首次挂载空的命名卷到 /app/data/cache 时，Docker 会把镜像内置的缓存复制进卷，离线可继续回测。
+#
+# Tailscale 手机访问（可选，HTTPS + 内外网互通）：
+#   1. https://login.tailscale.com/admin/settings/keys 生成可复用 Auth Key
+#   2. 项目根目录创建 .env 文件，写入 TS_AUTHKEY=tskey-auth-xxxx
+#   3. docker compose --profile tailscale up -d --build
+#   4. 手机装 Tailscale App 登录同一账号，访问 https://quant-etf.<tailnet名>.ts.net
+#   不带 --profile 启动时不会运行 Tailscale 容器，行为与原来完全一致。
 
 services:
   quant-etf:
@@ -32,7 +39,30 @@ services:
       retries: 3
       start_period: 40s
 
+  # Tailscale sidecar（可选组件，profile: tailscale）
+  # userspace 模式运行，无需 TUN 设备与特权；通过内置 serve 把
+  # https://quant-etf.<tailnet>.ts.net（证书自动签发续期）反代到 quant-etf:9000。
+  # 启用：.env 中设置 TS_AUTHKEY，然后 docker compose --profile tailscale up -d --build
+  # 未放入 Auth Key 时，docker compose logs tailscale 里会出现登录链接，点击登录同样有效。
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: quant-tailscale
+    hostname: quant-etf
+    restart: unless-stopped
+    profiles: ["tailscale"]
+    depends_on:
+      - quant-etf
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve-config.json
+    volumes:
+      - tailscale_state:/var/lib/tailscale
+      - ./serve-config.json:/config/serve-config.json:ro
+
 volumes:
   wechat_config:
   quant_cache:
   quant_output:
+  tailscale_state:

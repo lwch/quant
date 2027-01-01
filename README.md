@@ -308,23 +308,27 @@ python3 web.py --port 9000
 
 注意：菜单里若只有「添加到主屏幕」而无「安装应用」，创建的只是普通快捷方式（点击打开浏览器），不是全屏 PWA——这是未满足安全上下文的正常表现。该设置重启后保留，换设备需重新配置。
 
-### 手机安装的 HTTPS 方案（Tailscale，推荐）
+### 手机安装的 HTTPS 方案（Tailscale 容器集成，推荐）
 
-Tailscale 组网后，服务器与手机互通（家里、外网均可），且由 Tailscale 自动为 `*.ts.net` 域名签发有效 HTTPS 证书——手机即为安全上下文，Chrome 直接「安装应用」，无需任何标志位。
+Tailscale 以可选 sidecar 容器运行（userspace 模式，无需 TUN 设备与特权，对 quant-etf 零侵入），组网后服务器与手机互通（家里、外网均可），且由 Tailscale 自动为 `*.ts.net` 域名签发有效 HTTPS 证书——手机即为安全上下文，Chrome 直接「安装应用」，无需任何标志位。
 
-1. **服务器**（宿主机，不在容器内）安装并登录：
-   ```bash
-   curl -fsSL https://tailscale.com/install.sh | sh
-   sudo tailscale up
-   tailscale status          # 记下本机的 <机器名>.<tailnet>.ts.net 域名
+1. **生成 Auth Key**：在 [Tailscale 管理台](https://login.tailscale.com/admin/settings/keys) 生成一个可复用（勾选 Reusable）的 Auth Key
+2. **项目根目录创建 `.env`**（已加入 `.gitignore`，不会进仓库）：
    ```
-2. **开启 HTTPS 服务**（证书自动签发与续期，映射到容器发布的 9000 端口）：
-   ```bash
-   sudo tailscale serve --bg 9000
+   TS_AUTHKEY=tskey-auth-xxxx
    ```
-3. **手机**安装 Tailscale App 并登录同一账号，浏览器打开 `https://<机器名>.<tailnet>.ts.net` → 菜单「安装应用」。
+3. **启动**（`--profile tailscale` 会额外启动 Tailscale 容器）：
+   ```
+   docker compose --profile tailscale up -d --build
+   ```
+   未放入 Auth Key 时，`docker compose logs tailscale` 里会出现登录链接，点击登录同样有效。
+4. **手机**安装 Tailscale App 并登录同一账号，浏览器打开 `https://quant-etf.<tailnet名>.ts.net` → 菜单「安装应用」。
 
-说明：容器仍以 HTTP 提供服务（无需配置 SSL_CERTFILE），TLS 由 Tailscale 终结；手机无论在家还是外网都能访问。停止服务用 `sudo tailscale serve --bg reset`（旧版本为 `tailscale serve reset`）。
+说明：
+- 证书自动签发与续期，前提是 Tailscale 管理台的 **MagicDNS** 已开启（默认开启）；设备名取自容器 `hostname: quant-etf`，可在管理台改名。
+- `serve-config.json` 把 443 的 HTTPS 反代到内部 `quant-etf:9000`；检查状态用 `docker exec quant-tailscale tailscale serve status`。
+- 不带 `--profile tailscale` 启动时 Tailscale 容器不运行，行为与原来完全一致；局域网 `http://IP:9000` 访问不受影响。
+- 不想用容器方式的话，也可以在宿主机直接安装 Tailscale 并执行 `sudo tailscale serve --bg 9000`，效果相同。
 
 ## 命令行（可选）
 

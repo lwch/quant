@@ -375,6 +375,213 @@ def _build_market(n_days: int, indices: list[dict]) -> dict:
     }
 
 
+def _build_market_judge(period: str, indices: list[dict], market: dict, kpi: dict) -> dict | None:
+    """大盘研判：指数多周期趋势、均线站位、量能、结构与波动给出的条件化判断。"""
+    multi = (market or {}).get("multi") or []
+    if not indices or not multi:
+        return None
+    tv = market.get("turnover") or {}
+    mb = market.get("ma_breadth") or {}
+    vol = market.get("volatility") or {}
+    sp = market.get("spread") or {}
+    n = len(multi)
+
+    def _avg(key: str):
+        vals = [m[key] for m in multi if m.get(key) is not None]
+        return sum(vals) / len(vals) if vals else None
+
+    def _pos(key: str) -> int:
+        return sum(1 for m in multi if (m.get(key) or 0) > 0)
+
+    def _sp(v, digits: int = 2) -> str:
+        return "—" if v is None else f"{float(v):+.{digits}f}%"
+
+    def _cl(v) -> str:
+        return "up" if (v is not None and v >= 0) else "down"
+
+    def _amt(v) -> str:
+        return "—" if v is None else f"{float(v):,.0f} 亿"
+
+    r1, r5, r20, r60 = _avg("ret1"), _avg("ret5"), _avg("ret20"), _avg("ret60")
+    p1, p5, p20, p60 = _pos("ret1"), _pos("ret5"), _pos("ret20"), _pos("ret60")
+    a20, a60 = mb.get("ma20") or 0, mb.get("ma60") or 0
+    a120, a250 = mb.get("ma120") or 0, mb.get("ma250") or 0
+    bull = mb.get("bull_align") or 0
+    a20r, a60r = a20 / n, a60 / n
+
+    period_word = {"daily": "当日", "weekly": "近5日", "monthly": "近20日"}.get(period, "本周期")
+    prets = [x["ret"] * 100 for x in indices if x.get("ret") is not None]
+    pavg = sum(prets) / len(prets) if prets else None
+    pup = sum(1 for v in prets if v > 0)
+    ur, med = kpi.get("up_ratio"), kpi.get("median")
+
+    # 趋势判定：均线站位 + 20 / 60 日方向；再用本周期指数均值与池内广度区分反弹 / 回踩
+    pts_trend = sum([a20r >= 0.5, a60r >= 0.5, (r20 or 0) > 0, (r60 or 0) > 0])
+    if pts_trend >= 3 and a20r >= 0.5:
+        trend = "上行趋势"
+    elif pts_trend <= 1 and a20r <= 0.5:
+        trend = "趋势偏弱"
+    else:
+        trend = "震荡整理"
+    short_up = bool(pavg is not None and pavg > 0 and (ur or 0) >= 0.5)
+    short_dn = bool(pavg is not None and pavg < 0 and (ur or 0) < 0.5)
+    if trend == "趋势偏弱":
+        if short_up:
+            regime, tone = "弱势反弹", "diverge"
+        elif pavg is not None and pavg <= -1.0:
+            regime, tone = "弱势下行", "weak"
+        else:
+            regime, tone = "弱势震荡", "weak"
+    elif trend == "上行趋势":
+        regime, tone = ("上行回踩", "diverge") if short_dn else ("上行趋势", "confirm")
+    else:
+        regime = "震荡偏强" if short_up else ("震荡偏弱" if short_dn else "震荡整理")
+        tone = "diverge"
+
+    seg = [
+        f"{period_word} {n} 大指数 <b>{pup} 涨 / {n - pup} 跌</b>，平均 "
+        f"<b class=\"{_cl(pavg)}\">{_sp(pavg)}</b>",
+        f"均线站位 <b>{a20}/{n}</b> 站上 20 日线、<b>{a60}/{n}</b> 站上 60 日线"
+        + (f"，近 20 日平均 <b class=\"{_cl(r20)}\">{_sp(r20)}</b>、近 60 日 "
+           f"<b class=\"{_cl(r60)}\">{_sp(r60)}</b>" if r20 is not None and r60 is not None else ""),
+    ]
+    if tv.get("today") is not None:
+        seg.append(f"两市成交 <b>{_amt(tv['today'])}</b>"
+                   + (f"（较上日 {_sp(tv.get('chg_pct'))}，{tv.get('streak_dir', '')} {tv.get('streak', 0)} 日）"
+                      if tv.get("chg_pct") is not None else "")
+                   + (f"，为 20 日均量 <b>{float(tv['ratio20']):.2f}×</b>" if tv.get("ratio20") is not None else ""))
+    if sp.get("gap_pct") is not None:
+        seg.append(f"近 20 日最强 <b>{sp.get('best')}</b> <b class=\"{_cl(sp.get('best_ret20'))}\">{_sp(sp.get('best_ret20'))}</b>、"
+                   f"最弱 <b>{sp.get('worst')}</b> <b class=\"{_cl(sp.get('worst_ret20'))}\">{_sp(sp.get('worst_ret20'))}</b>，"
+                   f"首尾差 <b>{float(sp['gap_pct']):.1f}pct</b>")
+    verdict = "；".join(seg) + f"。整体呈「<b>{regime}</b>」格局"
+    if ur is not None and med is not None:
+        verdict += (f"，全池 ETF 上涨占比 <b>{ur:.0%}</b>、中位 "
+                    f"<b class=\"{_cl(med)}\">{_sp(med * 100)}</b>")
+    verdict += "。"
+
+    stats = [
+        {"label": f"{period_word}均值", "value": _sp(pavg)},
+        {"label": "20日线站位", "value": f"{a20}/{n}"},
+        {"label": "量能/20日均", "value": f"{float(tv['ratio20']):.2f}×" if tv.get("ratio20") is not None else "—"},
+        {"label": "20日分化", "value": f"{float(sp['gap_pct']):.1f}pp" if sp.get("gap_pct") is not None else "—"},
+        {"label": "上证20日年化波动", "value": f"{float(vol['ann_vol20']):.1f}%" if vol.get("ann_vol20") is not None else "—"},
+    ]
+
+    pts = []
+    # 1) 多周期趋势
+    if r1 is not None and r20 is not None:
+        if r1 > 0 and r20 < 0:
+            k1, interp1 = "obs", "周期越短越强、越长越弱，属超跌修复，尚未确认趋势反转"
+        elif r1 < 0 and r20 > 0:
+            k1, interp1 = "obs", "中长期仍向上、短期回踩，关注回踩承接力度"
+        elif r1 > 0 and r20 > 0:
+            k1, interp1 = "drv", "短中期同向走强，趋势延续性较好"
+        else:
+            k1, interp1 = "rsk", "短中期同向走弱，下行压力仍在"
+        pts.append({"kind": k1, "label": "趋势",
+                    "text": (f"当日均 <b class=\"{_cl(r1)}\">{_sp(r1)}</b>（{p1}/{n} 涨）→ 近 5 日 "
+                             f"<b class=\"{_cl(r5)}\">{_sp(r5)}</b>（{p5}/{n}）→ 近 20 日 "
+                             f"<b class=\"{_cl(r20)}\">{_sp(r20)}</b>（{p20}/{n}）→ 近 60 日 "
+                             f"<b class=\"{_cl(r60)}\">{_sp(r60)}</b>（{p60}/{n}）；{interp1}。")})
+
+    # 2) 均线站位
+    if a20r >= 0.75:
+        k2, interp2 = "drv", "多数指数站上 20 日线，短期均线支撑有效"
+    elif a20r <= 0.25:
+        k2, interp2 = "rsk", "仅少数指数站上 20 日线，反弹需先收复该线才能确认转强"
+    else:
+        k2, interp2 = "obs", "多空夹杂，均线尚未形成一致方向"
+    pts.append({"kind": k2, "label": "均线",
+                "text": (f"站上 20 日线 <b>{a20}/{n}</b>、60 日线 <b>{a60}/{n}</b>、120 日线 "
+                         f"<b>{a120}/{n}</b>、250 日线 <b>{a250}/{n}</b>；均线多头排列 <b>{bull}/{n}</b>。{interp2}。")})
+
+    # 3) 量能
+    if tv.get("today") is not None:
+        ratio20 = tv.get("ratio20")
+        ratio5 = tv.get("ratio5")
+        if ratio20 is not None and float(ratio20) < 0.8:
+            k3, interp3 = "rsk", "量能明显低于 20 日均量，反弹缺乏增量资金配合"
+        elif ratio20 is not None and float(ratio20) > 1.2:
+            k3, interp3 = "drv", "量能显著高于 20 日均量，增量资金活跃"
+        elif ratio5 is not None and float(ratio5) >= 1 and (tv.get("chg_yi") or 0) > 0:
+            k3, interp3 = "obs", "短线量能回升但仅在月均附近，持续性待观察"
+        else:
+            k3, interp3 = "obs", "量能处于月均附近，方向选择仍需放量确认"
+        txt3 = (f"两市成交 <b>{_amt(tv['today'])}</b>"
+                + (f"，较上日 <b class=\"{_cl(tv.get('chg_yi'))}\">{float(tv['chg_yi']):+,.0f} 亿</b>"
+                   f"（{_sp(tv.get('chg_pct'))}）" if tv.get("chg_yi") is not None else "")
+                + (f"，{tv.get('streak_dir', '')} {tv.get('streak', 0)} 日" if tv.get("streak") else "")
+                + (f"；5 日均量 <b>{_amt(tv.get('ma5'))}</b>（{float(ratio5):.2f}×）" if ratio5 is not None else "")
+                + (f"、20 日均量 <b>{_amt(tv.get('ma20'))}</b>（{float(ratio20):.2f}×）" if ratio20 is not None else "")
+                + (f"，处近 20 日 <b>{float(tv['rank20']):.0%}</b> 分位" if tv.get("rank20") is not None else "")
+                + f"。{interp3}。")
+        pts.append({"kind": k3, "label": "量能", "text": txt3})
+
+    # 4) 指数结构分化
+    srt = sorted(multi, key=lambda x: -(x.get("ret20") if x.get("ret20") is not None else -999))
+    if len(srt) >= 4:
+        gap = sp.get("gap_pct")
+        best2, worst2 = srt[:2], list(reversed(srt[-2:]))
+        k4 = "rsk" if (gap is not None and float(gap) >= 8) else "obs"
+        interp4 = "指数间分化显著，大小盘 / 成长价值剪刀差较大" if k4 == "rsk" else "指数间分化可控"
+        txt4 = ("近 20 日 "
+                + "、".join(f"<b>{x['name']}</b> <b class=\"{_cl(x.get('ret20'))}\">{_sp(x.get('ret20'))}</b>" for x in best2)
+                + " 相对抗跌；"
+                + "、".join(f"<b>{x['name']}</b> <b class=\"{_cl(x.get('ret20'))}\">{_sp(x.get('ret20'))}</b>" for x in worst2)
+                + " 领跌"
+                + (f"，首尾差 <b>{float(gap):.1f}pct</b>" if gap is not None else "")
+                + f"；{interp4}。")
+        dd = sorted(multi, key=lambda x: (x.get("dd60") if x.get("dd60") is not None else 0))[0]
+        if dd.get("dd60") is not None:
+            txt4 += f"距 60 日高回撤最深为 <b>{dd['name']} {float(dd['dd60']):.2f}%</b>。"
+        pts.append({"kind": k4, "label": "结构", "text": txt4})
+
+    # 5) 波动与池内广度交叉验证
+    parts5, k5 = [], "obs"
+    if vol.get("ann_vol20") is not None:
+        parts5.append(f"上证 20 日年化波动 <b>{float(vol['ann_vol20']):.1f}%</b>、近 20 日 <b>{vol.get('up_days20', 0)}/20</b> 个上涨日、"
+                      f"距 20 日高 <b class=\"{_cl(vol.get('dd20'))}\">{_sp(vol.get('dd20'))}</b>、距 60 日高 "
+                      f"<b class=\"{_cl(vol.get('dd60'))}\">{_sp(vol.get('dd60'))}</b>")
+        if vol.get("dd60") is not None and float(vol["dd60"]) <= -10:
+            k5 = "rsk"
+    if ur is not None and pavg is not None:
+        if ur >= 0.65 and pavg <= 0:
+            parts5.append(f"全池 ETF 上涨占比 <b>{ur:.0%}</b> 而指数收跌，存在指数弱、个股 / ETF 强的背离")
+            k5 = "rsk"
+        elif ur <= 0.35 and pavg >= 0:
+            parts5.append(f"全池 ETF 上涨占比仅 <b>{ur:.0%}</b> 而指数收涨，权重护盘、赚钱效应偏弱")
+            k5 = "rsk"
+        elif (ur >= 0.65 and pavg > 0) or (ur <= 0.35 and pavg < 0):
+            parts5.append(f"全池 ETF 上涨占比 <b>{ur:.0%}</b> 与指数方向一致，情绪与指数同步")
+        else:
+            parts5.append(f"全池 ETF 上涨占比 <b>{ur:.0%}</b>，与指数方向基本匹配")
+    if parts5:
+        pts.append({"kind": k5, "label": "风险", "text": "；".join(parts5) + "。"})
+
+    ma20_amt, ma5_amt = tv.get("ma20"), tv.get("ma5")
+    if tone == "confirm":
+        watch = (f"趋势延续看量能与均线：成交维持在 20 日均量（约 <b>{_amt(ma20_amt)}</b>）上方、"
+                 f"20 日线站位保持 <b>{max(4, (n * 3 + 3) // 4)}/{n}</b> 以上可继续偏多；"
+                 f"若成交跌破 5 日均量（约 <b>{_amt(ma5_amt)}</b>）且 60 日线站位回落至 {n // 2}/{n} 以下，注意转为震荡。")
+    elif regime == "弱势反弹":
+        watch = (f"反弹确认看两点：两市成交能否连续站稳 20 日均量（约 <b>{_amt(ma20_amt)}</b>）且 20 日线站位回升至 "
+                 f"<b>{max(3, n // 2)}/{n}</b> 以上；若成交退回 5 日均量（约 <b>{_amt(ma5_amt)}</b>）下方、"
+                 f"指数在 20 日线附近再度受阻，则弱势格局未改，维持防守。")
+    elif tone == "weak":
+        watch = (f"弱势格局先看止跌：成交需止跌回升至 20 日均量（约 <b>{_amt(ma20_amt)}</b>）以上并伴随 20 日线站位回到 "
+                 f"<b>{max(3, n // 2)}/{n}</b> 以上；若成交继续萎缩或 20 日线站位降至 0–1/{n}，则下行趋势延续。")
+    else:
+        watch = (f"震荡市以量价配合定方向：放量站上 20 日均量（约 <b>{_amt(ma20_amt)}</b>）且 20 日线站位升至 "
+                 f"<b>{max(4, (n * 3 + 3) // 4)}/{n}</b> 以上偏多；缩量至 5 日均量（约 <b>{_amt(ma5_amt)}</b>）下方且"
+                 f"站位降至 {max(1, n // 4)}/{n} 以下偏空。")
+
+    return {
+        "tone": tone, "regime": regime, "verdict": verdict,
+        "stats": stats, "points": pts, "watch": watch,
+    }
+
+
 _STYLE_CURVE_DAYS = {"daily": 25, "weekly": 60, "monthly": 120}
 _STYLE_FULL_SCALE = {1: 6.0, 5: 12.0, 20: 24.0}  # 平衡条主周期满量程（pct）
 
@@ -619,6 +826,7 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
 
     indices = _build_indices(n_days)
     market = _build_market(n_days, indices)
+    market_judge = _build_market_judge(period, indices, market, kpi)
     style = _build_style(period, n_days)
 
     # 主力资金流：按报告周期切换主指标（日报=今日 / 周报=近5日 / 月报=近10日）
@@ -727,6 +935,7 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
         "indices": indices,
         "market": market,
         "market_source": _indices_source(),
+        "market_judge": market_judge,
         "turnover_total_yi": _clean(turnover_total, 1) if turnover_total else None,
         "style": style,
         "flows": flows_report,

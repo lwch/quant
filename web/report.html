@@ -119,6 +119,7 @@ section{margin-top:20px}
 .judge.confirm .jg-conf{color:var(--up)} .judge.weak .jg-conf{color:var(--down)}
 .jg-verdict{font-size:12px;color:#d5dfee;line-height:1.8}
 .jg-verdict b{color:var(--txt)}
+.jg-verdict b.up,.jg-t b.up{color:var(--up)} .jg-verdict b.down,.jg-t b.down{color:var(--down)}
 .jg-metrics{display:flex;flex-wrap:wrap;margin-top:8px;background:var(--panel);border:1px solid var(--border);
   border-radius:5px;padding:6px 10px}
 .jg-m{display:flex;align-items:baseline;gap:6px;padding:0 11px;font-size:10px;color:var(--dim);white-space:nowrap}
@@ -480,6 +481,7 @@ function render(d, anchor){
       });
       html += '</tbody></table></div>';
     }
+    if(d.market_judge){ html += judgeHtml('研判', d.market_judge); }
     html += '</section>';
   } else {
     html += '<section><div class="sec-hd"><div class="sec-title">大盘概览</div>'

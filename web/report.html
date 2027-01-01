@@ -241,6 +241,8 @@ section{margin-top:20px}
 .rot-block .rb-hd{font-size:12px;font-weight:700;color:var(--cyan);margin-bottom:6px}
 .rot-foot{margin-top:10px;font-size:11px;color:var(--muted);line-height:1.85}
 .rot-foot .rf-warn{color:var(--gold)}
+.src-warn{margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(190,150,70,.08);
+  border:1px dashed rgba(190,150,70,.38);color:var(--muted);font-size:12px;line-height:1.7}
 footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-size:11px;color:var(--dim);line-height:1.9}
 .disclaimer{margin-top:10px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--muted);font-size:11px}
 #status{padding:40px 0;text-align:center;color:var(--dim);font-size:13px}
@@ -408,8 +410,10 @@ function render(d, anchor){
   // 0. 大盘概览
   if(d.indices && d.indices.length){
     var turn = d.turnover_total_yi != null ? "两市成交 <b class='num'>" + d.turnover_total_yi.toFixed(0) + "</b> 亿 · " : "";
+    var srcTxt = d.market_source === "tencent" ? "腾讯行情（东财不可达备源）"
+      : (d.market_source === "east" ? "东方财富" : "指数行情源暂不可用");
     html += '<section><div class="sec-hd"><div class="sec-title">大盘概览</div>'
-      + '<div class="sec-note">' + turn + '区间口径：' + d.days_text + ' · 数据源：东方财富</div></div>';
+      + '<div class="sec-note">' + turn + '区间口径：' + d.days_text + ' · 数据源：' + srcTxt + '</div></div>';
     html += '<div class="mkt-grid">';
     d.indices.forEach(function(ix){
       var ret = ix.ret, chgTxt, sub;
@@ -477,6 +481,11 @@ function render(d, anchor){
       html += '</tbody></table></div>';
     }
     html += '</section>';
+  } else {
+    html += '<section><div class="sec-hd"><div class="sec-title">大盘概览</div>'
+      + '<div class="sec-note">暂无指数数据</div></div>'
+      + '<div class="src-warn">大盘指数与风格行情源（东方财富主源 / 腾讯备源）本次均未取到数据，'
+      + '大盘概览、风格轮动等指数相关模块暂缺；其余 ETF 池内统计不受影响。稍后刷新或下次定时更新会自动重试。</div></section>';
   }
 
   // 1. KPI 概览

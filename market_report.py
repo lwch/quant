@@ -30,7 +30,7 @@ HEAT_TOP_N = 8
 AMOUNT_TOP_N = 10
 TREND_DAYS = 10
 
-# 大盘指数：东财 K 线接口（JSON，~80 根日线），f56 成交额单位为千元
+# 大盘指数：东财 K 线接口（JSON，~80 根日线），f56 成交额单位为千元；不可达时切腾讯日 K 备源
 INDEX_DEFS = [
     ("上证指数", "000001.SH", "1.000001"),
     ("深证成指", "399001.SZ", "0.399001"),
@@ -55,6 +55,9 @@ STYLE_DEFS = [
 _EM_KLINE_URL = ("https://push2his.eastmoney.com/api/qt/stock/kline/get"
                  "?secid={secid}&klt=101&fqt=1&lmt=260&end=20500101"
                  "&fields1=f1,f2,f3&fields2=f51,f53,f56")
+# 备源：腾讯日 K（newfqkline），行结构 [日期, 开, 收, 高, 低, 量(手), ..., 成交额(万元), ...]
+_TX_KLINE_URL = ("https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get"
+                 "?param={sym},day,,,260,qfq")
 
 _IDX_TTL = 300
 _IDX_CACHE: dict[str, tuple[float, dict]] = {}
@@ -163,8 +166,57 @@ def _plain_session() -> "requests.Session":
     return s
 
 
+def _tx_symbol(secid: str) -> str:
+    """东财 secid → 腾讯代码：1.xxxxxx=sh、0.399xxx=sz、0.899xxx=北交所 bj。"""
+    market, code = secid.split(".", 1)
+    if market == "1":
+        return "sh" + code
+    return ("bj" if code.startswith("899") else "sz") + code
+
+
+def _parse_em_kline(secid: str, session) -> dict | None:
+    """东财日 K：行 "日期,收盘,成交额(千元)"。"""
+    try:
+        r = session.get(_EM_KLINE_URL.format(secid=secid), timeout=8)
+        data = (r.json() or {}).get("data") or {}
+        klines = data.get("klines") or []
+        if len(klines) < 2:
+            return None
+        dates, closes, amounts = [], [], []
+        for line in klines:
+            parts = line.split(",")
+            dates.append(parts[0])
+            closes.append(float(parts[1]))
+            amounts.append(float(parts[2]))
+        return {"dates": dates, "close": closes, "amount": amounts, "source": "east"}
+    except Exception:
+        return None
+
+
+def _parse_tx_kline(secid: str, session) -> dict | None:
+    """腾讯日 K 备源：行 [日期, 开, 收, 高, 低, 量, ..., 成交额(万元), ...]，成交额换算为千元。"""
+    try:
+        sym = _tx_symbol(secid)
+        r = session.get(_TX_KLINE_URL.format(sym=sym), timeout=8)
+        node = ((r.json() or {}).get("data") or {}).get(sym) or {}
+        rows = node.get("day") or node.get("qfqday") or []
+        dates, closes, amounts = [], [], []
+        for row in rows:
+            if len(row) < 9:
+                continue
+            dates.append(str(row[0]))
+            closes.append(float(row[2]))
+            amounts.append(float(row[8]) * 10.0)  # 万元 → 千元，与东财 f56 口径一致
+        if len(closes) < 2:
+            return None
+        return {"dates": dates, "close": closes, "amount": amounts, "source": "tencent"}
+    except Exception:
+        return None
+
+
 def _fetch_indices_raw() -> dict[str, dict | None]:
-    """并行抓取大盘指数日线序列（收盘价 + 成交额），原始数据缓存 5 分钟。"""
+    """并行抓取大盘指数日线序列（收盘价 + 成交额），原始数据缓存 5 分钟。
+    主源东财，单只失败/空响应时自动切换腾讯日 K 备源。"""
     with _IDX_LOCK:
         hit = _IDX_CACHE.get("raw")
         if hit and time.time() - hit[0] < (_IDX_TTL if any(hit[1].values()) else 30):
@@ -174,29 +226,25 @@ def _fetch_indices_raw() -> dict[str, dict | None]:
     session = _plain_session()
 
     def _one(secid: str) -> tuple[str, dict | None]:
-        try:
-            r = session.get(_EM_KLINE_URL.format(secid=secid), timeout=8)
-            data = (r.json() or {}).get("data") or {}
-            klines = data.get("klines") or []
-            if len(klines) < 2:
-                return secid, None
-            dates, closes, amounts = [], [], []
-            for line in klines:
-                parts = line.split(",")
-                dates.append(parts[0])
-                closes.append(float(parts[1]))
-                amounts.append(float(parts[2]))
-            return secid, {"dates": dates, "close": closes, "amount": amounts}
-        except Exception:
-            return secid, None
+        return secid, (_parse_em_kline(secid, session) or _parse_tx_kline(secid, session))
 
     secids = list(dict.fromkeys([d[2] for d in INDEX_DEFS + STYLE_DEFS]))
     with ThreadPoolExecutor(max_workers=10) as ex:
         results = dict(ex.map(_one, secids))
 
+    if not any(results.values()):
+        print("[market_report] 指数 K 线抓取失败（东财与腾讯均无数据）", flush=True)
     with _IDX_LOCK:
         _IDX_CACHE["raw"] = (time.time(), results)  # 全失败时读取端仅短缓存 30s
     return results
+
+
+def _indices_source() -> str:
+    """指数行情实际来源：'east' 主源 / 'tencent' 备源 / 'none' 均失败。"""
+    vals = [d for d in _fetch_indices_raw().values() if d]
+    if not vals:
+        return "none"
+    return "tencent" if any(d.get("source") == "tencent" for d in vals) else "east"
 
 
 def _build_indices(n_days: int) -> list[dict]:
@@ -678,6 +726,7 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
         "pool": scan.get("pool", {}),
         "indices": indices,
         "market": market,
+        "market_source": _indices_source(),
         "turnover_total_yi": _clean(turnover_total, 1) if turnover_total else None,
         "style": style,
         "flows": flows_report,

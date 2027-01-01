@@ -38,6 +38,17 @@
           "sizes": "192x192"
         }
       ]
+    },
+    {
+      "name": "区间报告",
+      "short_name": "报告",
+      "url": "/report",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }

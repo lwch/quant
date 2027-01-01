@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0f2b46">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ETF量化">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<title>ETF量化 · 区间涨跌报告</title>
+<style>
+:root{
+  --bg:#070b12; --panel:#0e1522; --panel2:#131c2c; --panel3:#182338;
+  --border:#1e2b40; --border2:#2a3a54;
+  --txt:#e7eef9; --muted:#93a4bd; --dim:#62748f;
+  --up:#ff4d5e; --up-soft:#ff8592; --down:#14c38e; --down-soft:#4ee0b2;
+  --gold:#f5b942; --cyan:#38bdf8;
+  --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font-family:var(--sans);font-size:13px;line-height:1.5;
+  background-image:radial-gradient(circle at 12% 0%,rgba(56,189,248,.06),transparent 42%),
+                   radial-gradient(circle at 88% 2%,rgba(245,185,66,.05),transparent 38%);}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--muted)}
+.hl-r{color:var(--up);font-weight:600} .hl-g{color:var(--down);font-weight:600}
+.wrap{max-width:1480px;margin:0 auto;padding:0 20px 48px}
+header{position:sticky;top:0;z-index:30;background:rgba(7,11,18,.94);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);padding:12px 0}
+.hd{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:11px}
+.logo{width:32px;height:32px;border:1px solid var(--gold);border-radius:6px;display:grid;place-items:center;
+  color:var(--gold);font-family:var(--mono);font-weight:700;font-size:13px;background:rgba(245,185,66,.08)}
+.brand h1{font-size:16px;font-weight:700;letter-spacing:.5px}
+.brand .sub{font-size:11px;color:var(--dim);letter-spacing:1.2px;font-family:var(--mono)}
+.hd-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--border2);
+  border-radius:4px;background:var(--panel);font-size:11px;color:var(--muted)}
+.pill b{color:var(--txt);font-family:var(--mono);font-weight:600}
+.pill a{color:var(--cyan);text-decoration:none}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--dim)}
+.tabs{display:flex;gap:8px;margin:18px 0 4px}
+.tab{flex:1;max-width:200px;text-align:center;border:1px solid var(--border2);background:var(--panel);
+  color:var(--muted);border-radius:6px;padding:9px 0;font-size:13px;cursor:pointer;transition:.15s;user-select:none}
+.tab small{display:block;font-size:10px;color:var(--dim);margin-top:2px}
+.tab.on{background:rgba(245,185,66,.12);border-color:var(--gold);color:var(--gold)}
+.tab.on small{color:rgba(245,185,66,.7)}
+section{margin-top:22px}
+.sec-hd{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px;flex-wrap:wrap}
+.sec-title{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:700;letter-spacing:.3px}
+.sec-title::before{content:"";width:3px;height:15px;background:var(--gold);border-radius:2px}
+.sec-note{font-size:11px;color:var(--dim)}
+.btn{border:1px solid var(--border2);background:var(--panel);color:var(--muted);border-radius:4px;
+  padding:4px 10px;font-size:11px;cursor:pointer;font-family:var(--sans);transition:.15s}
+.btn:hover{border-color:var(--gold);color:var(--gold)}
+.btn.on{background:rgba(245,185,66,.12);border-color:var(--gold);color:var(--gold)}
+.idx-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.idx{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 13px;position:relative;overflow:hidden}
+.idx::after{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--up)}
+.idx.neg::after{background:var(--down)}
+.idx .nm{font-size:11px;color:var(--muted);display:flex;justify-content:space-between;gap:6px}
+.idx .nm span{font-family:var(--mono);font-size:10px;color:var(--dim)}
+.idx .val{font-size:20px;font-weight:700;margin:5px 0 2px;letter-spacing:-.4px}
+.idx .chg{font-size:12px;font-weight:600}
+.idx .amt{font-size:10px;color:var(--dim);margin-top:4px;font-family:var(--mono)}
+.breadth{display:flex;height:7px;border-radius:4px;overflow:hidden;margin:8px 0 5px;background:var(--panel3)}
+.breadth i{display:block;height:100%}
+.mainline{margin-top:10px;background:linear-gradient(100deg,rgba(245,185,66,.09),rgba(14,21,34,.95) 46%);
+  border:1px solid rgba(245,185,66,.32);border-radius:8px;padding:13px 16px;display:flex;gap:14px;align-items:flex-start}
+.ml-tag{flex:0 0 auto;background:var(--gold);color:#111520;font-weight:800;font-size:11px;padding:3px 8px;border-radius:4px;letter-spacing:.5px;white-space:nowrap}
+.ml-body{font-size:12.5px;color:#d5dfee;line-height:1.8}
+.ml-body b{color:var(--gold);font-weight:700}
+.heat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.tile{border-radius:7px;padding:12px 13px;border:1px solid var(--border2);position:relative;min-height:104px;
+  display:flex;flex-direction:column;justify-content:space-between;transition:transform .15s,border-color .15s;cursor:pointer}
+.tile:hover{transform:translateY(-2px);border-color:var(--txt)}
+.tile .t-top{display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
+.tile .t-nm{font-size:13px;font-weight:700;letter-spacing:.2px}
+.tile .t-nm small{display:block;font-size:10px;color:var(--dim);font-family:var(--mono);font-weight:400}
+.tile .t-pct{font-size:20px;font-weight:800;font-family:var(--mono);letter-spacing:-.6px;margin:4px 0}
+.tile .t-bot{display:flex;justify-content:space-between;font-size:10px;font-family:var(--mono);color:rgba(231,238,249,.72);
+  border-top:1px solid rgba(255,255,255,.09);padding-top:6px}
+.legend{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--dim);font-family:var(--mono)}
+.lg-bar{width:130px;height:7px;border-radius:4px;background:linear-gradient(90deg,#0e7c5b,#14c38e,#263247,#ff4d5e,#b31f32)}
+.flow-wrap{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.flow-list{display:flex;flex-direction:column;gap:3px}
+.frow{display:grid;grid-template-columns:64px 1fr 84px;align-items:center;gap:8px;height:24px;font-size:11.5px}
+.frow .fn{text-align:right;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ftrack{position:relative;height:14px;background:linear-gradient(90deg,rgba(20,195,142,.05),transparent 49.5%,rgba(255,77,94,.05));
+  border-left:1px solid var(--border2);border-radius:2px}
+.ftrack::before{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--border2)}
+.fbar{position:absolute;top:2px;height:10px;border-radius:2px}
+.fbar.pos{left:50%;background:linear-gradient(90deg,rgba(255,77,94,.55),var(--up))}
+.fbar.neg{right:50%;background:linear-gradient(270deg,rgba(20,195,142,.55),var(--down))}
+.fval{text-align:right;font-family:var(--mono);font-size:11px;font-weight:600}
+.fsub{display:block;font-size:9px;color:var(--dim);font-family:var(--mono);white-space:nowrap}
+.chart-box{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 14px}
+.svg-holder{width:100%;overflow:hidden}
+.svg-holder svg{width:100%;height:auto;display:block}
+.mini-table{width:100%;border-collapse:collapse;font-size:11px;font-family:var(--mono);margin-top:8px}
+.mini-table th,.mini-table td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:right;color:var(--muted);white-space:nowrap}
+.mini-table th{color:var(--dim);font-weight:500}
+.mini-table td:first-child,.mini-table th:first-child{text-align:left}
+.mini-table .nmc{color:var(--txt)}
+.kv{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px;gap:10px}
+.kv span{color:var(--muted);flex-shrink:0}
+.kv b{font-family:var(--mono);text-align:right}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{font-size:11px;font-family:var(--mono);padding:4px 8px;border-radius:3px;background:var(--panel2);border:1px solid var(--border2);color:var(--muted)}
+.chip b{color:var(--cyan)}
+.views{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.view{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:15px 16px;position:relative}
+.view::before{content:"";position:absolute;top:0;left:0;right:0;height:2px;border-radius:8px 8px 0 0}
+.view.ow::before{background:var(--up)} .view.n::before{background:var(--gold)} .view.uw::before{background:var(--down)}
+.v-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+.v-rating{font-family:var(--mono);font-size:11px;font-weight:800;padding:3px 8px;border-radius:4px}
+.view.ow .v-rating{color:var(--up);background:rgba(255,77,94,.12);border:1px solid rgba(255,77,94,.35)}
+.view.n .v-rating{color:var(--gold);background:rgba(245,185,66,.12);border:1px solid rgba(245,185,66,.35)}
+.view.uw .v-rating{color:var(--down);background:rgba(20,195,142,.12);border:1px solid rgba(20,195,142,.35)}
+.v-title{font-size:14px;font-weight:700}
+.v-body{font-size:12px;color:#c8d4e6;line-height:1.9}
+.v-body b{color:var(--txt)}
+.v-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
+.tag{font-size:10px;padding:2px 7px;border-radius:3px;background:var(--panel3);border:1px solid var(--border2);color:var(--muted);font-family:var(--mono)}
+footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-size:11px;color:var(--dim);line-height:1.9}
+.disclaimer{margin-top:10px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--muted);font-size:11px}
+#status{padding:40px 0;text-align:center;color:var(--dim);font-size:13px}
+@media(max-width:1100px){
+  .idx-grid{grid-template-columns:repeat(3,1fr)}
+  .flow-wrap{grid-template-columns:1fr}
+  .views{grid-template-columns:1fr}
+}
+@media(max-width:640px){
+  .wrap{padding:0 12px 40px}
+  header{padding:10px 0}
+  .idx-grid{grid-template-columns:repeat(2,1fr)}
+  .heat-grid{grid-template-columns:repeat(2,1fr)}
+  .tile{min-height:88px;padding:10px 11px}
+  .tile .t-pct{font-size:17px}
+  .mainline{padding:11px 12px;gap:10px}
+  .ml-tag{writing-mode:vertical-rl;letter-spacing:2px}
+  .frow{grid-template-columns:52px 1fr 82px;font-size:11px}
+  .idx .val{font-size:18px}
+  .tabs{gap:6px}
+  .tab{max-width:none;padding:8px 0}
+  .mini-table{font-size:10px}
+  .brand .sub{display:none}
+  .kv{font-size:11.5px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap hd">
+    <div class="brand">
+      <div class="logo">R</div>
+      <div><h1>ETF 区间涨跌报告</h1><div class="sub">ETF QUANT INTERVAL REPORT · 自动生成</div></div>
+    </div>
+    <div class="hd-right">
+      <span class="pill"><i class="dot"></i>数据截至 <b id="asOf">—</b></span>
+      <span class="pill">生成 <b id="genAt">—</b></span>
+      <span class="pill"><a href="/bull">📡 牛市雷达</a>&nbsp;<a href="/">← 回测系统</a></span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="tabs">
+    <div class="tab" data-period="daily">日报<small>近 1 个交易日</small></div>
+    <div class="tab" data-period="weekly">周报<small>近 5 个交易日</small></div>
+    <div class="tab" data-period="monthly">月报<small>近 20 个交易日</small></div>
+  </div>
+  <div id="status">加载中…</div>
+  <div id="content" style="display:none"></div>
+</div>
+
+<script>
+var PERIOD_TEXT = {daily:"日报", weekly:"周报", monthly:"月报"};
+var state = {period:"daily", data:null, heatMode:"top"};
+var CACHE = {};
+
+function sgn(v,d){ return (v>0?"+":"") + Number(v).toFixed(d===undefined?2:d); }
+function cls(v){ return v>0?"up":(v<0?"down":"flat"); }
+function pctT(v){ return v==null?"—":sgn(v*100)+"%"; }
+function amtT(v){ if(v==null) return "—"; if(v>=1e8) return (v/1e8).toFixed(1)+"亿"; return (v/1e4).toFixed(0)+"万"; }
+
+function load(period, force){
+  state.period = period;
+  document.querySelectorAll(".tab").forEach(function(t){
+    t.classList.toggle("on", t.dataset.period === period);
+  });
+  if(CACHE[period] && !force){ render(CACHE[period]); return; }
+  var st = document.getElementById("status");
+  st.style.display = "block"; st.textContent = "加载中…";
+  document.getElementById("content").style.display = "none";
+  fetch("/api/report?period=" + period + (force ? "&refresh=1" : ""), {cache:"no-store"})
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      if(!j.success){ throw new Error(j.error || "加载失败"); }
+      CACHE[period] = j.data;
+      render(j.data);
+    })
+    .catch(function(e){
+      st.textContent = "加载失败：" + e.message + "（点击重试）";
+      st.onclick = function(){ load(period); st.onclick=null; };
+    });
+}
+
+function render(d){
+  state.data = d;
+  document.getElementById("status").style.display = "none";
+  var c = document.getElementById("content");
+  c.style.display = "block";
+  document.getElementById("asOf").textContent = d.as_of || "—";
+  document.getElementById("genAt").textContent = (d.generated_at || "").replace(/^\d{4}-/, "");
+
+  var k = d.kpi;
+  var html = "";
+
+  // 1. KPI 概览
+  var upRatio = k.up_ratio != null ? (k.up_ratio*100) : null;
+  html += '<section><div class="sec-hd"><div class="sec-title">' + PERIOD_TEXT[d.period]
+    + ' · 市场概览</div><div class="sec-note">观察池：全市场 ETF 近20日成交额前200（前复权） · '
+    + d.days_text + '</div></div>';
+  html += '<div class="idx-grid">';
+  html += kpiCard("平均涨跌幅", pctT(k.mean), cls(k.mean), "中位数 " + pctT(k.median));
+  html += '<div class="idx"><div class="nm">涨跌家数 <span>' + k.valid + ' 只有效</span></div>'
+    + '<div class="val num"><span class="up">' + k.up + '</span> <span style="color:var(--dim);font-size:14px">/</span> <span class="down">' + k.down + '</span></div>'
+    + '<div class="breadth"><i style="width:' + (upRatio||0) + '%;background:var(--up)"></i><i style="width:' + (100-(upRatio||0)) + '%;background:var(--down)"></i></div>'
+    + '<div class="amt">上涨占比 <b class="num">' + (upRatio!=null? upRatio.toFixed(1)+"%":"—") + '</b></div></div>';
+  html += kpiCard("创新高 / 新低", '<span class="up">' + k.new_high + '</span> / <span class="down">' + k.new_low + '</span>', "", "创" + d.days + "日极值统计", true);
+  html += kpiCard("距年线中位偏离", pctT(k.bias_median), cls(k.bias_median),
+    "年线上 " + k.above_ma260 + " · 下方 " + k.below_ma260);
+  if(d.period === "daily"){
+    html += kpiCard("观察池总成交额", amtT(k.total_amount_today), "", "口径：新浪 ETF 实时成交额");
+  } else {
+    html += kpiCard("即将上穿 / 刚站上年线", k.crossing_count + " / " + (k.status_counts.just_above||0), "", "牛市雷达信号统计", true);
+  }
+  var best = k.best, worst = k.worst;
+  html += kpiCard("区间最强", best ? best.name : "—", best ? cls(best.ret) : "",
+    best ? sgn(best.ret*100) + "% · 收盘 " + best.close : "");
+  html += kpiCard("区间最弱", worst ? worst.name : "—", worst ? cls(worst.ret) : "",
+    worst ? sgn(worst.ret*100) + "% · 收盘 " + worst.close : "");
+  html += '</div>';
+  html += '<div class="mainline"><div class="ml-tag">' + PERIOD_TEXT[d.period] + '主线</div>'
+    + '<div class="ml-body">' + d.insight.mainline + '</div></div>';
+  html += '</section>';
+
+  // 2. 热力网格
+  var maxAbs = Math.max(0.02, Math.min(0.10, Math.abs(d.tiles[0].ret||0), Math.abs(d.tiles[d.tiles.length-1].ret||0)));
+  html += '<section><div class="sec-hd"><div class="sec-title">ETF 涨跌热力网格</div>'
+    + '<div class="sec-note" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">'
+    + '<span class="legend"><span>跌</span><i class="lg-bar"></i><span>涨</span></span>'
+    + '<button class="btn ' + (state.heatMode==="top"?"on":"") + '" id="hTop">涨幅前8 + 跌幅后8</button>'
+    + '<button class="btn ' + (state.heatMode==="all"?"on":"") + '" id="hAll">全部 ' + d.tiles.length + ' 只</button>'
+    + '</div></div><div class="heat-grid" id="heat"></div>'
+    + '<div class="sec-note" style="margin-top:8px">色阶按区间涨跌幅绝对值映射（红涨绿跌），满色阶 ≈ ' + (maxAbs*100).toFixed(1) + '%，超出封顶。点击色块可跳转牛市雷达详情。</div></section>';
+
+  // 3. 板块排行 + 广度趋势
+  var gs = d.groups;
+  var gAbs = Math.max(0.005, Math.abs(gs[0].median||0), Math.abs(gs[gs.length-1].median||0));
+  html += '<section><div class="sec-hd"><div class="sec-title">板块轮动 · 中位收益排行</div>'
+    + '<div class="sec-note">按板块内 ETF 中位涨跌幅排序 · 红=领涨 / 绿=落后</div></div>'
+    + '<div class="flow-wrap"><div class="flow-list">';
+  gs.forEach(function(g){
+    var half = Math.min(50, Math.abs(g.median)/gAbs*50);
+    html += '<div class="frow"><div class="fn">' + g.group + '</div>'
+      + '<div class="ftrack"><div class="fbar ' + (g.median>=0?"pos":"neg") + '" style="width:' + half.toFixed(1) + '%"></div></div>'
+      + '<div class="fval ' + cls(g.median) + '">' + pctT(g.median)
+      + '<span class="fsub">' + g.up + '涨' + g.down + '跌·' + g.count + '只</span></div></div>';
+  });
+  html += '</div><div class="chart-box"><div class="sec-note" style="margin-bottom:6px">市场广度趋势 · 近'
+    + d.breadth_trend.dates.length + '日全池上涨家数占比</div>'
+    + '<div class="svg-holder" id="trendSvg"></div></div></div></section>';
+
+  // 4. 雷达状态 + 成交额
+  html += '<section><div class="sec-hd"><div class="sec-title">牛市雷达 · 年线信号</div>'
+    + '<div class="sec-note">口径：前复权收盘 vs 260 日年线，|偏离|≤3% 计入命中</div></div>'
+    + '<div class="flow-wrap"><div><div class="kv"><span>年线上方 / 下方</span><b class="num"><i class="up">' + k.above_ma260 + '</i> / <i class="down">' + k.below_ma260 + '</i></b></div>'
+    + '<div class="kv"><span>即将上穿年线</span><b class="num up">' + (k.status_counts.below_approaching||0) + '</b></div>'
+    + '<div class="kv"><span>刚站上年线</span><b class="num up">' + (k.status_counts.just_above||0) + '</b></div>'
+    + '<div class="kv"><span>年线上方贴近（|偏离|≤3%）</span><b class="num">' + (k.status_counts.above||0) + '</b></div>'
+    + '<div class="kv"><span>年线下方贴近（|偏离|≤3%）</span><b class="num">' + (k.status_counts.below||0) + '</b></div>'
+    + '<div class="kv" style="border-bottom:none"><span>本期命中合计</span><b class="num" style="color:var(--gold)">' + k.hit_count + '</b></div>'
+    + '<div class="chips">';
+  (d.hits || []).slice(0, 12).forEach(function(h){
+    html += '<a class="chip" href="/bull" style="text-decoration:none">' + h.code + ' ' + h.name
+      + ' <b>' + pctT(h.bias) + '</b></a>';
+  });
+  if(!(d.hits||[]).length){ html += '<span class="chip">本期无命中</span>'; }
+  html += '</div></div><div class="chart-box"><div class="sec-note" style="margin-bottom:4px">'
+    + d.amount_metric + ' · Top ' + d.amount_top.length + '</div>'
+    + '<table class="mini-table"><thead><tr><th>代码</th><th>名称</th><th>板块</th><th>成交额</th><th>区间涨跌</th></tr></thead><tbody>';
+  d.amount_top.forEach(function(r){
+    html += '<tr><td class="nmc">' + r.code + '</td><td class="nmc">' + r.name + '</td><td>' + r.group
+      + '</td><td class="num">' + amtT(r.amount) + '</td><td class="num ' + cls(r.ret) + '">' + pctT(r.ret) + '</td></tr>';
+  });
+  html += '</tbody></table></div></div></section>';
+
+  // 5. 研判
+  html += '<section><div class="sec-hd"><div class="sec-title">规则化研判</div>'
+    + '<div class="sec-note">由统计指标自动生成，仅供参考</div></div><div class="views">';
+  d.insight.cards.forEach(function(card){
+    var c = card.tone === "bullish" ? "ow" : (card.tone === "bearish" ? "uw" : "n");
+    var rating = card.tone === "bullish" ? "偏强" : (card.tone === "bearish" ? "偏弱" : "中性");
+    html += '<div class="view ' + c + '"><div class="v-hd"><div class="v-title">' + card.title
+      + '</div><div class="v-rating">' + rating + '</div></div>'
+      + '<div class="v-body">' + card.body + '</div>';
+    if(card.tags && card.tags.length){
+      html += '<div class="v-tags">' + card.tags.map(function(t){ return '<span class="tag">' + t + '</span>'; }).join("") + '</div>';
+    }
+    html += '</div>';
+  });
+  html += '</div></section>';
+
+  html += '<footer><div class="disclaimer">免责声明：本报告由系统基于前复权行情自动统计生成，仅供量化观察参考，不构成投资建议。'
+    + '市场有风险，投资需谨慎。数据口径：观察池 = 全市场上市 ETF 按近 20 日日均成交额取前 200（剔除货币/债券等），'
+    + '区间涨跌以经份额折算与分红前复权后的收盘价计算。</div></footer>';
+
+  c.innerHTML = html;
+
+  renderHeat(d, maxAbs);
+  renderTrend(d);
+  document.getElementById("hTop").onclick = function(){ state.heatMode="top"; render(d); };
+  document.getElementById("hAll").onclick = function(){ state.heatMode="all"; render(d); };
+}
+
+function kpiCard(name, val, valCls, note, raw){
+  return '<div class="idx' + (valCls==="down"?" neg":"") + '"><div class="nm">' + name + '</div>'
+    + '<div class="val num ' + valCls + '">' + val + '</div>'
+    + '<div class="chg ' + (raw ? "" : "num " + valCls) + '" style="font-size:11px;color:var(--dim);font-weight:400">' + note + '</div>'
+    + '<div class="amt" style="visibility:hidden">.</div></div>';
+}
+
+function heatColor(ret, maxAbs){
+  // 返回与涨跌幅对应的底色（红涨绿跌，满色阶 maxAbs）
+  var a = Math.min(1, Math.abs(ret)/maxAbs);
+  if(ret >= 0){
+    var mix = [46,50,71];  // 中性底色
+    var to = [179,31,50];
+    var c = mix.map(function(v,i){ return Math.round(v + (to[i]-v)*a); });
+    return "rgb(" + c.join(",") + ")";
+  }
+  var to = [14,124,91];
+  var c = [46,50,71].map(function(v,i){ return Math.round(v + (to[i]-v)*a); });
+  return "rgb(" + c.join(",") + ")";
+}
+
+function renderHeat(d, maxAbs){
+  var box = document.getElementById("heat");
+  var arr = state.heatMode === "top"
+    ? d.tiles.slice(0,8).concat(d.tiles.slice(-8))
+    : d.tiles;
+  box.innerHTML = "";
+  var seen = {};
+  arr.forEach(function(t){
+    if(seen[t.code]) return; seen[t.code] = 1;
+    if(state.heatMode === "top" && d.tiles.length <= 16 && t.ret === undefined) return;
+    var el = document.createElement("div");
+    el.className = "tile";
+    var bg = heatColor(t.ret, maxAbs);
+    el.style.background = bg;
+    el.style.borderColor = "rgba(255,255,255,.12)";
+    var arrow = t.ret > 0.02 ? "▲" : (t.ret > 0 ? "△" : (t.ret < -0.015 ? "▼" : (t.ret < 0 ? "▽" : "·")));
+    el.innerHTML = '<div class="t-top"><div class="t-nm">' + t.name
+      + '<small>' + t.code + ' · ' + t.group + '</small></div><div class="t-ar num" style="font-size:11px">' + arrow + '</div></div>'
+      + '<div class="t-pct">' + pctT(t.ret) + '</div>'
+      + '<div class="t-bot"><span>收盘 ' + t.close + '</span><span>'
+      + (t.bias != null ? ("距年线 " + pctT(t.bias)) : "上市不足260日") + '</span></div>';
+    el.onclick = function(){ location.href = "/bull"; };
+    box.appendChild(el);
+  });
+}
+
+function renderTrend(d){
+  var dates = d.breadth_trend.dates, vals = d.breadth_trend.up_ratio;
+  if(!dates.length){ document.getElementById("trendSvg").innerHTML = ""; return; }
+  var W = 700, H = 150, x0 = 40, x1 = W - 14, y0 = 12, y1 = H - 22;
+  var n = vals.length;
+  var px = function(i){ return x0 + (x1-x0)*i/Math.max(1, n-1); };
+  var py = function(v){ return y1 - (y1-y0) * ((v==null?0:v) - 0.2) / 0.6; };
+  var svg = ['<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">'];
+  [0.3, 0.5, 0.7].forEach(function(g){
+    svg.push('<line x1="' + x0 + '" y1="' + py(g) + '" x2="' + x1 + '" y2="' + py(g)
+      + '" stroke="#1e2b40" stroke-width="1" stroke-dasharray="3 3"/>');
+    svg.push('<text x="' + (x0-4) + '" y="' + (py(g)+3) + '" fill="#62748f" font-size="9" text-anchor="end" font-family="monospace">' + (g*100) + '%</text>');
+  });
+  var pts = vals.map(function(v,i){ return px(i) + "," + py(v); }).join(" ");
+  // 广度面积
+  svg.push('<polygon points="' + x0 + "," + py(0.5) + " " + pts + " " + px(n-1) + "," + py(0.5)
+    + '" fill="rgba(245,185,66,.06)"/>');
+  svg.push('<polyline points="' + pts + '" fill="none" stroke="#f5b942" stroke-width="2"/>');
+  vals.forEach(function(v,i){
+    if(v == null) return;
+    svg.push('<circle cx="' + px(i) + '" cy="' + py(v) + '" r="2.6" fill="'
+      + (v >= 0.5 ? "#ff4d5e" : "#14c38e") + '"/>');
+  });
+  dates.forEach(function(dt,i){
+    if(n > 6 && i % 2 === 1 && i !== n-1) return;
+    svg.push('<text x="' + px(i) + '" y="' + (H-6) + '" fill="#62748f" font-size="9" text-anchor="middle" font-family="monospace">' + dt.slice(5) + '</text>');
+  });
+  svg.push('</svg>');
+  document.getElementById("trendSvg").innerHTML = svg.join("");
+}
+
+document.querySelectorAll(".tab").forEach(function(t){
+  t.addEventListener("click", function(){ load(t.dataset.period); });
+});
+load("daily");
+if("serviceWorker" in navigator){ navigator.serviceWorker.register("/sw.js"); }
+</script>
+</body>
+</html>

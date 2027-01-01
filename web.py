@@ -40,7 +40,7 @@ import numpy as np
 import pandas as pd
 from flask import Flask, jsonify, request, send_from_directory
 
-import analysis, benchmarks, bull_radar, config, data, dividends, engine, notify, scheduler, strategies
+import analysis, benchmarks, bull_radar, config, data, dividends, engine, market_report, notify, scheduler, strategies
 
 app = Flask(__name__, static_folder=None)
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -537,6 +537,24 @@ def pwa_service_worker():
 def pwa_icons(filename):
     """PWA 图标静态目录。"""
     return send_from_directory(WEB_DIR / "icons", filename)
+
+
+@app.route("/report")
+def report_page():
+    """区间涨跌报告页（日报/周报/月报）。"""
+    return send_from_directory(WEB_DIR, "report.html")
+
+
+@app.route("/api/report")
+def api_report():
+    """区间涨跌报告数据：period=daily|weekly|monthly。"""
+    try:
+        period = request.args.get("period", "daily")
+        refresh = request.args.get("refresh", "0") in ("1", "true", "True")
+        result = market_report.build_report(period=period, refresh=refresh)
+        return jsonify({"success": True, "data": result})
+    except Exception as exc:  # noqa: BLE001 - 统一返回错误信息给前端
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
 
 
 @app.route("/api/bull-radar")

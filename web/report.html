@@ -109,7 +109,7 @@ section{margin-top:22px}
 .fbar.pos{left:50%;background:linear-gradient(90deg,rgba(255,77,94,.55),var(--up))}
 .fbar.neg{right:50%;background:linear-gradient(270deg,rgba(20,195,142,.55),var(--down))}
 .fval{text-align:right;font-family:var(--mono);font-size:11px;font-weight:600}
-.fsub{display:block;font-size:9px;color:var(--dim);font-family:var(--mono);white-space:nowrap}
+.fsub{display:block;font-size:9px;color:var(--dim);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chart-box{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 14px}
 .svg-holder{width:100%;overflow:hidden}
 .svg-holder svg{width:100%;height:auto;display:block}
@@ -159,7 +159,7 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .tile .t-pct{font-size:17px}
   .mainline{padding:11px 12px;gap:10px}
   .ml-tag{writing-mode:vertical-rl;letter-spacing:2px}
-  .frow{grid-template-columns:52px 1fr 82px;font-size:11px}
+  .frow{grid-template-columns:50px 1fr 94px;gap:6px;font-size:11px}
   .idx .val{font-size:18px}
   .tabs{gap:6px}
   .tab{max-width:none;padding:8px 0}
@@ -349,37 +349,40 @@ function render(d){
     + d.breadth_trend.dates.length + '日全池上涨家数占比</div>'
     + '<div class="svg-holder" id="trendSvg"></div></div></div></section>';
 
-  // 3.5 主力资金
+  // 3.5 主力资金（主指标随报告周期切换：日报今日 / 周报近5日 / 月报近10日）
   if(d.flows && d.flows.groups && d.flows.groups.length){
     var fg = d.flows.groups;
-    var fMax = Math.max(0.1, Math.max.apply(null, fg.map(function(g){ return Math.abs(g.today_yi || 0); })));
+    var fMax = Math.max(0.1, Math.max.apply(null, fg.map(function(g){ return Math.abs(g.main_yi || 0); })));
     var yiT = function(v){ return v == null ? "—" : sgn(v, 1) + "亿"; };
     var flowSrcNote = d.flows.source === "sina"
       ? '口径：全单净流入（新浪财经，东财暂不可达）'
       : '口径：超大单+大单 · 东方财富';
+    var mainLabel = d.flows.main_label || "今日";
+    var subLabel = d.flows.sub_label;
+    var degradeNote = d.flows.degraded ? ' · 区间资金流暂不可用，当前为当日快照' : '';
     html += '<section><div class="sec-hd"><div class="sec-title">主力资金 · 板块净流入排行</div>'
-      + '<div class="sec-note">全池今日主力净流入 <b class="num ' + cls(d.flows.pool_today_yi) + '">' + yiT(d.flows.pool_today_yi)
-      + '</b> · 5日 <b class="num ' + cls(d.flows.pool_5d_yi) + '">' + yiT(d.flows.pool_5d_yi)
-      + '</b> · ' + flowSrcNote + '（覆盖 ' + d.flows.matched + ' 只）</div></div>';
+      + '<div class="sec-note">全池' + mainLabel + '主力净流入 <b class="num ' + cls(d.flows.pool_main_yi) + '">' + yiT(d.flows.pool_main_yi)
+      + '</b>' + (subLabel ? ' · ' + subLabel + ' <b class="num ' + cls(d.flows.pool_sub_yi) + '">' + yiT(d.flows.pool_sub_yi) + '</b>' : '')
+      + ' · ' + flowSrcNote + degradeNote + '（覆盖 ' + d.flows.matched + ' 只）</div></div>';
     html += '<div class="flow-list">';
     fg.forEach(function(g){
-      var half = Math.abs(g.today_yi || 0) / fMax * 50;
+      var half = Math.abs(g.main_yi || 0) / fMax * 50;
       html += '<div class="frow"><div class="fn">' + g.group + '</div>'
-        + '<div class="ftrack"><div class="fbar ' + ((g.today_yi||0) >= 0 ? "pos" : "neg") + '" style="width:' + half.toFixed(1) + '%"></div></div>'
-        + '<div class="fval ' + cls(g.today_yi) + '">' + yiT(g.today_yi)
-        + '<span class="fsub">5日 ' + yiT(g.d5_yi) + ' · ' + g.count + '只</span></div></div>';
+        + '<div class="ftrack"><div class="fbar ' + ((g.main_yi||0) >= 0 ? "pos" : "neg") + '" style="width:' + half.toFixed(1) + '%"></div></div>'
+        + '<div class="fval ' + cls(g.main_yi) + '">' + yiT(g.main_yi)
+        + '<span class="fsub">' + (subLabel ? subLabel + ' ' + yiT(g.sub_yi) + ' · ' : '') + g.count + '只</span></div></div>';
     });
     html += '</div>';
-    function flowChips(list, title, defCls){
+    function flowChips(list, title){
       if(!list || !list.length) return "";
       return '<div style="margin-top:10px"><div class="sec-note" style="margin-bottom:6px">' + title + '</div>'
         + '<div class="ml-chips">' + list.map(function(x){
-      return '<span class="ml-chip">' + x.name + ' <b class="' + (x.today_yi >= 0 ? 'up' : 'down') + '">'
-        + yiT(x.today_yi) + '</b></span>';
+      return '<span class="ml-chip">' + x.name + ' <b class="' + (x.main_yi >= 0 ? 'up' : 'down') + '">'
+        + yiT(x.main_yi) + '</b></span>';
           }).join('') + '</div></div>';
     }
-    html += flowChips(d.flows.top_in, "标的净流入前 8");
-    html += flowChips(d.flows.top_out, "标的净流出前 8");
+    html += flowChips(d.flows.top_in, '标的净流入前 8（' + mainLabel + '）');
+    html += flowChips(d.flows.top_out, '标的净流出前 8（' + mainLabel + '）');
     html += '</section>';
   }
 

@@ -50,11 +50,12 @@ _IDX_CACHE: dict[str, tuple[float, dict]] = {}
 _IDX_LOCK = threading.Lock()
 
 # 主力资金流：
-#   主源=东财 clist 批量接口（f62=今日主力净流入元、f164=5日主力净流入元，20 页内抓完全市场）；
-#   备源=新浪 MoneyFlow（netamount=全单净流入，口径更宽），东财被限流/拦截时自动降级。
-_CLIST_URL = ("https://push2.eastmoney.com/api/qt/clist/get?pn={pn}&pz=100&po=1&np=1"
-              "&fltt=2&invt=2&fid=f62&fs=b:MK0021,b:MK0022,b:MK0023,b:MK0024,b:MK0025"
-              "&fields=f12,f14,f62,f164")
+#   主源=东财 ulist.np/get 批量报价接口（f62=今日、f164=5日、f174=10日主力净流入元），
+#         按报告周期切换主指标：日报=今日、周报=5日、月报=10日；
+#   备源=新浪 MoneyFlow（netamount=全单净流入，仅当日快照），东财被限流/拦截时自动降级。
+#   注：clist 列表接口在部分出口会被 WAF 断连，ulist 按池内代码批量查询更稳且只取所需标的。
+_ULIST_URL = ("https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2"
+              "&secids={secids}&fields=f12,f14,f62,f164,f174")
 _SINA_FLOW_URL = ("https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/"
                   "MoneyFlow.ssi_ssfx_flzjtj?daima={daima}")
 _FLOW_TTL = 300
@@ -71,32 +72,33 @@ def _sina_daima(code: str) -> str:
     return ("sh" if code[:2] in ("51", "56", "58") else "sz") + code
 
 
-def _flows_from_clist(session) -> dict[str, dict] | None:
-    """东财批量接口：code → {inflow_today, inflow_5d}（元）。失败返回 None。"""
+def _flows_from_east(codes: list[str], session) -> dict[str, dict] | None:
+    """东财批量报价接口：code → {inflow_today, inflow_5d, inflow_10d}（元）。失败返回 None。"""
     try:
         flows: dict[str, dict] = {}
-        for pn in range(1, 25):  # 单页上限 100 条，全市场约 1800 只需翻页
-            r = session.get(_CLIST_URL.format(pn=pn), timeout=8)
-            data = (r.json() or {}).get("data") or {}
-            diff = data.get("diff") or []
-            if not diff:
-                break
+        for i in range(0, len(codes), 100):  # 每批 100 只，避免 URL 过长
+            batch = codes[i:i + 100]
+            r = session.get(_ULIST_URL.format(secids=",".join(_etf_secid(c) for c in batch)),
+                            timeout=10)
+            diff = ((r.json() or {}).get("data") or {}).get("diff") or []
             for x in diff:
                 code = str(x.get("f12") or "")
                 today = x.get("f62")
                 d5 = x.get("f164")
+                d10 = x.get("f174")
                 if code and isinstance(today, (int, float)):
-                    flows[code] = {"inflow_today": float(today),
-                                   "inflow_5d": float(d5) if isinstance(d5, (int, float)) else None}
-            if len(flows) >= (data.get("total") or 0):
-                break
+                    flows[code] = {
+                        "inflow_today": float(today),
+                        "inflow_5d": float(d5) if isinstance(d5, (int, float)) else None,
+                        "inflow_10d": float(d10) if isinstance(d10, (int, float)) else None,
+                    }
         return flows or None
     except Exception:
         return None
 
 
 def _flows_from_sina(codes: list[str], session) -> dict[str, dict]:
-    """新浪逐只接口：code → {inflow_today(全单净流入), inflow_5d=None}。低并发防限流。"""
+    """新浪逐只接口：code → {inflow_today(全单净流入), inflow_5d=None, inflow_10d=None}。低并发防限流。"""
     from concurrent.futures import ThreadPoolExecutor
 
     def _one(code: str) -> tuple[str, dict | None]:
@@ -105,7 +107,8 @@ def _flows_from_sina(codes: list[str], session) -> dict[str, dict]:
             d = r.json()
             if not d or d.get("netamount") is None:
                 return code, None
-            return code, {"inflow_today": float(d["netamount"]), "inflow_5d": None}
+            return code, {"inflow_today": float(d["netamount"]),
+                          "inflow_5d": None, "inflow_10d": None}
         except Exception:
             return code, None
 
@@ -126,7 +129,7 @@ def _fetch_flows(codes: list[str]) -> tuple[dict[str, dict], str]:
             return hit[1], hit[2]
 
     session = _plain_session()
-    flows = _flows_from_clist(session)
+    flows = _flows_from_east(codes, session)
     source = "east"
     if not flows or len(flows) < max(20, len(codes) * 0.8):
         sina = _flows_from_sina(codes, session)
@@ -359,43 +362,59 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
     indices = _build_indices(n_days)
     insight = _build_insight(label, kpi, group_stats, valid, n_days, indices)
 
-    # 主力资金流（东财超大单+大单口径；东财不可用时降级新浪全单口径）
+    # 主力资金流：按报告周期切换主指标（日报=今日 / 周报=近5日 / 月报=近10日）
+    # 东财超大单+大单口径；东财不可用时降级新浪全单口径（仅当日快照）
     flows, flow_source = _fetch_flows([r["code"] for r in rows])
-    pool_flow_today = pool_flow_5d = 0.0
-    pool_flow_5d_vals: list[float] = []
+    _FLOW_SPEC = {
+        "daily": ("inflow_today", "inflow_5d", "今日", "5日"),
+        "weekly": ("inflow_5d", "inflow_today", "近5日", "今日"),
+        "monthly": ("inflow_10d", "inflow_5d", "近10日", "5日"),
+    }
+    main_key, sub_key, main_label, sub_label = _FLOW_SPEC[period]
+    flow_degraded = False
+    # 区间字段覆盖不足（新浪降级或接口字段缺失）时回退当日快照
+    if flow_source == "sina" and period != "daily":
+        main_key, sub_key, main_label, sub_label, flow_degraded = (
+            "inflow_today", None, "今日", None, True)
+    elif period != "daily":
+        covered = sum(1 for f in flows.values() if f.get(main_key) is not None)
+        if covered < max(20, len(rows) * 0.8):
+            main_key, sub_key, main_label, sub_label, flow_degraded = (
+                "inflow_today", None, "今日", None, True)
+
+    pool_flow_main = pool_flow_sub = 0.0
+    has_sub = False
     flow_rows: list[dict] = []
     for r in rows:
         f = flows.get(r["code"])
-        if not f:
+        if not f or f.get(main_key) is None:
             continue
-        r["flow_today"] = f["inflow_today"]
-        r["flow_5d"] = f["inflow_5d"]
+        r["flow_main"] = f[main_key]
+        r["flow_sub"] = f.get(sub_key) if sub_key else None
         flow_rows.append(r)
-        if f["inflow_today"] is not None:
-            pool_flow_today += f["inflow_today"]
-        if f["inflow_5d"] is not None:
-            pool_flow_5d_vals.append(f["inflow_5d"])
-    pool_flow_5d = sum(pool_flow_5d_vals) if pool_flow_5d_vals else None
+        pool_flow_main += f[main_key]
+        if r["flow_sub"] is not None:
+            pool_flow_sub += r["flow_sub"]
+            has_sub = True
 
     flow_groups = []
     for gs in group_stats:
         items = [r for r in flow_rows if r["group"] == gs["group"]]
-        t = sum(r["flow_today"] or 0 for r in items)
-        d5_vals = [r["flow_5d"] for r in items if r.get("flow_5d") is not None]
+        m = sum(r["flow_main"] or 0 for r in items)
+        sub_vals = [r["flow_sub"] for r in items if r.get("flow_sub") is not None]
         flow_groups.append({
             "group": gs["group"], "count": len(items),
-            "today_yi": _clean(t / 1e8, 2),
-            "d5_yi": _clean(sum(d5_vals) / 1e8, 2) if d5_vals else None,
+            "main_yi": _clean(m / 1e8, 2),
+            "sub_yi": _clean(sum(sub_vals) / 1e8, 2) if sub_vals else None,
         })
-    flow_groups.sort(key=lambda x: -(x["today_yi"] or 0))
+    flow_groups.sort(key=lambda x: -(x["main_yi"] or 0))
 
-    _flow_sorted = sorted([r for r in flow_rows if r.get("flow_today") is not None],
-                          key=lambda x: -x["flow_today"])
+    _flow_sorted = sorted(flow_rows, key=lambda x: -x["flow_main"])
     flow_top_in = [{"code": r["code"], "name": r["name"], "group": r["group"],
-                    "today_yi": _clean(r["flow_today"] / 1e8, 2), "ret": r["ret"]}
+                    "main_yi": _clean(r["flow_main"] / 1e8, 2), "ret": r["ret"]}
                    for r in _flow_sorted[:8]]
     flow_top_out = [{"code": r["code"], "name": r["name"], "group": r["group"],
-                     "today_yi": _clean(r["flow_today"] / 1e8, 2), "ret": r["ret"]}
+                     "main_yi": _clean(r["flow_main"] / 1e8, 2), "ret": r["ret"]}
                     for r in reversed(_flow_sorted[-8:])]
     turnover_total = None
     for idx in indices:
@@ -414,8 +433,11 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
         "indices": indices,
         "turnover_total_yi": _clean(turnover_total, 1) if turnover_total else None,
         "flows": {
-            "pool_today_yi": _clean(pool_flow_today / 1e8, 1),
-            "pool_5d_yi": _clean(pool_flow_5d / 1e8, 1) if pool_flow_5d is not None else None,
+            "main_label": main_label,
+            "sub_label": sub_label,
+            "degraded": flow_degraded,
+            "pool_main_yi": _clean(pool_flow_main / 1e8, 1),
+            "pool_sub_yi": _clean(pool_flow_sub / 1e8, 1) if has_sub else None,
             "matched": len(flow_rows),
             "source": flow_source,
             "groups": flow_groups,

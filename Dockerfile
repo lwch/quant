@@ -14,11 +14,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=9000 \
     WECHAT_CONFIG_PATH=/app/config/wechat_config.json
 
-# 国内 pip 源（默认清华 TUNA，可构建时用 --build-arg 覆盖为阿里云等）
-ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
-ARG PIP_TRUSTED_HOST=pypi.tuna.tsinghua.edu.cn
-RUN pip config set global.index-url "${PIP_INDEX_URL}" \
-    && pip config set global.trusted-host "${PIP_TRUSTED_HOST}"
+# pip 源默认为官方 PyPI；网络环境需要时可构建时指定镜像源，如：
+#   docker build -t quant-etf --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple .
+ARG PIP_INDEX_URL=""
+ARG PIP_TRUSTED_HOST=""
+RUN if [ -n "${PIP_INDEX_URL}" ]; then pip config set global.index-url "${PIP_INDEX_URL}"; \
+        if [ -n "${PIP_TRUSTED_HOST}" ]; then pip config set global.trusted-host "${PIP_TRUSTED_HOST}"; fi; \
+    fi
 
 WORKDIR /app
 

@@ -239,7 +239,7 @@ header .tag{font-size:12px;color:var(--muted)}
       <div class="two-col" style="grid-template-columns:220px 1fr;align-items:end">
         <div class="field" style="margin-bottom:0">
           <label>每日发送时间</label>
-          <input type="time" id="schedTime" value="21:00">
+          <input type="time" id="schedTime" value="18:00">
         </div>
         <div class="field" style="margin-bottom:0">
           <label>下次自动执行（服务本地时间）</label>
@@ -599,7 +599,7 @@ function renderSchedulerStatus(){
   }).join('');
 }
 function schedSaveConfig(cb){
-  var parts = (document.getElementById('schedTime').value || '21:00').split(':');
+  var parts = (document.getElementById('schedTime').value || '18:00').split(':');
   var body = {
     enabled: document.getElementById('schedEnabled').checked,
     catch_up: document.getElementById('schedCatchUp').checked,

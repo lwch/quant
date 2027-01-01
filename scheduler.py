@@ -3,7 +3,7 @@ scheduler.py - Web 服务内置的每日定时推送调度器
 
 不依赖 WorkBuddy 自动化或系统 crontab：随 web.py 启动一个后台守护线程，按页面配置的
 每天固定时间执行两类任务：
-  - signal（每日模拟信号）：调用 notify.send_daily_signal() 推送模拟盘信号（默认 21:00）
+  - signal（每日模拟信号）：调用 notify.send_daily_signal() 推送模拟盘信号（默认 18:00）
   - bull（牛市雷达日报）  ：调用 notify.send_bull_report() 刷新观察池与 200 只 ETF 日线，
                             再按主页面微信配置推送牛市雷达日报（默认 18:10）
 
@@ -37,7 +37,7 @@ TASKS = {
 DEFAULT_CONFIG = {
     # 任务一：每日模拟信号推送
     "enabled": True,
-    "hour": 21,
+    "hour": 18,
     "minute": 0,
     "catch_up": True,       # 休眠/重启导致错过当日触发时，恢复后当天补发一次（不跨天补发）
     "last_run_at": None,    # 上次由调度器触发的时间

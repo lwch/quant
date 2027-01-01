@@ -58,6 +58,8 @@ section{margin-top:22px}
 .btn:hover{border-color:var(--gold);color:var(--gold)}
 .btn.on{background:rgba(245,185,66,.12);border-color:var(--gold);color:var(--gold)}
 .idx-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.mkt-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.mkt-grid .idx .val{font-size:19px}
 .idx{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 13px;position:relative;overflow:hidden}
 .idx::after{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--up)}
 .idx.neg::after{background:var(--down)}
@@ -130,6 +132,7 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
 #status{padding:40px 0;text-align:center;color:var(--dim);font-size:13px}
 @media(max-width:1100px){
   .idx-grid{grid-template-columns:repeat(3,1fr)}
+  .mkt-grid{grid-template-columns:repeat(4,1fr)}
   .flow-wrap{grid-template-columns:1fr}
   .views{grid-template-columns:1fr}
 }
@@ -137,6 +140,8 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .wrap{padding:0 12px 40px}
   header{padding:10px 0}
   .idx-grid{grid-template-columns:repeat(2,1fr)}
+  .mkt-grid{grid-template-columns:repeat(2,1fr)}
+  .mkt-grid .idx .val{font-size:16px}
   .heat-grid{grid-template-columns:repeat(2,1fr)}
   .tile{min-height:88px;padding:10px 11px}
   .tile .t-pct{font-size:17px}
@@ -219,6 +224,32 @@ function render(d){
 
   var k = d.kpi;
   var html = "";
+
+  // 0. 大盘概览
+  if(d.indices && d.indices.length){
+    var turn = d.turnover_total_yi != null ? "两市成交 <b class='num'>" + d.turnover_total_yi.toFixed(0) + "</b> 亿 · " : "";
+    html += '<section><div class="sec-hd"><div class="sec-title">大盘概览</div>'
+      + '<div class="sec-note">' + turn + '区间口径：' + d.days_text + ' · 数据源：东方财富</div></div>';
+    html += '<div class="mkt-grid">';
+    d.indices.forEach(function(ix){
+      var ret = ix.ret, chgTxt, sub;
+      if(d.period === "daily"){
+        chgTxt = pctT(ret) + (ix.points != null ? " (" + sgn(ix.points) + ")" : "");
+        sub = "成交 " + (ix.amount_yi != null ? ix.amount_yi.toFixed(0) : "—") + " 亿";
+      } else {
+        chgTxt = pctT(ret);
+        sub = "当日 " + pctT(ix.day_ret) + " · 成交 " + (ix.amount_yi != null ? ix.amount_yi.toFixed(0) : "—") + " 亿";
+      }
+      html += '<div class="idx ' + (ret != null && ret < 0 ? "neg" : "") + '">'
+        + '<div class="nm">' + ix.name + ' <span>' + ix.code + '</span></div>'
+        + '<div class="val num ' + cls(ret) + '">' + (ix.close != null ? ix.close.toFixed(2) : "—") + '</div>'
+        + '<div class="chg num ' + cls(ret) + '">' + chgTxt + '</div>'
+        + '<div class="amt">' + sub
+        + (ix.ma20_bias != null ? ' · 20日线' + (ix.ma20_bias >= 0 ? '上 ' : '下 ') + '<b class="' + cls(ix.ma20_bias) + '">' + sgn(ix.ma20_bias * 100, 1) + '%</b>' : '')
+        + '</div></div>';
+    });
+    html += '</div></section>';
+  }
 
   // 1. KPI 概览
   var upRatio = k.up_ratio != null ? (k.up_ratio*100) : null;

@@ -30,6 +30,89 @@ HEAT_TOP_N = 8
 AMOUNT_TOP_N = 10
 TREND_DAYS = 10
 
+# 大盘指数：东财 K 线接口（JSON，~80 根日线），f56 成交额单位为千元
+INDEX_DEFS = [
+    ("上证指数", "000001.SH", "1.000001"),
+    ("深证成指", "399001.SZ", "0.399001"),
+    ("创业板指", "399006.SZ", "0.399006"),
+    ("沪深300", "000300.SH", "1.000300"),
+    ("科创50", "000688.SH", "1.000688"),
+    ("中证500", "000905.SH", "1.000905"),
+    ("中证1000", "000852.SH", "1.000852"),
+    ("北证50", "899050.BJ", "0.899050"),
+]
+_EM_KLINE_URL = ("https://push2his.eastmoney.com/api/qt/stock/kline/get"
+                 "?secid={secid}&klt=101&fqt=1&lmt=80&end=20500101"
+                 "&fields1=f1,f2,f3&fields2=f51,f53,f56")
+
+_IDX_TTL = 300
+_IDX_CACHE: dict[str, tuple[float, dict]] = {}
+_IDX_LOCK = threading.Lock()
+
+
+def _fetch_indices_raw() -> dict[str, dict | None]:
+    """并行抓取大盘指数日线序列（收盘价 + 成交额），原始数据缓存 5 分钟。"""
+    with _IDX_LOCK:
+        hit = _IDX_CACHE.get("raw")
+        if hit and time.time() - hit[0] < _IDX_TTL:
+            return hit[1]
+
+    import requests
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _one(secid: str) -> tuple[str, dict | None]:
+        try:
+            r = requests.get(_EM_KLINE_URL.format(secid=secid),
+                             headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+            data = (r.json() or {}).get("data") or {}
+            klines = data.get("klines") or []
+            if len(klines) < 2:
+                return secid, None
+            dates, closes, amounts = [], [], []
+            for line in klines:
+                parts = line.split(",")
+                dates.append(parts[0])
+                closes.append(float(parts[1]))
+                amounts.append(float(parts[2]))
+            return secid, {"dates": dates, "close": closes, "amount": amounts}
+        except Exception:
+            return secid, None
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        results = dict(ex.map(_one, [d[2] for d in INDEX_DEFS]))
+
+    with _IDX_LOCK:
+        _IDX_CACHE["raw"] = (time.time(), results)
+    return results
+
+
+def _build_indices(n_days: int) -> list[dict]:
+    """大盘指数区间概览：收盘、区间涨跌（点数）、当日涨跌、成交额、20 日线位置。"""
+    raw = _fetch_indices_raw()
+    out: list[dict] = []
+    for name, code, secid in INDEX_DEFS:
+        d = raw.get(secid)
+        if not d or len(d["close"]) < max(n_days + 1, 2):
+            continue
+        closes, amounts = d["close"], d["amount"]
+        close = closes[-1]
+        prev = closes[-1 - n_days] if len(closes) > n_days else None
+        ret = close / prev - 1.0 if prev else None
+        points = close - prev if prev else None
+        day_ret = closes[-1] / closes[-2] - 1.0 if len(closes) >= 2 and closes[-2] else None
+        ma20 = float(np.mean(closes[-20:])) if len(closes) >= 20 else None
+        out.append({
+            "name": name,
+            "code": code,
+            "close": _clean(close, 2),
+            "ret": _clean(ret, 6),
+            "points": _clean(points, 2),
+            "day_ret": _clean(day_ret, 6),
+            "amount_yi": _clean(amounts[-1] / 1e5, 1),  # 千元 → 亿
+            "ma20_bias": _clean(close / ma20 - 1.0, 6) if ma20 else None,
+        })
+    return out
+
 
 def _clean(v, digits: int = 4):
     if v is None or (isinstance(v, float) and (pd.isna(v) or np.isinf(v))):
@@ -176,6 +259,11 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
             for h in scan.get("hits", [])]
 
     insight = _build_insight(label, kpi, group_stats, valid, n_days)
+    indices = _build_indices(n_days)
+    turnover_total = None
+    for idx in indices:
+        if idx["name"] in ("上证指数", "深证成指") and idx["amount_yi"] is not None:
+            turnover_total = (turnover_total or 0) + idx["amount_yi"]
 
     report = {
         "period": period,
@@ -186,6 +274,8 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
         "base_date": base_date,
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "pool": scan.get("pool", {}),
+        "indices": indices,
+        "turnover_total_yi": _clean(turnover_total, 1) if turnover_total else None,
         "kpi": kpi,
         "groups": group_stats,
         "tiles": sorted(valid, key=lambda x: -x["ret"]),

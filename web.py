@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -725,12 +726,29 @@ def main():
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=9000)
     parser.add_argument("--debug", action="store_true")
+    parser.add_argument("--ssl-certfile", default=None,
+                        help="HTTPS 证书（PEM 格式 fullchain），也可用环境变量 SSL_CERTFILE")
+    parser.add_argument("--ssl-keyfile", default=None,
+                        help="HTTPS 私钥（PEM 格式未加密 key），也可用环境变量 SSL_KEYFILE")
     args = parser.parse_args()
+
+    certfile = args.ssl_certfile or os.environ.get("SSL_CERTFILE")
+    keyfile = args.ssl_keyfile or os.environ.get("SSL_KEYFILE")
+    ssl_context = None
+    if certfile and keyfile:
+        if os.path.isfile(certfile) and os.path.isfile(keyfile):
+            ssl_context = (certfile, keyfile)
+        else:
+            print(f"⚠️ 证书文件不存在（cert={certfile}, key={keyfile}），回退为 HTTP 启动")
+            certfile = keyfile = None
+
     scheduler.start()
     atexit.register(scheduler.stop)
     _warm_bull_radar()
-    print(f"启动 Web 服务：http://{args.host}:{args.port}（内置每日定时推送已启动）")
-    app.run(host=args.host, port=args.port, debug=args.debug, threaded=True)
+    scheme = "https" if ssl_context else "http"
+    print(f"启动 Web 服务：{scheme}://{args.host}:{args.port}（内置每日定时推送已启动）")
+    app.run(host=args.host, port=args.port, debug=args.debug, threaded=True,
+            ssl_context=ssl_context)
 
 
 if __name__ == "__main__":

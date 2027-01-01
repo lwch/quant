@@ -11,6 +11,7 @@ git clone <仓库地址>
 cd quant
 python3 -m pip install -r requirements.txt
 python3 web.py --port 9000
+# HTTPS（可选）：python3 web.py --port 9000 --ssl-certfile certs/fullchain.pem --ssl-keyfile certs/privkey.pem
 # 浏览器打开 http://127.0.0.1:9000
 ```
 
@@ -307,10 +308,22 @@ python3 web.py --port 9000
 
 注意：菜单里若只有「添加到主屏幕」而无「安装应用」，创建的只是普通快捷方式（点击打开浏览器），不是全屏 PWA——这是未满足安全上下文的正常表现。该设置重启后保留，换设备需重新配置。
 
-### 正式 HTTPS 方案（可选）
+### 服务器启用 HTTPS（推荐，证书自备）
 
-- **Tailscale**（推荐）：服务器与手机装 Tailscale 后用 `tailscale serve` 映射为 `https://<机器名>.<tailnet>.ts.net`（自动签发有效证书），外网也能访问，无需任何标志位。
-- 部署到有域名 + HTTPS 反代（Caddy / Nginx）的云服务器。
+服务内置 HTTPS 支持，配上证书后手机即为安全上下文，**无需任何 Chrome 标志位即可直接「安装应用」**。
+
+Docker Compose 部署：
+1. 把证书（PEM 格式）放到仓库根目录 `certs/` 下：
+   - `certs/fullchain.pem` —— 证书链（站点证书 + 中间证书合并为一个文件）
+   - `certs/privkey.pem` —— 未加密私钥
+   （Let's Encrypt 证书的文件名与 certbot 输出一致，直接拷入；自签证书可自行生成但手机端需信任或点"继续访问"）
+2. 编辑 `docker-compose.yml`，取消 `environment` 中 `SSL_CERTFILE` / `SSL_KEYFILE` 两行注释（默认路径即 `/app/certs/fullchain.pem` 与 `/app/certs/privkey.pem`）
+3. `docker compose up -d --build` 重启，之后用 `https://<服务器IP或域名>:9000` 访问
+4. 证书文件缺失时服务自动回退为 HTTP，不会启动失败；`certs/` 已加入 `.gitignore`，私钥不会进仓库
+
+非 Docker 部署直接传参数：`python3 web.py --port 9000 --ssl-certfile certs/fullchain.pem --ssl-keyfile certs/privkey.pem`（也支持环境变量 `SSL_CERTFILE` / `SSL_KEYFILE`）。
+
+注意：浏览器信任要求证书的域名/IP 与访问地址一致——用域名 + Let's Encrypt 证书体验最佳；自签证书首次访问需点一次"高级 → 继续前往"，之后安装 PWA 不受影响。也可以用 Tailscale：服务器与手机装 Tailscale 后 `tailscale serve` 映射为 `https://<机器名>.<tailnet>.ts.net`（自动签发有效证书），外网同样可访问。
 
 ## 命令行（可选）
 

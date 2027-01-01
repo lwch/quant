@@ -2,6 +2,13 @@
 # 启动：docker compose up -d --build
 # 访问：http://localhost:9000
 #
+# HTTPS（可选）：把证书放到宿主机 ./certs/ 目录（PEM 格式）并取消 environment
+# 中 SSL_CERTFILE / SSL_KEYFILE 两行注释，重启后即以 HTTPS 提供服务：
+#   ./certs/fullchain.pem   证书链（证书 + 中间证书，合并为一个文件）
+#   ./certs/privkey.pem     未加密私钥
+# 使用 Let's Encrypt 证书时这两个文件名与 certbot 输出一致，直接拷入即可；
+# 证书文件缺失时服务会自动回退为 HTTP，不会启动失败。
+#
 # 持久化说明：
 #   - wechat_config 卷保存页面填写的微信推送配置与每日定时设置
 #     （容器内 /app/config/wechat_config.json 与 /app/config/scheduler_config.json），
@@ -21,12 +28,16 @@ services:
       TZ: Asia/Shanghai
       PORT: "9000"
       WECHAT_CONFIG_PATH: /app/config/wechat_config.json
+      # HTTPS（可选）：启用前先放置证书文件到 ./certs/，再取消下面两行注释
+      # SSL_CERTFILE: /app/certs/fullchain.pem
+      # SSL_KEYFILE: /app/certs/privkey.pem
     volumes:
       - wechat_config:/app/config
       - quant_cache:/app/data/cache
       - quant_output:/app/output
+      - ./certs:/app/certs:ro
     healthcheck:
-      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '9000') + '/api/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import os, urllib.request, ssl; scheme = 'https' if os.environ.get('SSL_CERTFILE') else 'http'; ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE; urllib.request.urlopen(scheme + '://127.0.0.1:' + os.environ.get('PORT', '9000') + '/api/health', timeout=3, context=ctx)"]
       interval: 30s
       timeout: 5s
       retries: 3

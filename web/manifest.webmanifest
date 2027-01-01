@@ -1,6 +1,6 @@
 {
-  "name": "量化回测 · 牛市雷达",
-  "short_name": "牛市雷达",
+  "name": "ETF量化",
+  "short_name": "ETF量化",
   "description": "ETF 量化回测系统与全市场牛市雷达扫描",
   "lang": "zh-CN",
   "start_url": "/",
@@ -10,16 +10,34 @@
   "background_color": "#0f2b46",
   "theme_color": "#0f2b46",
   "icons": [
-    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "shortcuts": [
     {
       "name": "牛市雷达",
       "short_name": "雷达",
       "url": "/bull",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }

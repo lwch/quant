@@ -227,6 +227,106 @@ def _build_indices(n_days: int) -> list[dict]:
     return out
 
 
+def _build_market(n_days: int, indices: list[dict]) -> dict:
+    """大盘扩展统计：两市量能、均线站位、多周期指数表现、波动回撤。复用已缓存日线，零额外请求。"""
+    raw = _fetch_indices_raw()
+    sh, sz = raw.get("1.000001"), raw.get("0.399001")
+
+    # 两市合计成交额（千元 → 亿）
+    turnover: dict = {}
+    if sh and sz and len(sh["amount"]) == len(sz["amount"]) >= 21:
+        amt = [(a + b) / 1e5 for a, b in zip(sh["amount"], sz["amount"])]
+        today, prev = amt[-1], amt[-2]
+        ma5 = float(np.mean(amt[-5:]))
+        ma20 = float(np.mean(amt[-20:]))
+        direction, streak = 0, 0
+        for i in range(len(amt) - 1, 0, -1):
+            d = 1 if amt[i] > amt[i - 1] else (-1 if amt[i] < amt[i - 1] else 0)
+            if direction == 0:
+                if d == 0:
+                    break
+                direction = d
+            if d != direction:
+                break
+            streak += 1
+        turnover = {
+            "today": _clean(today, 1),
+            "prev": _clean(prev, 1),
+            "chg_yi": _clean(today - prev, 1),
+            "chg_pct": _clean((today / prev - 1) * 100, 2) if prev else None,
+            "ma5": _clean(ma5, 1),
+            "ma20": _clean(ma20, 1),
+            "ratio5": _clean(today / ma5, 2) if ma5 else None,
+            "ratio20": _clean(today / ma20, 2) if ma20 else None,
+            "rank20": _clean(sum(1 for v in amt[-20:] if v <= today) / 20.0, 2),
+            "streak": streak,
+            "streak_dir": "连续放大" if direction > 0 else ("连续萎缩" if direction < 0 else "持平"),
+        }
+
+    # 主要指数多周期表现与均线站位
+    ma_breadth = {"ma20": 0, "ma60": 0, "ma120": 0, "ma250": 0, "bull_align": 0}
+    multi: list[dict] = []
+    for name, code, secid in INDEX_DEFS:
+        d = raw.get(secid)
+        if not d or len(d["close"]) < 61:
+            continue
+        c = d["close"]
+        ma = {n: float(np.mean(c[-n:])) if len(c) >= n else None
+              for n in (5, 20, 60, 120, 250)}
+
+        def _r(n: int):
+            return _clean((c[-1] / c[-1 - n] - 1.0) * 100, 2) if len(c) > n else None
+
+        bias = {n: _clean((c[-1] / ma[n] - 1.0) * 100, 2) if ma[n] else None
+                for n in (20, 60, 120, 250)}
+        for n in (20, 60, 120, 250):
+            if bias[n] is not None and bias[n] >= 0:
+                ma_breadth[f"ma{n}"] += 1
+        bull = bool(ma[5] and ma[20] and ma[60] and ma[120]
+                    and c[-1] > ma[5] > ma[20] > ma[60] > ma[120])
+        if bull:
+            ma_breadth["bull_align"] += 1
+        multi.append({
+            "name": name, "code": code, "close": _clean(c[-1], 2),
+            "ret1": _r(1), "ret5": _r(5), "ret20": _r(20), "ret60": _r(60),
+            "dd60": _clean((c[-1] / max(c[-60:]) - 1.0) * 100, 2),
+            "ma20_bias": bias[20], "ma60_bias": bias[60], "bull_align": bull,
+        })
+    ma_breadth["total"] = len(multi)
+
+    # 上证波动与回撤
+    vol: dict = {}
+    if sh and len(sh["close"]) >= 61:
+        c = np.array(sh["close"], dtype=float)
+        daily_rets = c[-21:] / c[-22:-1] - 1.0
+        vol = {
+            "ann_vol20": _clean(float(np.std(daily_rets, ddof=1)) * np.sqrt(252) * 100, 1),
+            "up_days20": int(np.sum(c[-20:] > c[-21:-1])),
+            "dd20": _clean((c[-1] / np.max(c[-20:]) - 1.0) * 100, 2),
+            "dd60": _clean((c[-1] / np.max(c[-60:]) - 1.0) * 100, 2),
+        }
+
+    # 指数分化（近 20 日最强 vs 最弱）
+    spread: dict = {}
+    if multi:
+        srt = sorted(multi, key=lambda x: -(x["ret20"] if x["ret20"] is not None else -999))
+        best, worst = srt[0], srt[-1]
+        spread = {
+            "best": best["name"], "best_ret20": best["ret20"],
+            "worst": worst["name"], "worst_ret20": worst["ret20"],
+            "gap_pct": _clean((best["ret20"] or 0) - (worst["ret20"] or 0), 2),
+        }
+
+    return {
+        "turnover": turnover,
+        "ma_breadth": ma_breadth,
+        "volatility": vol,
+        "spread": spread,
+        "multi": multi,
+        "period_days": n_days,
+    }
+
+
 _STYLE_CURVE_DAYS = {"daily": 25, "weekly": 60, "monthly": 120}
 _STYLE_FULL_SCALE = {1: 6.0, 5: 12.0, 20: 24.0}  # 平衡条主周期满量程（pct）
 
@@ -470,6 +570,7 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
             for h in scan.get("hits", [])]
 
     indices = _build_indices(n_days)
+    market = _build_market(n_days, indices)
     style = _build_style(period, n_days)
 
     # 主力资金流：按报告周期切换主指标（日报=今日 / 周报=近5日 / 月报=近10日）
@@ -574,6 +675,7 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "pool": scan.get("pool", {}),
         "indices": indices,
+        "market": market,
         "turnover_total_yi": _clean(turnover_total, 1) if turnover_total else None,
         "style": style,
         "flows": flows_report,

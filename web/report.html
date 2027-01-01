@@ -61,6 +61,18 @@ section{margin-top:22px}
 .idx-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
 .mkt-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .mkt-grid .idx .val{font-size:19px}
+.mkt-extra{margin-top:10px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.mkt-kpi{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:10px 12px}
+.mkt-kpi .mk-n{font-size:10.5px;color:var(--muted);display:flex;justify-content:space-between;gap:6px}
+.mkt-kpi .mk-v{font-size:16px;font-weight:700;font-family:var(--mono);margin:4px 0 3px;color:var(--txt)}
+.mkt-kpi .mk-d{font-size:10px;color:var(--dim);font-family:var(--mono);line-height:1.45}
+.mkt-tbl-wrap{margin-top:10px;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:10px 12px;overflow-x:auto}
+.mkt-tbl-wrap .mt-hd{font-size:11px;color:var(--cyan);font-weight:700;margin-bottom:6px}
+.mkt-tbl{width:100%;border-collapse:collapse;font-size:11px;font-family:var(--mono);white-space:nowrap}
+.mkt-tbl th,.mkt-tbl td{padding:5px 8px;border-bottom:1px solid var(--border);text-align:right;color:var(--muted)}
+.mkt-tbl th{color:var(--dim);font-weight:500}
+.mkt-tbl td:first-child,.mkt-tbl th:first-child{text-align:left;color:var(--txt)}
+.mkt-tbl tr:last-child td{border-bottom:none}
 .idx{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 13px;position:relative;overflow:hidden}
 .idx::after{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--up)}
 .idx.neg::after{background:var(--down)}
@@ -203,6 +215,10 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .idx-grid{grid-template-columns:repeat(2,1fr)}
   .mkt-grid{grid-template-columns:repeat(2,1fr)}
   .mkt-grid .idx .val{font-size:16px}
+  .mkt-extra{grid-template-columns:repeat(2,1fr);gap:8px}
+  .mkt-tbl{font-size:10px}
+  .mkt-tbl th,.mkt-tbl td{padding:5px 4px}
+  .mkt-tbl .col-hide{display:none}
   .ml-row .lr-stats{text-align:left;width:100%}
   .heat-grid{grid-template-columns:repeat(2,1fr)}
   .tile{min-height:102px;padding:10px 11px}
@@ -354,7 +370,55 @@ function render(d, anchor){
         + (ix.ma20_bias != null ? ' · 20日线' + (ix.ma20_bias >= 0 ? '上 ' : '下 ') + '<b class="' + cls(ix.ma20_bias) + '">' + sgn(ix.ma20_bias * 100, 1) + '%</b>' : '')
         + '</div></div>';
     });
-    html += '</div></section>';
+    html += '</div>';
+    var mk = d.market || {};
+    var tv = mk.turnover || {}, mb = mk.ma_breadth || {}, vol = mk.volatility || {}, sp = mk.spread || {};
+    var pNum = function(v){ return v == null ? "—" : '<b class="' + cls(v) + '">' + (v >= 0 ? "+" : "") + Number(v).toFixed(2) + '%</b>'; };
+    var mkpi = function(n, v, sub){
+      return '<div class="mkt-kpi"><div class="mk-n">' + n + '</div>'
+        + '<div class="mk-v">' + v + '</div><div class="mk-d">' + sub + '</div></div>';
+    };
+    var kpis = "";
+    if(tv.today != null){
+      var chgStr = tv.chg_yi != null ? '<b class="' + cls(tv.chg_yi) + '">' + (tv.chg_yi >= 0 ? "+" : "")
+        + Number(tv.chg_yi).toFixed(0) + '亿</b>' : "—";
+      kpis += mkpi("两市成交额", Number(tv.today).toFixed(0) + " 亿",
+        "较上日 " + chgStr + (tv.chg_pct != null ? "（" + pNum(tv.chg_pct) + "）" : "")
+        + " · " + (tv.streak_dir || "") + (tv.streak || 0) + "日");
+      kpis += mkpi("量能倍数", (tv.ratio5 != null ? Number(tv.ratio5).toFixed(2) : "—") + "× / 5日均",
+        "20日均 " + (tv.ratio20 != null ? Number(tv.ratio20).toFixed(2) : "—") + "× · 20日分位 "
+        + (tv.rank20 != null ? Math.round(tv.rank20 * 100) + "%" : "—"));
+    }
+    if(mb.total){
+      kpis += mkpi("指数均线站位", mb.ma20 + "/" + mb.total + " 站上20日线",
+        "60日线 " + mb.ma60 + "/" + mb.total + " · 120日线 " + mb.ma120 + "/" + mb.total
+        + " · 250日线 " + mb.ma250 + "/" + mb.total);
+      kpis += mkpi("均线多头排列", mb.bull_align + " / " + mb.total + " 个",
+        "收盘 > MA5 > MA20 > MA60 > MA120");
+    }
+    if(sp.gap_pct != null){
+      kpis += mkpi("近20日指数分化", Number(sp.gap_pct).toFixed(2) + " pct",
+        "最强 " + sp.best + " " + pNum(sp.best_ret20) + " · 最弱 " + sp.worst + " " + pNum(sp.worst_ret20));
+    }
+    if(vol.ann_vol20 != null){
+      kpis += mkpi("上证波动与回撤", Number(vol.ann_vol20).toFixed(1) + "% 年化",
+        "20日阳线 " + vol.up_days20 + "/20 · 距20日高 " + pNum(vol.dd20)
+        + (vol.dd60 != null ? " · 距60日高 " + pNum(vol.dd60) : ""));
+    }
+    if(kpis){ html += '<div class="mkt-extra">' + kpis + '</div>'; }
+    if(mk.multi && mk.multi.length){
+      html += '<div class="mkt-tbl-wrap"><div class="mt-hd">主要指数多周期表现 · 涨跌幅与均线偏离（%）</div>'
+        + '<table class="mkt-tbl"><thead><tr><th>指数</th><th>当日</th><th>近5日</th><th>近20日</th><th>近60日</th>'
+        + '<th>距60日高</th><th>MA20偏离</th><th class="col-hide">MA60偏离</th><th class="col-hide">多头排列</th></tr></thead><tbody>';
+      mk.multi.forEach(function(r){
+        html += '<tr><td>' + r.name + '</td><td>' + pNum(r.ret1) + '</td><td>' + pNum(r.ret5)
+          + '</td><td>' + pNum(r.ret20) + '</td><td>' + pNum(r.ret60) + '</td><td>' + pNum(r.dd60)
+          + '</td><td>' + pNum(r.ma20_bias) + '</td><td class="col-hide">' + pNum(r.ma60_bias)
+          + '</td><td class="col-hide">' + (r.bull_align ? '<b class="up">✓</b>' : '—') + '</td></tr>';
+      });
+      html += '</tbody></table></div>';
+    }
+    html += '</section>';
   }
 
   // 1. KPI 概览

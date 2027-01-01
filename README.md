@@ -410,7 +410,7 @@ quant/                       # 仓库根目录 = 工作目录（模块平级导�
 ├── web/echarts.min.js # 本地 ECharts 6.1.0（离线可用，避免 CDN 不可达；页面注册 v5 配色主题保持原有视觉）
 ├── data/cache/      # 行情缓存（含 radar/ 牛市雷达独立缓存）
 ├── output/          # 报告与模拟盘状态
-├── Dockerfile       # Docker 镜像构建（pip 默认官方 PyPI，可构建参数指定镜像源）
+├── Dockerfile       # Docker 镜像构建（pip 默认使用清华源）
 └── .dockerignore    # 构建上下文排除规则（保留 data/cache）
 ```
 
@@ -418,7 +418,7 @@ quant/                       # 仓库根目录 = 工作目录（模块平级导�
 
 ## Docker 部署
 
-镜像基于 `python:3.13-slim`，pip 默认使用**官方 PyPI 源**（网络环境需要时可在构建时通过 `--build-arg PIP_INDEX_URL=<镜像源>` 切换），已内置本地 ECharts 与 `data/cache/` 行情缓存，离线也能回测默认区间。
+镜像基于 `python:3.13-slim`，pip 默认使用**清华 TUNA 国内源**（构建时与运行时均生效），已内置本地 ECharts 与 `data/cache/` 行情缓存，离线也能回测默认区间。
 
 **推荐用 `docker-compose.yml` 启动**（配置、缓存与报告自动持久化）：
 
@@ -446,13 +446,13 @@ docker run -d --name quant-etf -p 9000:9000 \
 以下为纯 `docker build` / `docker run` 的手动用法：
 
 ```bash
-# 构建（默认官方 PyPI 源）
+# 构建（默认清华源）
 docker build -t quant-etf .
 
-# 网络环境需要时，构建时指定镜像源（如清华 TUNA）
+# 如需更换为阿里云源
 docker build -t quant-etf \
-  --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
-  --build-arg PIP_TRUSTED_HOST=pypi.tuna.tsinghua.edu.cn .
+  --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple \
+  --build-arg PIP_TRUSTED_HOST=mirrors.aliyun.com .
 
 # 启动 Web 服务，浏览器访问 http://localhost:9000
 docker run -d --name quant-etf -p 9000:9000 quant-etf

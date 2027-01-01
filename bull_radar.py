@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pandas as pd
 import requests
+from requests.adapters import HTTPAdapter
 
 import config
 import data
@@ -52,7 +53,9 @@ SPLIT_UP_LIMIT = 0.25
 # 缓存口径版本：v2 起同时做份额折算与现金分红除息前复权（旧缓存自动重建）；
 # v3 起记录分红抓取状态，分红抓取失败的历史缓存不再被视为最新，下次扫描自动重试
 CACHE_VERSION = 3
-DIVIDEND_TTL_DAYS = 30
+# 分红记录按 7 天增量刷新：每日扫描只重抓约 1/7 的标的，既能把新分红发现延迟控制在
+# 一周内，又避免「强制更新/每日日报」每次全量抓 200 个东财页面（约 20 秒且易被限流）
+DIVIDEND_TTL_DAYS = 7
 # 分红缓存格式版本：v2 起校验页面结构完整后才落盘；旧缓存（可能把限流页存成无分红）自动重抓
 DIV_CACHE_VERSION = 2
 DIVIDEND_URL = "https://fundf10.eastmoney.com/fhsp_{code}.html"
@@ -64,6 +67,20 @@ _DIV_STATE_LOCK = threading.Lock()
 _DIV_FAILED: set[str] = set()
 # 同进程内同一时刻只执行一次完整扫描，避免首次加载时连续刷新触发多个并发扫描
 _SCAN_LOCK = threading.Lock()
+# 线程本地 HTTP Session：复用 TCP/TLS 长连接，连续抓取同一域名时减少握手开销
+_HTTP_LOCAL = threading.local()
+
+
+def _http() -> requests.Session:
+    s = getattr(_HTTP_LOCAL, "session", None)
+    if s is None:
+        s = requests.Session()
+        s.headers.update({"User-Agent": "Mozilla/5.0"})
+        adapter = HTTPAdapter(pool_connections=8, pool_maxsize=8, max_retries=0)
+        s.mount("https://", adapter)
+        s.mount("http://", adapter)
+        _HTTP_LOCAL.session = s
+    return s
 
 
 def _cache_path(code: str) -> Path:
@@ -191,7 +208,7 @@ def _read_dividends_cache(code: str) -> tuple[list[dict], str | None, int]:
 
 
 def get_dividends(code: str, refresh: bool = False) -> list[dict]:
-    """获取单只 ETF 的现金分红除息记录（缓存 30 天，失败时退回旧缓存）。
+    """获取单只 ETF 的现金分红除息记录（缓存 7 天，失败时退回旧缓存）。
 
     东财在并发稍高时会返回 514/429 限流，这里对限流做 3 次短退避重试；仅当网络
     持续不可达（连接/超时）连续失败 10 次后才熔断 5 分钟，避免首次扫描被拖到数分钟。
@@ -220,7 +237,7 @@ def get_dividends(code: str, refresh: bool = False) -> list[dict]:
     network_failed = False
     for attempt in range(3):
         try:
-            resp = requests.get(url, timeout=5, headers=headers)
+            resp = _http().get(url, timeout=5, headers=headers)
             if resp.status_code in (429, 514, 503):
                 time.sleep(0.2 * (attempt + 1))
                 continue
@@ -383,10 +400,13 @@ def _write_cache(code: str, df: pd.DataFrame) -> None:
 SINA_HISTORY_URL = (
     "https://finance.sina.com.cn/realstock/company/{symbol}/hisdata_klc2/klc_kl.js"
 )
-_DECODER: object | None = None
-_DECODER_LOCK = threading.Lock()
-# 扫描前预取的原始 JS 文本 / 预取失败原因（供 load_history 消费，避免重复请求）
+_DECODER_POOL: list = []
+_DECODER_POOL_LOCK = threading.Lock()
+_DECODER_INIT_LOCK = threading.Lock()
+_DECODER_POOL_SIZE = 4
+# 扫描前预取的原始 JS 文本 / 已解码 DataFrame / 预取失败原因（供 load_history 消费）
 _PREFETCH_TEXTS: dict[str, str] = {}
+_PREFETCH_FRAMES: dict[str, pd.DataFrame] = {}
 _PREFETCH_ERRORS: dict[str, str] = {}
 _PREFETCH_LOCK = threading.Lock()
 
@@ -396,16 +416,49 @@ def _sina_symbol(code: str) -> str:
     return ("sh" if code.startswith(("5", "6")) else "sz") + code
 
 
-def _get_decoder():
-    global _DECODER
-    if _DECODER is None:
-        import py_mini_racer
-        from akshare.stock.cons import hk_js_decode
+def _new_decoder():
+    import py_mini_racer
+    from akshare.stock.cons import hk_js_decode
 
-        js = py_mini_racer.MiniRacer()
-        js.eval(hk_js_decode)
-        _DECODER = js
-    return _DECODER
+    js = py_mini_racer.MiniRacer()
+    js.eval(hk_js_decode)
+    return js
+
+
+def _prewarm_decoders(n: int = _DECODER_POOL_SIZE) -> None:
+    """在调用线程里串行预创建 V8 解码器。
+
+    libmini_racer 的 V8 平台初始化不是线程安全的：多线程同时 new MiniRacer 会触发
+    `address_pool_manager Check failed: !pool->IsInitialized()` 崩溃，因此并行解码前
+    先串行创建好实例，工作线程只做 call()。
+    """
+    with _DECODER_INIT_LOCK:
+        with _DECODER_POOL_LOCK:
+            have = len(_DECODER_POOL)
+        for _ in range(max(0, n - have)):
+            js = _new_decoder()
+            with _DECODER_POOL_LOCK:
+                _DECODER_POOL.append(js)
+
+
+def _borrow_decoder():
+    """从解码器池借出一个 V8 实例（无锁并行解码，最多 4 个实例）。"""
+    with _DECODER_POOL_LOCK:
+        if _DECODER_POOL:
+            return _DECODER_POOL.pop()
+    with _DECODER_INIT_LOCK:
+        with _DECODER_POOL_LOCK:
+            if _DECODER_POOL:
+                return _DECODER_POOL.pop()
+        return _new_decoder()
+
+
+def _return_decoder(js) -> None:
+    with _DECODER_POOL_LOCK:
+        if len(_DECODER_POOL) < _DECODER_POOL_SIZE:
+            _DECODER_POOL.append(js)
+            return
+    # 超出池上限的实例直接释放（GC 回收）
 
 
 def _decode_sina_payload(text: str) -> pd.DataFrame:
@@ -413,8 +466,11 @@ def _decode_sina_payload(text: str) -> pd.DataFrame:
     if not text or "=" not in text:
         raise ValueError("新浪历史行情返回格式异常")
     payload = text.split("=", 1)[1].split(";")[0].replace('"', "")
-    with _DECODER_LOCK:
-        rows = _get_decoder().call("d", payload)
+    js = _borrow_decoder()
+    try:
+        rows = js.call("d", payload)
+    finally:
+        _return_decoder(js)
     if not rows:
         raise ValueError("新浪历史行情返回空数据")
     df = pd.DataFrame(rows)
@@ -433,7 +489,7 @@ def _fetch_sina_history_text(code: str, timeout: float = 8.0) -> str:
     last_exc: Exception | None = None
     for attempt in range(2):
         try:
-            r = requests.get(url, timeout=timeout, headers={"User-Agent": "Mozilla/5.0"})
+            r = _http().get(url, timeout=timeout, headers={"User-Agent": "Mozilla/5.0"})
             r.raise_for_status()
             text = r.text or ""
             if "=" in text and len(text) > 200:
@@ -466,10 +522,14 @@ def _history_cache_state(code: str) -> tuple[pd.DataFrame | None, dict, bool]:
 
 
 def _prefetch_histories(codes: list[str], deadline: float = 45.0) -> None:
-    """并发预下载需要更新的 ETF 历史行情文本，解码与复权仍由 load_history 串行完成。"""
+    """并发下载并解码需要更新的 ETF 历史行情。
+
+    下载用线程本地 Session 复用长连接并提高到 20 并发；解码用 4 个独立 V8 实例并行，
+    200 只冷更新约 1~2 秒（原实现约 10 秒）。复权仍由 load_history 按顺序完成。
+    """
     if not codes:
         return
-    deadline = min(deadline, max(10.0, len(codes) * 0.3))
+    deadline = min(deadline, max(8.0, len(codes) * 0.12))
     results: dict[str, tuple[str | None, str | None]] = {}
 
     def _one(c: str):
@@ -478,7 +538,7 @@ def _prefetch_histories(codes: list[str], deadline: float = 45.0) -> None:
         except Exception as exc:  # noqa: BLE001
             return c, None, f"{type(exc).__name__}: {exc}"
 
-    ex = ThreadPoolExecutor(max_workers=10)
+    ex = ThreadPoolExecutor(max_workers=20)
     fmap = {ex.submit(_one, c): c for c in codes}
     try:
         done, not_done = wait(fmap.keys(), timeout=deadline)
@@ -490,12 +550,37 @@ def _prefetch_histories(codes: list[str], deadline: float = 45.0) -> None:
             results[fmap[fut]] = (None, "下载超时")
     finally:
         ex.shutdown(wait=False, cancel_futures=True)
+
+    texts: list[tuple[str, str]] = []
     with _PREFETCH_LOCK:
         for code, (text, err) in results.items():
             if text:
-                _PREFETCH_TEXTS[code] = text
+                texts.append((code, text))
             else:
                 _PREFETCH_ERRORS[code] = err or "下载失败"
+
+    if not texts:
+        return
+
+    def _decode(item: tuple[str, str]):
+        c, t = item
+        try:
+            return c, _decode_sina_payload(t), None
+        except Exception as exc:  # noqa: BLE001
+            return c, None, f"{type(exc).__name__}: {exc}"
+
+    frames: dict[str, pd.DataFrame] = {}
+    decode_errors: dict[str, str] = {}
+    _prewarm_decoders()
+    with ThreadPoolExecutor(max_workers=4) as dex:
+        for code, frame, derr in dex.map(_decode, texts):
+            if frame is not None:
+                frames[code] = frame
+            else:
+                decode_errors[code] = derr or "解码失败"
+    with _PREFETCH_LOCK:
+        _PREFETCH_FRAMES.update(frames)
+        _PREFETCH_ERRORS.update(decode_errors)
 
 
 def _prefetch_dividends(codes: list[str], refresh: bool, deadline: float = 45.0) -> None:
@@ -559,9 +644,12 @@ def load_history(code: str, refresh: bool = False,
         div_refresh = refresh
     try:
         with _PREFETCH_LOCK:
+            frame = _PREFETCH_FRAMES.pop(code, None)
             text = _PREFETCH_TEXTS.pop(code, None)
             prefetch_err = _PREFETCH_ERRORS.pop(code, None)
-        if text is not None:
+        if frame is not None:
+            raw = frame
+        elif text is not None:
             raw = _decode_sina_payload(text)
         elif prefetch_err is not None:
             raise RuntimeError(prefetch_err)
@@ -679,8 +767,8 @@ def _fetch_etf_directory() -> list[dict]:
         "node": "etf_hq_fund",
         "[object HTMLDivElement]": "qvvne",
     }
-    r = requests.get(SINA_ETF_LIST_URL, params=params, timeout=10,
-                     headers={"User-Agent": "Mozilla/5.0"})
+    r = _http().get(SINA_ETF_LIST_URL, params=params, timeout=10,
+                    headers={"User-Agent": "Mozilla/5.0"})
     r.raise_for_status()
     text = r.text or ""
     start, end = text.find("(["), text.rfind("])")
@@ -724,7 +812,7 @@ def _fetch_amount_20d_sina(symbol: str) -> tuple[float | None, str | None]:
     url = f"{SINA_KLINE_URL}?symbol={symbol}&scale=240&ma=no&datalen=20"
     for attempt in range(2):
         try:
-            r = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
+            r = _http().get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
             rows = r.json()
             if not isinstance(rows, list) or not rows:
                 return None, None
@@ -754,7 +842,7 @@ def _fetch_amount_20d_tencent(symbol: str) -> tuple[float | None, str | None]:
     url = f"{TENCENT_KLINE_URL}?param={symbol},day,{start},{end},30,qfq"
     for attempt in range(2):
         try:
-            r = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
+            r = _http().get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
             j = r.json()
             d = (j.get("data") or {}).get(symbol) or {}
             kl = d.get("qfqday") or d.get("day") or []
@@ -819,7 +907,7 @@ def _fallback_pool(error: str | None = None) -> dict:
     }
 
 
-def _build_pool(top_n: int = POOL_SIZE, deadline: float = 60.0) -> dict:
+def _build_pool(top_n: int = POOL_SIZE, deadline: float = 30.0) -> dict:
     """全市场目录 → 剔除货币/债券/跨境/商品 → 并行取近 20 日日均成交额 → 取前 top_n。
 
     并发抓取设总时限，超时未返回的标的退回当日成交额参与排序，避免外网异常时无限等待。
@@ -831,7 +919,7 @@ def _build_pool(top_n: int = POOL_SIZE, deadline: float = 60.0) -> dict:
     # 先按当日成交额粗筛，减少并发请求量：近 20 日成交额前 200 通常落在当日成交额前 500 内
     pre = cand[:max(500, top_n * 3)]
     stats: list[tuple[float | None, str | None]] = [(None, None)] * len(pre)
-    ex = ThreadPoolExecutor(max_workers=10)
+    ex = ThreadPoolExecutor(max_workers=20)
     fmap = {ex.submit(_fetch_amount_20d, r["symbol"]): i for i, r in enumerate(pre)}
     try:
         done, not_done = wait(fmap.keys(), timeout=deadline)
@@ -1123,16 +1211,17 @@ def _scan_impl(threshold: float, refresh: bool, codes: list[str] | None) -> dict
 
     with _PREFETCH_LOCK:
         _PREFETCH_TEXTS.clear()
+        _PREFETCH_FRAMES.clear()
         _PREFETCH_ERRORS.clear()
-    # 先并行预取分红除息记录（缺失/过期才联网，缓存 30 天；限时 + 失败熔断），
+    # 先并行预取分红除息记录（缺失/过期才联网，按 7 天增量刷新，不再随强制更新全量重抓），
     # 再判断哪些历史缓存需要重建：新分红入账或上次分红抓取失败都会触发重算
-    _prefetch_dividends(selected, refresh)
+    _prefetch_dividends(selected, False)
     need_hist = []
     for c in selected:
         _, _, fresh = _history_cache_state(c)
         if refresh or not fresh:
             need_hist.append(c)
-    # 并发预下载需要更新的历史行情（纯 HTTP），随后串行解码、复权并写入缓存
+    # 并发下载并并行解码需要更新的历史行情，复权与写缓存由后续循环完成
     _prefetch_histories(need_hist)
 
     items, errors = [], []
@@ -1143,6 +1232,7 @@ def _scan_impl(threshold: float, refresh: bool, codes: list[str] | None) -> dict
             errors.append({"code": code, "error": str(exc)})
     with _PREFETCH_LOCK:
         _PREFETCH_TEXTS.clear()
+        _PREFETCH_FRAMES.clear()
         _PREFETCH_ERRORS.clear()
 
     def sort_key(x):

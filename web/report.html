@@ -104,7 +104,7 @@ section{margin-top:22px}
 .lg-bar{width:130px;height:7px;border-radius:4px;background:linear-gradient(90deg,#0e7c5b,#14c38e,#263247,#ff4d5e,#b31f32)}
 .flow-wrap{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .flow-list{display:flex;flex-direction:column;gap:3px}
-.frow{display:grid;grid-template-columns:64px 1fr 84px;align-items:center;gap:8px;height:24px;font-size:11.5px}
+.frow{display:grid;grid-template-columns:64px 1fr 152px;align-items:center;gap:8px;min-height:32px;height:auto;padding:2px 0;font-size:11.5px}
 .frow .fn{text-align:right;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ftrack{position:relative;height:14px;background:linear-gradient(90deg,rgba(20,195,142,.05),transparent 49.5%,rgba(255,77,94,.05));
   border-left:1px solid var(--border2);border-radius:2px}
@@ -113,7 +113,9 @@ section{margin-top:22px}
 .fbar.pos{left:50%;background:linear-gradient(90deg,rgba(255,77,94,.55),var(--up))}
 .fbar.neg{right:50%;background:linear-gradient(270deg,rgba(20,195,142,.55),var(--down))}
 .fval{text-align:right;font-family:var(--mono);font-size:11px;font-weight:600}
-.fsub{display:block;font-size:9px;color:var(--dim);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fsub{display:block;font-size:9px;color:var(--dim);font-family:var(--mono);text-align:right;
+  white-space:nowrap;line-height:1.35}
+.fsub .fflow{white-space:nowrap}
 .chart-box{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 14px}
 .svg-holder{width:100%;overflow:hidden}
 .svg-holder svg{width:100%;height:auto;display:block}
@@ -207,8 +209,9 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .tile .t-pct{font-size:17px}
   .mainline{padding:11px 12px;gap:10px}
   .ml-tag{writing-mode:vertical-rl;letter-spacing:2px}
-  .frow{grid-template-columns:50px 1fr 94px;gap:6px;font-size:11px;height:auto;min-height:30px;padding:2px 0}
-  .fsub{white-space:normal;line-height:1.25;overflow:visible}
+  .frow{grid-template-columns:50px 1fr 128px;gap:6px;font-size:11px;height:auto;min-height:36px;padding:2px 0}
+  .fsub{font-size:8.5px;line-height:1.3}
+  .fsub .fflow{white-space:normal}
   .style-layout{grid-template-columns:1fr}
   .qcard .qp{font-size:17px}
   .chart-legend{gap:8px}
@@ -435,8 +438,8 @@ function render(d, anchor){
     html += '<div class="frow"><div class="fn">' + g.group + '</div>'
       + '<div class="ftrack"><div class="fbar ' + (g.median>=0?"pos":"neg") + '" style="width:' + half.toFixed(1) + '%"></div></div>'
       + '<div class="fval ' + cls(g.median) + '">' + pctT(g.median)
-      + '<span class="fsub">主力(' + fl + ') <b class="' + cls(g.flow_main_yi) + '">' + flowYiT(g.flow_main_yi)
-      + '</b> · ' + g.up + '涨' + g.down + '跌·' + g.count + '只</span></div></div>';
+      + '<span class="fsub"><span class="fflow">主力(' + fl + ') <b class="' + cls(g.flow_main_yi) + '">' + flowYiT(g.flow_main_yi)
+      + '</b></span></span><span class="fsub">' + g.up + '涨' + g.down + '跌 · ' + g.count + '只</span></div></div>';
   });
   html += '</div><div class="chart-box"><div class="sec-note" style="margin-bottom:6px">市场广度趋势 · 近'
     + d.breadth_trend.dates.length + '日全池上涨家数占比</div>'

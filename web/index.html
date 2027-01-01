@@ -1186,7 +1186,7 @@ function renderCompare(){
       {scale:true,gridIndex:1,splitNumber:2,splitLine:{lineStyle:{color:'#f0f1f2'}},axisLabel:{color:'#86909c',formatter:function(v){return Math.round(v);}}}
     ],
     dataZoom:[
-      {type:'inside',xAxisIndex:[0,1],start:0,end:100},
+      {type:'inside',xAxisIndex:[0,1],start:0,end:100,zoomOnMouseWheel:false,moveOnMouseWheel:false},
       {type:'slider',xAxisIndex:[0,1],start:0,end:100,bottom:4,height:18,borderColor:'#e5e6eb'}
     ],
     series:[
@@ -1347,7 +1347,7 @@ function renderKline(k){
       {scale:true,gridIndex:2,splitNumber:2,axisLabel:{color:'#86909c',formatter:function(v){return Number(v).toFixed(2);}}}
     ],
     dataZoom:[
-      {type:'inside',xAxisIndex:[0,1,2],start:0,end:100},
+      {type:'inside',xAxisIndex:[0,1,2],start:0,end:100,zoomOnMouseWheel:false,moveOnMouseWheel:false},
       {type:'slider',xAxisIndex:[0,1,2],start:0,end:100,bottom:4,height:18,borderColor:'#e5e6eb'}
     ],
     series:series
@@ -1360,9 +1360,10 @@ function setChart(id, option){
   enableTrackpadPan(id);
 }
 
-// 触摸板双指左右滑动（横向 wheel.deltaX）平移时间窗口；纵向滚轮仍走 ECharts 缩放。
-// 监听挂在父容器的捕获阶段，横向手势时阻止事件到达 ECharts，避免被误判为缩放；
-// 已全量显示（start=0,end=100）时不拦截，留给页面默认行为。
+// 触摸板手势完整接管：双指滑动（横向或纵向，取主导轴）平移时间窗口，捏合（ctrlKey wheel）缩放。
+// 监听挂在父容器的捕获阶段并 preventDefault，确保事件不会到达 ECharts 被误判为缩放；
+// inside dataZoom 同时关闭 zoomOnMouseWheel/moveOnMouseWheel 兜底。
+// 已全量显示（start=0,end=100）且是平移手势时不拦截，留给页面默认滚动。
 var PAN_BOUND = {};
 function enableTrackpadPan(id){
   if(PAN_BOUND[id]) return;
@@ -1371,10 +1372,6 @@ function enableTrackpadPan(id){
   PAN_BOUND[id] = true;
   el.parentNode.addEventListener('wheel', function(e){
     if(!CHARTS[id] || !(el === e.target || el.contains(e.target))) return;
-    var unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? el.clientWidth : 1);
-    var dx = (e.deltaX || 0) * unit;
-    var dy = (e.deltaY || 0) * unit;
-    if(Math.abs(dx) <= Math.abs(dy) || Math.abs(dx) < 1) return;
     var dz = CHARTS[id].getOption().dataZoom || [];
     var inside = null;
     for(var i=0;i<dz.length;i++){ if(dz[i].type === 'inside'){ inside = dz[i]; break; } }
@@ -1382,13 +1379,34 @@ function enableTrackpadPan(id){
     var s = Number(inside.start), en = Number(inside.end);
     if(!isFinite(s) || !isFinite(en)) return;
     var span = en - s;
-    if(span >= 99.999) return;
+    var unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? el.clientWidth : 1);
+    var dx = (e.deltaX || 0) * unit;
+    var dy = (e.deltaY || 0) * unit;
+    var minSpan = inside.minValueSpan || 10;
+
+    // 捏合缩放：保持窗口中心不变，按 deltaY 缩放跨度
+    if(e.ctrlKey || e.metaKey){
+      if(Math.abs(dy) < 0.5 && Math.abs(dx) < 0.5) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var factor = dy > 0 ? 1.12 : 0.89;
+      var nspan = Math.max(minSpan, Math.min(100, span * factor));
+      var center = (s + en) / 2;
+      var ns = Math.max(0, Math.min(100 - nspan, center - nspan / 2));
+      CHARTS[id].dispatchAction({type:'dataZoom', start:ns, end:ns + nspan});
+      return;
+    }
+
+    // 平移：取主导轴的位移，按手指移动距离等比换算窗口百分比
+    var delta = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+    if(Math.abs(delta) < 1) return;
+    if(span >= 99.999) return; // 已全量显示，留给页面默认滚动
     var plotW = el.clientWidth * 0.90;
-    var shift = dx / Math.max(plotW, 1) * span;
-    var ns = Math.max(0, Math.min(100 - span, s - shift));
+    var shift = delta / Math.max(plotW, 1) * span;
     e.preventDefault();
     e.stopPropagation();
-    CHARTS[id].dispatchAction({type:'dataZoom', start:ns, end:ns + span});
+    var ns2 = Math.max(0, Math.min(100 - span, s - shift));
+    CHARTS[id].dispatchAction({type:'dataZoom', start:ns2, end:ns2 + span});
   }, {capture:true, passive:false});
 }
 

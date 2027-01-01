@@ -455,6 +455,7 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
         "amount_top": [{
             "code": r["code"], "name": r["name"], "group": r["group"],
             "amount": _clean(r[amount_key], 1), "ret": r["ret"], "close": r["close"],
+            "flow_yi": _clean(r["flow_main"] / 1e8, 2) if r.get("flow_main") is not None else None,
         } for r in amount_top],
         "amount_metric": "当日成交额" if period == "daily" else "近20日日均成交额",
         "hits": hits,

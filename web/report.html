@@ -164,6 +164,8 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .tabs{gap:6px}
   .tab{max-width:none;padding:8px 0}
   .mini-table{font-size:10px}
+  .mini-table th,.mini-table td{padding:6px 4px}
+  .mini-table .col-group{display:none}
   .brand .sub{display:none}
   .kv{font-size:11.5px}
 }
@@ -401,12 +403,17 @@ function render(d){
       + ' <b>' + pctT(h.bias) + '</b></a>';
   });
   if(!(d.hits||[]).length){ html += '<span class="chip">本期无命中</span>'; }
+  var flowLabel = (d.flows && d.flows.main_label) ? d.flows.main_label : "今日";
+  var flowYi = function(v){ return v == null ? "—" : sgn(v, 1) + "亿"; };
+  var flowScope = (d.flows && d.flows.source === "sina") ? "全单净流入" : "超大单+大单";
   html += '</div></div><div class="chart-box"><div class="sec-note" style="margin-bottom:4px">'
-    + d.amount_metric + ' · Top ' + d.amount_top.length + '</div>'
-    + '<table class="mini-table"><thead><tr><th>代码</th><th>名称</th><th>板块</th><th>成交额</th><th>区间涨跌</th></tr></thead><tbody>';
+    + d.amount_metric + ' · Top ' + d.amount_top.length + ' · 主力资金：'
+    + flowLabel + '（' + flowScope + '）</div>'
+    + '<table class="mini-table"><thead><tr><th>代码</th><th>名称</th><th class="col-group">板块</th><th>成交额</th><th>区间涨跌</th><th>主力资金</th></tr></thead><tbody>';
   d.amount_top.forEach(function(r){
-    html += '<tr><td class="nmc">' + r.code + '</td><td class="nmc">' + r.name + '</td><td>' + r.group
-      + '</td><td class="num">' + amtT(r.amount) + '</td><td class="num ' + cls(r.ret) + '">' + pctT(r.ret) + '</td></tr>';
+    html += '<tr><td class="nmc">' + r.code + '</td><td class="nmc">' + r.name + '</td><td class="col-group">' + r.group
+      + '</td><td class="num">' + amtT(r.amount) + '</td><td class="num ' + cls(r.ret) + '">' + pctT(r.ret)
+      + '</td><td class="num ' + cls(r.flow_yi) + '">' + flowYi(r.flow_yi) + '</td></tr>';
   });
   html += '</tbody></table></div></div></section>';
 

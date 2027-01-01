@@ -51,13 +51,15 @@ SPLIT_UP_RATIOS = sorted(round(1 / x, 4) for x in SPLIT_RATIOS)
 SPLIT_DROP_LIMIT = 0.20
 SPLIT_UP_LIMIT = 0.25
 # 缓存口径版本：v2 起同时做份额折算与现金分红除息前复权（旧缓存自动重建）；
-# v3 起记录分红抓取状态，分红抓取失败的历史缓存不再被视为最新，下次扫描自动重试
-CACHE_VERSION = 3
+# v3 起记录分红抓取状态，分红抓取失败的历史缓存不再被视为最新，下次扫描自动重试；
+# v4 起对分红记录做「除息日价格反应」校验，与行情不符的分红不再强行复权（避免假跳空）
+CACHE_VERSION = 4
 # 分红记录按 7 天增量刷新：每日扫描只重抓约 1/7 的标的，既能把新分红发现延迟控制在
 # 一周内，又避免「强制更新/每日日报」每次全量抓 200 个东财页面（约 20 秒且易被限流）
 DIVIDEND_TTL_DAYS = 7
-# 分红缓存格式版本：v2 起校验页面结构完整后才落盘；旧缓存（可能把限流页存成无分红）自动重抓
-DIV_CACHE_VERSION = 2
+# 分红缓存格式版本：v2 起校验页面结构完整后才落盘；v3 起「无分红」必须由页面明确
+# 出现「暂无分红」确认（避免把被限流裁剪的空表存成无分红，如 159813）
+DIV_CACHE_VERSION = 3
 DIVIDEND_URL = "https://fundf10.eastmoney.com/fhsp_{code}.html"
 _DIV_MEMO: dict[str, list[dict]] = {}
 # 分红接口连续失败的熔断保护：连续失败后 5 分钟内不再逐只重试（避免东财不可达时拖垮扫描）
@@ -96,26 +98,27 @@ def _dividend_path(code: str) -> Path:
 
 
 def _read_adjust_meta(code: str) -> dict:
-    """读取复权元信息：{version, splits, dividends}；兼容旧版纯 splits 列表。"""
+    """读取复权元信息：{version, splits, dividends, dividends_skipped}；兼容旧版纯 splits 列表。"""
     path = _split_path(code)
+    empty = {"version": 0, "splits": [], "dividends": [], "dividends_skipped": [],
+             "div_ok": False, "div_fetched_at": None}
     if not path.exists():
-        return {"version": 0, "splits": [], "dividends": [],
-                "div_ok": False, "div_fetched_at": None}
+        return dict(empty)
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
-        return {"version": 0, "splits": [], "dividends": [],
-                "div_ok": False, "div_fetched_at": None}
+        return dict(empty)
     if isinstance(raw, dict):
         return {
             "version": int(raw.get("version", 0)),
             "splits": raw.get("splits") or [],
             "dividends": raw.get("dividends") or [],
+            "dividends_skipped": raw.get("dividends_skipped") or [],
             "div_ok": bool(raw.get("div_ok", False)),
             "div_fetched_at": raw.get("div_fetched_at"),
         }
     return {"version": 1, "splits": raw if isinstance(raw, list) else [],
-            "dividends": [], "div_ok": False, "div_fetched_at": None}
+            "dividends": [], "dividends_skipped": [], "div_ok": False, "div_fetched_at": None}
 
 
 def _read_splits(code: str) -> list[dict]:
@@ -123,8 +126,10 @@ def _read_splits(code: str) -> list[dict]:
 
 
 def _write_adjust_meta(code: str, splits: list[dict], dividends: list[dict],
-                       div_ok: bool = True, div_fetched_at: str | None = None) -> None:
+                       div_ok: bool = True, div_fetched_at: str | None = None,
+                       dividends_skipped: list[dict] | None = None) -> None:
     payload = {"version": CACHE_VERSION, "splits": splits, "dividends": dividends,
+               "dividends_skipped": dividends_skipped or [],
                "div_ok": bool(div_ok), "div_fetched_at": div_fetched_at}
     _split_path(code).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
@@ -187,6 +192,10 @@ def _parse_dividend_html(html: str) -> list[dict]:
         seen.add(key)
         events.append({"ex_date": ex_date, "per_share": round(amount / 10.0, 6)})
     events.sort(key=lambda x: x["ex_date"])
+    # 页面上「有结构但一行都没解析出来」且没有明确的「暂无分红」提示，说明表格被限流/裁剪，
+    # 不能当作「无分红」写进缓存（否则会永久丢失该标的的分红，如 159813）
+    if not events and "暂无分红" not in html:
+        raise ValueError("分红表格为空（页面可能被限流或裁剪）")
     return events
 
 
@@ -328,21 +337,49 @@ def restore_splits(df: pd.DataFrame, dividend_events: list[dict] | None = None) 
     return out, events
 
 
+def _dividend_matches_price(out: pd.DataFrame, pos: int,
+                            prev_close: float, div_adj: float) -> bool:
+    """校验分红记录与除息日价格反应是否自洽。
+
+    现金分红除息后，交易所会把前收盘价下调为「除权参考价 = 前收盘 − 每份分红」，
+    除息日开盘价应围绕该参考价波动。若分红比例较大（≥5%）而除息日开盘价却
+    明显高于参考价（>12%，实际上仍贴着前收盘），说明这条分红记录并没有反映在
+    行情序列里（如 159813 半导体ETF鹏华 2026-09-09 每10份派 2.08 元，实际
+    价格完全未除权），强行按分红前复权会在该日凭空制造巨大跳空，故跳过。
+    """
+    ref = prev_close - div_adj
+    if ref <= 0 or prev_close <= 0:
+        return False
+    exp_drop = div_adj / prev_close
+    if exp_drop < 0.05:
+        return True
+    col = "open" if "open" in out.columns else "close"
+    try:
+        ex_open = float(out[col].iloc[pos])
+    except Exception:  # noqa: BLE001
+        return True
+    if ex_open <= 0:
+        return True
+    return (ex_open / ref - 1.0) <= 0.12
+
+
 def apply_dividends(
     df: pd.DataFrame,
     dividend_events: list[dict],
     split_events: list[dict] | None = None,
-) -> tuple[pd.DataFrame, list[dict]]:
+) -> tuple[pd.DataFrame, list[dict], list[dict]]:
     """按现金分红除息对历史价格前复权：除息日前价格乘以 (前收盘 - 每份分红) / 前收盘。
 
     若某次分红发生在份额折算/合并之前，其每份分红按原份额计，需乘以该日之后
     所有折算/合并事件的前复权系数，才能与已复权的价格序列保持同一份额口径。
+    返回 (df, applied, skipped)：skipped 为与除息日价格反应不符、未参与复权的分红。
     """
     if df is None or df.empty or not dividend_events:
-        return df, []
+        return df, [], []
     out = df.copy()
     index = out.index
     applied: list[dict] = []
+    skipped: list[dict] = []
     splits = split_events or []
     for ev in sorted(dividend_events, key=lambda x: x["ex_date"]):
         ex = pd.Timestamp(ev["ex_date"])
@@ -362,6 +399,14 @@ def apply_dividends(
         div_adj = div * post_factor
         if prev_close <= 0 or div_adj <= 0 or div_adj >= prev_close:
             continue
+        if not _dividend_matches_price(out, pos, prev_close, div_adj):
+            skipped.append({
+                "date": ex.strftime("%Y-%m-%d"),
+                "per_share": round(div, 6),
+                "expected_drop": round(div_adj / prev_close, 4),
+                "reason": "除息日未出现对应价格缺口",
+            })
+            continue
         factor = (prev_close - div_adj) / prev_close
         mask = out.index < ex
         for col in ("open", "high", "low", "close"):
@@ -372,7 +417,7 @@ def apply_dividends(
             "per_share": round(div, 6),
             "ratio": round(factor, 6),
         })
-    return out, applied
+    return out, applied, skipped
 
 
 def _read_cache(code: str) -> pd.DataFrame | None:
@@ -658,12 +703,13 @@ def load_history(code: str, refresh: bool = False,
         raw = data.apply_splits(raw, code)
         divs = get_dividends(code, refresh=div_refresh)
         raw, splits = restore_splits(raw, divs)
-        raw, applied_divs = apply_dividends(raw, divs, splits)
+        raw, applied_divs, skipped_divs = apply_dividends(raw, divs, splits)
         _, div_fetched_at, _ = _read_dividends_cache(code)
         div_ok = code not in _DIV_FAILED
         _write_cache(code, raw)
         _write_adjust_meta(code, splits, applied_divs, div_ok=div_ok,
-                           div_fetched_at=div_fetched_at)
+                           div_fetched_at=div_fetched_at,
+                           dividends_skipped=skipped_divs)
         return raw, "sina", splits, applied_divs, div_ok
     except Exception as exc:  # noqa: BLE001 - 网络失败时退回旧缓存
         if cached is not None and not cached.empty:
@@ -1041,6 +1087,7 @@ def _analyze(code: str, spec: dict, threshold: float, refresh: bool,
         "hit": False,
         "splits": splits,
         "dividends": dividends,
+        "dividends_skipped": _read_adjust_meta(code).get("dividends_skipped") or [],
         "dividends_ok": bool(div_ok),
         "spark": {"dates": [], "close": [], "ma260": []},
     }
@@ -1182,6 +1229,7 @@ def kline(code: str, period: str = "day", bars: int | None = None,
         "source": source,
         "splits": splits,
         "dividends": dividends,
+        "dividends_skipped": _read_adjust_meta(code).get("dividends_skipped") or [],
         "dividends_ok": bool(div_ok),
         "as_of": agg.index[-1].strftime("%Y-%m-%d") if not agg.empty else None,
         "bars": len(agg),

@@ -75,6 +75,17 @@ section{margin-top:22px}
 .ml-tag{flex:0 0 auto;background:var(--gold);color:#111520;font-weight:800;font-size:11px;padding:3px 8px;border-radius:4px;letter-spacing:.5px;white-space:nowrap}
 .ml-body{font-size:12.5px;color:#d5dfee;line-height:1.8}
 .ml-body b{color:var(--gold);font-weight:700}
+.ml-body strong{color:var(--gold);font-weight:700;font-size:13px}
+.ml-rows{margin-top:10px;display:flex;flex-direction:column;gap:8px}
+.ml-row{background:rgba(19,28,44,.72);border:1px solid var(--border);border-radius:6px;padding:8px 11px}
+.ml-row .lr-hd{display:flex;justify-content:space-between;gap:8px 14px;align-items:baseline;flex-wrap:wrap}
+.ml-row .lr-name{font-size:12.5px;font-weight:700;color:var(--txt)}
+.ml-row .lr-stats{font-size:10.5px;color:var(--muted);font-family:var(--mono);text-align:right}
+.ml-row .lr-stats b{font-weight:700}
+.ml-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.ml-chip{font-size:10.5px;padding:2px 8px;border:1px solid var(--border2);border-radius:3px;background:var(--panel);color:var(--muted)}
+.ml-chip b{font-family:var(--mono)}
+.ml-struct{margin-top:10px;padding-top:9px;border-top:1px dashed var(--border2);font-size:11px;color:var(--dim);line-height:1.75}
 .heat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .tile{border-radius:7px;padding:12px 13px;border:1px solid var(--border2);position:relative;min-height:104px;
   display:flex;flex-direction:column;justify-content:space-between;transition:transform .15s,border-color .15s;cursor:pointer}
@@ -142,6 +153,7 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .idx-grid{grid-template-columns:repeat(2,1fr)}
   .mkt-grid{grid-template-columns:repeat(2,1fr)}
   .mkt-grid .idx .val{font-size:16px}
+  .ml-row .lr-stats{text-align:left;width:100%}
   .heat-grid{grid-template-columns:repeat(2,1fr)}
   .tile{min-height:88px;padding:10px 11px}
   .tile .t-pct{font-size:17px}
@@ -276,8 +288,38 @@ function render(d){
   html += kpiCard("区间最弱", worst ? worst.name : "—", worst ? cls(worst.ret) : "",
     worst ? sgn(worst.ret*100) + "% · 收盘 " + worst.close : "");
   html += '</div>';
+  var ml = d.insight;
+  function mlRow(L){
+    if(!L) return "";
+    var stats = ['中位 <b class="' + cls(L.median) + '">' + pctT(L.median) + '</b>',
+                 L.up + '涨/' + L.down + '跌'];
+    if(L.mean != null) stats.push('均值 ' + pctT(L.mean));
+    if(L.spread != null) stats.push('内部分化 ' + (L.spread*100).toFixed(1) + 'pp');
+    if(L.volume_ratio != null){
+      var vr = L.volume_ratio;
+      stats.push('量能 <b class="' + (vr >= 1.1 ? 'up' : (vr < 0.9 ? 'down' : 'flat')) + '">'
+        + vr.toFixed(2) + 'x' + (vr >= 1.1 ? ' 放量' : (vr < 0.9 ? ' 缩量' : '')) + '</b>');
+    }
+    if(L.amount_share != null) stats.push('成交占比 ' + (L.amount_share*100).toFixed(1) + '%');
+    if(L.new_high) stats.push('创新高 ' + L.new_high + ' 只');
+    var chips = (L.top_etfs || []).map(function(e){
+      return '<span class="ml-chip">' + e.name + ' <b class="' + cls(e.ret) + '">' + pctT(e.ret) + '</b></span>';
+    }).join('');
+    return '<div class="ml-row"><div class="lr-hd"><span class="lr-name">' + L.group + '</span>'
+      + '<span class="lr-stats">' + stats.join(' · ') + '</span></div>'
+      + (chips ? '<div class="ml-chips">' + chips + '</div>' : '')
+      + '</div>';
+  }
   html += '<div class="mainline"><div class="ml-tag">' + PERIOD_TEXT[d.period] + '主线</div>'
-    + '<div class="ml-body">' + d.insight.mainline + '</div></div>';
+    + '<div class="ml-body"><strong>' + ml.mainline + '</strong>';
+  if(ml.detail && ml.detail.leaders && ml.detail.leaders.length){
+    html += '<div class="ml-rows">';
+    ml.detail.leaders.forEach(function(L){ html += mlRow(L); });
+    (ml.detail.laggards || []).forEach(function(L){ html += mlRow(L); });
+    html += '</div>';
+    if(ml.detail.structure) html += '<div class="ml-struct">结构特征：' + ml.detail.structure + '</div>';
+  }
+  html += '</div></div>';
   html += '</section>';
 
   // 2. 热力网格

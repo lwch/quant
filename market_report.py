@@ -258,8 +258,8 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
              "status_label": h["status_label"], "bias": h["bias"], "close": h["close"]}
             for h in scan.get("hits", [])]
 
-    insight = _build_insight(label, kpi, group_stats, valid, n_days)
     indices = _build_indices(n_days)
+    insight = _build_insight(label, kpi, group_stats, valid, n_days, indices)
     turnover_total = None
     for idx in indices:
         if idx["name"] in ("上证指数", "深证成指") and idx["amount_yi"] is not None:
@@ -298,8 +298,8 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
     return report
 
 
-def _build_insight(label, kpi, group_stats, valid, n_days) -> dict:
-    """规则化研判文案：主线 / 广度 / 动量 / 雷达。"""
+def _build_insight(label, kpi, group_stats, valid, n_days, indices=None) -> dict:
+    """规则化研判文案：主线 / 广度 / 动量 / 雷达。detail 提供主线结构化明细。"""
     pct = lambda v: "—" if v is None else f"{float(v) * 100:+.2f}%"  # noqa: E731
 
     # 广度
@@ -319,7 +319,8 @@ def _build_insight(label, kpi, group_stats, valid, n_days) -> dict:
         breadth = (f"分化行情：{kpi['up']} 涨 / {kpi['down']} 跌（占比 {up_ratio:.0%}），"
                    f"平均 {pct(kpi['mean'])}、中位数 {pct(kpi['median'])}，结构重于指数。")
 
-    # 动量主线
+    # 动量主线（headline 概括 + detail 结构化明细）
+    detail: dict = {}
     if group_stats:
         g = group_stats[0]
         lead = sorted([x for x in valid if x["group"] == g["group"]],
@@ -330,6 +331,61 @@ def _build_insight(label, kpi, group_stats, valid, n_days) -> dict:
         laggard = group_stats[-1]
         if laggard is not g:
             mainline += f"。垫底板块 <b>{laggard['group']}</b>（中位 {pct(laggard['median'])}）。"
+
+        by_group: dict[str, list[dict]] = {}
+        for r in valid:
+            by_group.setdefault(r["group"], []).append(r)
+        amount_key = "amount_today" if n_days == 1 else "amount_20d"
+        total_amt = sum(r.get(amount_key) or 0 for r in valid)
+
+        def _pack(gstat: dict) -> dict:
+            items = by_group.get(gstat["group"], [])
+            rets_i = [r["ret"] for r in items]
+            amt = sum(r.get(amount_key) or 0 for r in items)
+            amt20 = sum(r.get("amount_20d") or 0 for r in items)
+            top = sorted(items, key=lambda x: -x["ret"])[:3]
+            return {
+                "group": gstat["group"],
+                "median": gstat["median"],
+                "mean": gstat["mean"],
+                "up": gstat["up"],
+                "down": gstat["down"],
+                "count": gstat["count"],
+                "spread": _clean(max(rets_i) - min(rets_i), 4) if rets_i else None,
+                "new_high": sum(1 for r in items if r.get("new_high")),
+                "amount_share": _clean(amt / total_amt, 4) if total_amt else None,
+                "volume_ratio": _clean(amt / amt20, 2) if (n_days == 1 and amt20) else None,
+                "top_etfs": [{"code": r["code"], "name": r["name"], "ret": r["ret"]}
+                             for r in top],
+            }
+
+        detail["leaders"] = [_pack(g) for g in group_stats[:3]]
+        detail["laggards"] = ([_pack(group_stats[-1])]
+                              + ([_pack(group_stats[-2])] if len(group_stats) >= 2 and group_stats[-2] is not group_stats[0] else []))
+
+        # 结构特征
+        sh = next((ix for ix in (indices or []) if ix["name"] == "上证指数"), None)
+        sh_ret = sh["ret"] if sh else None
+        outperform = sum(1 for gs in group_stats
+                         if gs["median"] is not None and sh_ret is not None and gs["median"] >= sh_ret)
+        all_rets = sorted(r["ret"] for r in valid)
+        structure_parts = []
+        if len(all_rets) >= 10:
+            p10, p90 = all_rets[int(len(all_rets) * 0.10)], all_rets[int(len(all_rets) * 0.90) - 1]
+            structure_parts.append(
+                f"全池收益从 10 分位 {pct(p10)} 到 90 分位 {pct(p90)}，"
+                f"极差 {(p90 - p10) * 100:.1f} 个百分点"
+                + ("（分化显著，结构重于指数）" if (p90 - p10) >= 0.05 else "（分化有限）"))
+        if sh_ret is not None:
+            structure_parts.append(
+                f"{outperform}/{len(group_stats)} 个板块中位收益跑赢上证指数（{pct(sh_ret)}）")
+        nh_by_group = sorted(((gs["group"],
+                               sum(1 for r in by_group.get(gs["group"], []) if r.get("new_high")))
+                              for gs in group_stats), key=lambda x: -x[1])
+        if kpi["new_high"] and nh_by_group and nh_by_group[0][1]:
+            structure_parts.append(
+                f"创新高 {kpi['new_high']} 只主要集中于 {nh_by_group[0][0]}（{nh_by_group[0][1]} 只）")
+        detail["structure"] = "；".join(structure_parts) + "。" if structure_parts else None
     else:
         mainline = "区间内无可比收益数据。"
 
@@ -361,4 +417,4 @@ def _build_insight(label, kpi, group_stats, valid, n_days) -> dict:
         "tags": [f"上涨 {kpi['up']}", f"下跌 {kpi['down']}", f"平盘 {kpi['flat']}",
                  f"新高 {kpi['new_high']}", f"新低 {kpi['new_low']}"],
     }
-    return {"mainline": mainline, "cards": [breadth_card, momentum, radar]}
+    return {"mainline": mainline, "detail": detail, "cards": [breadth_card, momentum, radar]}

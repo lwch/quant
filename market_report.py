@@ -41,8 +41,19 @@ INDEX_DEFS = [
     ("中证1000", "000852.SH", "1.000852"),
     ("北证50", "899050.BJ", "0.899050"),
 ]
+# 风格轮动指数：国证风格系列（全指价值/成长 = 399371/399370）+ 大小盘宽基
+STYLE_DEFS = [
+    ("大盘价值", "399373.SZ", "0.399373"),
+    ("小盘成长", "399376.SZ", "0.399376"),
+    ("全指价值", "399371.SZ", "0.399371"),
+    ("全指成长", "399370.SZ", "0.399370"),
+    ("大盘成长", "399372.SZ", "0.399372"),
+    ("小盘价值", "399377.SZ", "0.399377"),
+    ("沪深300", "000300.SH", "1.000300"),
+    ("中证1000", "000852.SH", "1.000852"),
+]
 _EM_KLINE_URL = ("https://push2his.eastmoney.com/api/qt/stock/kline/get"
-                 "?secid={secid}&klt=101&fqt=1&lmt=80&end=20500101"
+                 "?secid={secid}&klt=101&fqt=1&lmt=260&end=20500101"
                  "&fields1=f1,f2,f3&fields2=f51,f53,f56")
 
 _IDX_TTL = 300
@@ -179,8 +190,9 @@ def _fetch_indices_raw() -> dict[str, dict | None]:
         except Exception:
             return secid, None
 
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        results = dict(ex.map(_one, [d[2] for d in INDEX_DEFS]))
+    secids = list(dict.fromkeys([d[2] for d in INDEX_DEFS + STYLE_DEFS]))
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        results = dict(ex.map(_one, secids))
 
     with _IDX_LOCK:
         _IDX_CACHE["raw"] = (time.time(), results)  # 全失败时读取端仅短缓存 30s
@@ -213,6 +225,104 @@ def _build_indices(n_days: int) -> list[dict]:
             "ma20_bias": _clean(close / ma20 - 1.0, 6) if ma20 else None,
         })
     return out
+
+
+_STYLE_CURVE_DAYS = {"daily": 25, "weekly": 60, "monthly": 120}
+_STYLE_FULL_SCALE = {1: 6.0, 5: 12.0, 20: 24.0}  # 平衡条主周期满量程（pct）
+
+
+def _build_style(period: str, n_days: int) -> dict:
+    """风格轮动：四象限风格卡、价值/成长与大盘/小盘相对强度、净值/RS 曲线。"""
+    raw = _fetch_indices_raw()
+    series = {}
+    for name, code, secid in STYLE_DEFS:
+        d = raw.get(secid)
+        if d and len(d["close"]) >= 2:
+            series[name] = d
+
+    def _ret(name: str, n: int) -> float | None:
+        d = series.get(name)
+        if not d:
+            return None
+        c = d["close"]
+        if len(c) <= n:
+            return None
+        return (c[-1] / c[-1 - n] - 1.0) * 100.0  # pct
+
+    def _card(name: str, code: str) -> dict:
+        d = series.get(name)
+        rets = {str(n): _clean(_ret(name, n), 2) for n in (1, 5, 20, 60, 120, 250)}
+        return {
+            "name": name, "code": code,
+            "close": _clean(d["close"][-1], 2) if d else None,
+            "main": rets.get(str(n_days)),
+            "rets": rets,
+        }
+
+    cards = [_card(n, c) for n, c, _ in STYLE_DEFS[:4]]
+
+    def _balance(a: str, b: str, mid_days: int, a_label: str, b_label: str) -> dict:
+        """相对收益平衡条：主周期差值 + 中期（120日）差值与方向判断。"""
+        ra, rb = _ret(a, n_days), _ret(b, n_days)
+        ma, mb = _ret(a, mid_days), _ret(b, mid_days)
+        main_diff = (ra - rb) if (ra is not None and rb is not None) else None
+        mid_diff = (ma - mb) if (ma is not None and mb is not None) else None
+        mid_tone = ("中期" + a_label + "主导" if mid_diff is not None and mid_diff >= 0
+                    else "中期" + b_label + "主导") if mid_diff is not None else "中期数据不足"
+        if main_diff is None:
+            cur_tone = "当期数据不足"
+        elif abs(main_diff) < 0.2:
+            cur_tone = "当期基本均衡"
+        else:
+            cur_tone = "当期" + (a_label if main_diff > 0 else b_label) + "占优"
+        if main_diff is not None and mid_diff is not None and main_diff * mid_diff < 0:
+            cur_tone += " / 阶段性反转"
+        return {
+            "a": a, "b": b, "a_label": a_label, "b_label": b_label,
+            "main_diff": _clean(main_diff, 2), "mid_diff": _clean(mid_diff, 2),
+            "mid_days": mid_days, "full_scale": _STYLE_FULL_SCALE.get(n_days, 20.0),
+            "mid_tone": mid_tone, "cur_tone": cur_tone,
+            "a_main": _clean(ra, 2), "b_main": _clean(rb, 2),
+            "a_mid": _clean(ma, 2), "b_mid": _clean(mb, 2),
+        }
+
+    val_growth = _balance("全指价值", "全指成长", 120, "价值", "成长")
+    large_small = _balance("沪深300", "中证1000", 120, "大盘", "小盘")
+
+    # 净值曲线：大盘价值 vs 小盘成长（起点=100），RS = 价值/成长×100
+    curve_days = _STYLE_CURVE_DAYS.get(period, 25)
+    dv, sg = series.get("大盘价值"), series.get("小盘成长")
+    dates, vnet, gnet, rs = [], [], [], []
+    if dv and sg and len(dv["dates"]) == len(sg["dates"]) and len(dv["close"]) > curve_days:
+        d_dates = dv["dates"][-1 - curve_days:]
+        v_close = dv["close"][-1 - curve_days:]
+        g_close = sg["close"][-1 - curve_days:]
+        v_base, g_base = v_close[0], g_close[0]
+        if v_base and g_base:
+            for dt, vc, gc in zip(d_dates, v_close, g_close):
+                v, g = vc / v_base * 100.0, gc / g_base * 100.0
+                dates.append(dt)
+                vnet.append(_clean(v, 2))
+                gnet.append(_clean(g, 2))
+                rs.append(_clean(v / g * 100.0, 2) if g else None)
+
+    # 国证四风格（大/小 × 价值/成长）当期强弱排序
+    _quad_names = ("大盘价值", "大盘成长", "小盘价值", "小盘成长")
+    quad = sorted(
+        [{"name": n, "code": c, "ret": _clean(_ret(n, n_days), 2)}
+         for n, c, _ in STYLE_DEFS if n in _quad_names and _ret(n, n_days) is not None],
+        key=lambda x: -x["ret"],
+    )
+
+    return {
+        "main_label": {1: "今日", 5: "近5日", 20: "近20日"}.get(n_days, f"近{n_days}日"),
+        "cards": cards,
+        "val_growth": val_growth,
+        "large_small": large_small,
+        "curve": {"days": curve_days, "dates": dates, "value_net": vnet,
+                  "growth_net": gnet, "rs": rs},
+        "quad": quad,
+    }
 
 
 def _clean(v, digits: int = 4):
@@ -360,6 +470,7 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
             for h in scan.get("hits", [])]
 
     indices = _build_indices(n_days)
+    style = _build_style(period, n_days)
     insight = _build_insight(label, kpi, group_stats, valid, n_days, indices)
 
     # 主力资金流：按报告周期切换主指标（日报=今日 / 周报=近5日 / 月报=近10日）
@@ -432,6 +543,7 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
         "pool": scan.get("pool", {}),
         "indices": indices,
         "turnover_total_yi": _clean(turnover_total, 1) if turnover_total else None,
+        "style": style,
         "flows": {
             "main_label": main_label,
             "sub_label": sub_label,

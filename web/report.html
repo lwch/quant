@@ -119,6 +119,25 @@ section{margin-top:22px}
 .mini-table th{color:var(--dim);font-weight:500}
 .mini-table td:first-child,.mini-table th:first-child{text-align:left}
 .mini-table .nmc{color:var(--txt)}
+.style-layout{display:grid;grid-template-columns:360px 1fr;gap:14px;align-items:start}
+.quad{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.qcard{background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:10px 11px}
+.qcard .qn{font-size:12px;font-weight:700;display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+.qcard .qn small{font-family:var(--mono);font-size:9px;color:var(--dim);font-weight:400}
+.qcard .qp{font-size:19px;font-weight:800;font-family:var(--mono);margin:4px 0 3px}
+.qcard .qm{font-size:10px;color:var(--muted);font-family:var(--mono);line-height:1.65}
+.balances{margin-top:10px;display:flex;flex-direction:column;gap:10px}
+.bal-t{font-size:11px;color:var(--muted);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.bal-t b{font-weight:600}
+.bal-track{height:9px;border-radius:5px;background:var(--panel3);position:relative;margin-top:5px;overflow:hidden}
+.bal-mid{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--border2)}
+.bal-fill{position:absolute;top:0;bottom:0;border-radius:4px}
+.chart-legend{display:flex;gap:12px;align-items:center;font-size:10px;color:var(--muted);flex-wrap:wrap}
+.chart-legend i{display:inline-block;width:14px;height:2px;margin-right:5px;vertical-align:middle}
+.scroll-y{max-height:240px;overflow-y:auto}
+.btn-mini{border:1px solid var(--border2);background:var(--panel2);color:var(--muted);border-radius:4px;
+  padding:3px 9px;font-size:11px;cursor:pointer;transition:.15s}
+.btn-mini.on{background:rgba(245,185,66,.14);border-color:var(--gold);color:var(--gold)}
 .kv{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px;gap:10px}
 .kv span{color:var(--muted);flex-shrink:0}
 .kv b{font-family:var(--mono);text-align:right}
@@ -167,6 +186,9 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .mainline{padding:11px 12px;gap:10px}
   .ml-tag{writing-mode:vertical-rl;letter-spacing:2px}
   .frow{grid-template-columns:50px 1fr 94px;gap:6px;font-size:11px}
+  .style-layout{grid-template-columns:1fr}
+  .qcard .qp{font-size:17px}
+  .chart-legend{gap:8px}
   .idx .val{font-size:18px}
   .tabs{gap:6px}
   .tab{max-width:none;padding:7px 0;font-size:12px}
@@ -208,7 +230,7 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
 
 <script>
 var PERIOD_TEXT = {daily:"日报", weekly:"周报", monthly:"月报"};
-var state = {period:"daily", data:null, heatMode:"top"};
+var state = {period:"daily", data:null, heatMode:"top", styleTable:false};
 var CACHE = {};
 
 function sgn(v,d){ return (v>0?"+":"") + Number(v).toFixed(d===undefined?2:d); }
@@ -429,6 +451,58 @@ function render(d, anchor){
     html += '</section>';
   }
 
+  // 3.6 风格轮动（参考终端页：强弱象限 + 相对收益平衡条 + 净值/RS 曲线）
+  if(d.style && d.style.cards && d.style.cards.length){
+    var st = d.style;
+    var sPct = function(v){ return v == null ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(2) + "%"; };
+    var sCls = function(v){ return v == null ? "flat" : v > 0.005 ? "up" : v < -0.005 ? "down" : "flat"; };
+    var pctPt = function(v){ return v == null ? "—" : Math.abs(v).toFixed(2) + " pct"; };
+    var balanceHtml = function(b){
+      var diff = b.main_diff;
+      var pos = diff != null && diff >= 0;
+      var half = diff == null ? 0 : Math.min(50, Math.abs(diff) / b.full_scale * 50);
+      var fill = pos
+        ? 'left:50%;width:' + half.toFixed(1) + '%;background:linear-gradient(90deg,rgba(255,77,94,.45),var(--up))'
+        : 'left:' + (50 - half).toFixed(1) + '%;width:' + half.toFixed(1) + '%;background:linear-gradient(270deg,rgba(20,195,142,.45),var(--down))';
+      var lead = diff == null ? "—" : (pos ? b.a_label : b.b_label);
+      var midLead = b.mid_diff == null ? "—" : (b.mid_diff >= 0 ? b.a_label : b.b_label);
+      return '<div><div class="bal-t"><span>' + b.a_label + ' ↔ ' + b.b_label
+        + ' <b class="' + (pos ? 'up' : 'down') + '">' + b.mid_tone + ' / ' + b.cur_tone + '</b></span>'
+        + '<span class="num">' + b.mid_days + '日：' + sPct(b.a_mid) + ' vs ' + sPct(b.b_mid) + '</span></div>'
+        + '<div class="bal-track"><div class="bal-fill" style="' + fill + '"></div><div class="bal-mid"></div></div>'
+        + '<div class="sec-note" style="margin-top:3px">' + st.main_label + ' ' + lead + '领先 '
+        + pctPt(diff) + '（条长按 ' + b.full_scale + 'pct 满量程）；中期 ' + b.mid_days + '日 ' + midLead
+        + '领先 ' + pctPt(b.mid_diff) + '</div></div>';
+    };
+    var cardHtml = st.cards.map(function(c){
+      var r = c.rets || {};
+      return '<div class="qcard"><div class="qn">' + c.name + ' <small>' + c.code + '</small></div>'
+        + '<div class="qp ' + sCls(c.main) + '">' + sPct(c.main) + '</div>'
+        + '<div class="qm">收盘 ' + (c.close == null ? "—" : c.close.toFixed(2))
+        + ' · 120日 <b class="' + sCls(r["120"]) + '">' + sPct(r["120"]) + '</b><br>'
+        + '5日 ' + sPct(r["5"]) + ' · 20日 ' + sPct(r["20"]) + ' · 60日 ' + sPct(r["60"]) + '</div></div>';
+    }).join('');
+    html += '<section><div class="sec-hd"><div class="sec-title">风格轮动 · 强弱象限与相对收益</div>'
+      + '<div class="sec-note" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+      + '<span>国证风格系列＋沪深300/中证1000 · 卡片大字为「' + st.main_label + '」收益</span>'
+      + '<span style="display:inline-flex;gap:5px;flex-shrink:0">'
+      + '<button class="btn-mini' + (state.styleTable ? '' : ' on') + '" id="stChart">图</button>'
+      + '<button class="btn-mini' + (state.styleTable ? ' on' : '') + '" id="stTable">表</button></span></div></div>'
+      + '<div class="style-layout"><div class="card">'
+      + '<div style="font-size:11px;color:var(--dim);margin-bottom:8px">风格双核与价值/成长基准</div>'
+      + '<div class="quad">' + cardHtml + '</div>'
+      + '<div class="balances">' + balanceHtml(st.val_growth) + balanceHtml(st.large_small) + '</div></div>'
+      + '<div class="chart-box"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">'
+      + '<div style="font-size:12px;font-weight:700">大盘价值 vs 小盘成长 · 近 ' + st.curve.days + ' 个交易日净值（起点 = 100）</div>'
+      + '<div class="chart-legend"><span><i style="background:var(--up)"></i>大盘价值</span>'
+      + '<span><i style="background:var(--down)"></i>小盘成长</span>'
+      + '<span><i style="background:var(--gold);border-top:1px dashed var(--gold)"></i>RS = 价值/成长×100（右轴）</span></div></div>'
+      + '<div id="styleChart" class="svg-holder" style="display:' + (state.styleTable ? 'none' : 'block') + '"></div>'
+      + '<div id="styleTable" class="scroll-y" style="display:' + (state.styleTable ? 'block' : 'none') + '"></div>'
+      + '<div class="sec-note" id="styleNote" style="margin-top:6px"></div></div></div>'
+      + '<div class="sec-note" id="styleFoot" style="margin-top:8px"></div></section>';
+  }
+
   // 4. 雷达状态 + 成交额
   html += '<section><div class="sec-hd"><div class="sec-title">牛市雷达 · 年线信号</div>'
     + '<div class="sec-note">口径：前复权收盘 vs 260 日年线，|偏离|≤3% 计入命中</div></div>'
@@ -486,6 +560,7 @@ function render(d, anchor){
 
   renderHeat(d, maxAbs);
   renderTrend(d);
+  renderStyle(d);
   document.getElementById("hTop").onclick = function(){ state.heatMode="top"; render(d); };
   document.getElementById("hAll").onclick = function(){ state.heatMode="all"; render(d); };
   if(anchor) restoreAnchor(anchor);
@@ -567,6 +642,97 @@ function renderTrend(d){
   });
   svg.push('</svg>');
   document.getElementById("trendSvg").innerHTML = svg.join("");
+}
+
+function renderStyle(d){
+  var st = d && d.style;
+  var chartEl = document.getElementById("styleChart");
+  var tableEl = document.getElementById("styleTable");
+  var noteEl = document.getElementById("styleNote");
+  var footEl = document.getElementById("styleFoot");
+  if(!st || !chartEl || !tableEl) return;
+  var cv = st.curve || {}, dates = cv.dates || [], vnet = cv.value_net || [], gnet = cv.growth_net || [], rs = cv.rs || [];
+  var sPct = function(v){ return v == null ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(2) + "%"; };
+  var sCls = function(v){ return v == null ? "flat" : v > 0.005 ? "up" : v < -0.005 ? "down" : "flat"; };
+
+  // 图 / 表切换
+  var chartBtn = document.getElementById("stChart"), tableBtn = document.getElementById("stTable");
+  function syncView(){
+    chartEl.style.display = state.styleTable ? "none" : "block";
+    tableEl.style.display = state.styleTable ? "block" : "none";
+    if(chartBtn) chartBtn.classList.toggle("on", !state.styleTable);
+    if(tableBtn) tableBtn.classList.toggle("on", !!state.styleTable);
+  }
+  if(chartBtn) chartBtn.onclick = function(){ state.styleTable = false; syncView(); };
+  if(tableBtn) tableBtn.onclick = function(){ state.styleTable = true; syncView(); };
+  syncView();
+
+  // 表格（倒序，最新在前）
+  var t = '<table class="mini-table"><thead><tr><th>日期</th><th>大盘价值净值</th><th>小盘成长净值</th><th>RS(价值/成长)</th></tr></thead><tbody>';
+  for(var i = dates.length - 1; i >= 0; i--){
+    t += '<tr><td>' + dates[i] + '</td><td>' + (vnet[i] == null ? "—" : vnet[i].toFixed(2))
+      + '</td><td>' + (gnet[i] == null ? "—" : gnet[i].toFixed(2))
+      + '</td><td>' + (rs[i] == null ? "—" : rs[i].toFixed(2)) + '</td></tr>';
+  }
+  tableEl.innerHTML = t + '</tbody></table>';
+
+  // 曲线 SVG：左轴净值、右轴 RS
+  if(!dates.length){ chartEl.innerHTML = ""; }
+  else{
+    var W = 700, H = 170, x0 = 42, x1 = W - 42, y0 = 12, y1 = H - 24;
+    var allNet = vnet.concat(gnet).filter(function(v){ return v != null; });
+    var lo = Math.min.apply(null, allNet), hi = Math.max.apply(null, allNet);
+    var pad = Math.max(2, (hi - lo) * 0.12); lo -= pad; hi += pad;
+    var rsVals = rs.filter(function(v){ return v != null; });
+    var rlo = Math.min.apply(null, rsVals), rhi = Math.max.apply(null, rsVals);
+    var rpad = Math.max(1, (rhi - rlo) * 0.15); rlo -= rpad; rhi += rpad;
+    var px = function(i){ return x0 + (x1 - x0) * i / Math.max(1, dates.length - 1); };
+    var py = function(v){ return y1 - (y1 - y0) * (v - lo) / (hi - lo || 1); };
+    var ry = function(v){ return y1 - (y1 - y0) * (v - rlo) / (rhi - rlo || 1); };
+    var svg = ['<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">'];
+    [lo, 100, hi].forEach(function(g){
+      var yy = py(g);
+      svg.push('<line x1="' + x0 + '" y1="' + yy.toFixed(1) + '" x2="' + x1 + '" y2="' + yy.toFixed(1)
+        + '" stroke="#1e2b40" stroke-width="1" stroke-dasharray="3 3"/>');
+      svg.push('<text x="' + (x0 - 4) + '" y="' + (yy + 3).toFixed(1) + '" fill="#62748f" font-size="9" text-anchor="end" font-family="monospace">' + g.toFixed(0) + '</text>');
+    });
+    [rlo, rhi].forEach(function(g){
+      svg.push('<text x="' + (x1 + 4) + '" y="' + (ry(g) + 3).toFixed(1) + '" fill="#f5b942" font-size="9" text-anchor="start" font-family="monospace">' + g.toFixed(0) + '</text>');
+    });
+    var ptsV = vnet.map(function(v,i){ return v == null ? null : px(i).toFixed(1) + "," + py(v).toFixed(1); }).filter(Boolean).join(" ");
+    var ptsG = gnet.map(function(v,i){ return v == null ? null : px(i).toFixed(1) + "," + py(v).toFixed(1); }).filter(Boolean).join(" ");
+    var ptsR = rs.map(function(v,i){ return v == null ? null : px(i).toFixed(1) + "," + ry(v).toFixed(1); }).filter(Boolean).join(" ");
+    if(ptsR) svg.push('<polyline points="' + ptsR + '" fill="none" stroke="#f5b942" stroke-width="1.5" stroke-dasharray="5 3" opacity=".85"/>');
+    if(ptsV) svg.push('<polyline points="' + ptsV + '" fill="none" stroke="#ff4d5e" stroke-width="2"/>');
+    if(ptsG) svg.push('<polyline points="' + ptsG + '" fill="none" stroke="#14c38e" stroke-width="2"/>');
+    var step = Math.max(1, Math.ceil(dates.length / 6));
+    dates.forEach(function(dt,i){
+      if(i % step !== 0 && i !== dates.length - 1) return;
+      svg.push('<text x="' + px(i).toFixed(1) + '" y="' + (H - 6) + '" fill="#62748f" font-size="9" text-anchor="middle" font-family="monospace">' + dt.slice(5) + '</text>');
+    });
+    svg.push('</svg>');
+    chartEl.innerHTML = svg.join("");
+  }
+
+  // 曲线注脚 + 四风格排序
+  if(noteEl && rs.length){
+    var r0 = rs[0], r1 = rs[rs.length - 1];
+    var vCum = vnet.length ? vnet[vnet.length - 1] - 100 : null;
+    var gCum = gnet.length ? gnet[gnet.length - 1] - 100 : null;
+    noteEl.innerHTML = 'RS 由 ' + r0.toFixed(2) + ' 变化至 <b class="num ' + sCls(r1 - r0) + '">' + r1.toFixed(2)
+      + '</b>（' + (r1 - r0 >= 0 ? "+" : "") + (r1 - r0).toFixed(2) + '）；近 ' + cv.days + ' 日累计大盘价值 '
+      + '<b class="num ' + sCls(vCum) + '">' + sPct(vCum) + '</b> vs 小盘成长 '
+      + '<b class="num ' + sCls(gCum) + '">' + sPct(gCum) + '</b>。净值由国证风格收盘价累乘计算。';
+  }
+  if(footEl && st.quad && st.quad.length){
+    var q = st.quad;
+    footEl.innerHTML = st.main_label + ' 国证四风格：' + q.map(function(x){
+      return x.name + ' <b class="' + sCls(x.ret) + '">' + sPct(x.ret) + '</b>';
+    }).join(' &gt; ') + '。中期 120 日：' + st.val_growth.mid_tone + '（全指价值 '
+      + sPct(st.val_growth.a_mid) + ' vs 全指成长 ' + sPct(st.val_growth.b_mid) + '），'
+      + st.large_small.mid_tone + '（沪深300 ' + sPct(st.large_small.a_mid) + ' vs 中证1000 '
+      + sPct(st.large_small.b_mid) + '）。';
+  }
 }
 
 document.querySelectorAll(".tab").forEach(function(t){

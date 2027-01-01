@@ -1,7 +1,7 @@
 """区间涨跌报告（日报 / 周报 / 月报）。
 
 基于牛市雷达观察池（全市场 ETF 近 20 日成交额前 200，前复权）自动生成：
-区间涨跌统计、热力网格、板块排行、市场广度趋势、牛市雷达状态与规则化研判。
+区间涨跌统计、热力网格、板块排行、市场广度趋势、牛市雷达状态与轮动研判。
 历史行情复用 bull_radar 缓存（scan 结果含近 120 日收盘序列），生成约 1 秒。
 """
 from __future__ import annotations
@@ -544,6 +544,21 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
     flow_top_out = [{"code": r["code"], "name": r["name"], "group": r["group"],
                      "main_yi": _clean(r["flow_main"] / 1e8, 2), "ret": r["ret"]}
                     for r in reversed(_flow_sorted[-8:])]
+    flows_report = {
+        "main_label": main_label,
+        "sub_label": sub_label,
+        "degraded": flow_degraded,
+        "pool_main_yi": _clean(pool_flow_main / 1e8, 1),
+        "pool_sub_yi": _clean(pool_flow_sub / 1e8, 1) if has_sub else None,
+        "matched": len(flow_rows),
+        "source": flow_source,
+        "groups": flow_groups,
+        "top_in": flow_top_in,
+        "top_out": flow_top_out,
+    }
+    rotation = _build_rotation(period, n_days, label, kpi, group_stats, valid,
+                               indices, style, flows_report)
+
     turnover_total = None
     for idx in indices:
         if idx["name"] in ("上证指数", "深证成指") and idx["amount_yi"] is not None:
@@ -561,18 +576,7 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
         "indices": indices,
         "turnover_total_yi": _clean(turnover_total, 1) if turnover_total else None,
         "style": style,
-        "flows": {
-            "main_label": main_label,
-            "sub_label": sub_label,
-            "degraded": flow_degraded,
-            "pool_main_yi": _clean(pool_flow_main / 1e8, 1),
-            "pool_sub_yi": _clean(pool_flow_sub / 1e8, 1) if has_sub else None,
-            "matched": len(flow_rows),
-            "source": flow_source,
-            "groups": flow_groups,
-            "top_in": flow_top_in,
-            "top_out": flow_top_out,
-        },
+        "flows": flows_report,
         "kpi": kpi,
         "groups": group_stats,
         "tiles": tiles,
@@ -589,6 +593,7 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
         "amount_metric": "当日成交额" if period == "daily" else "近20日日均成交额",
         "hits": hits,
         "insight": insight,
+        "rotation": rotation,
     }
 
     with _CACHE_LOCK:
@@ -598,25 +603,8 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
 
 def _build_insight(label, kpi, group_stats, valid, n_days, indices=None,
                    flow_by_group=None, main_label=None) -> dict:
-    """规则化研判文案：主线 / 广度 / 动量 / 雷达。detail 提供主线结构化明细。"""
+    """主线概括与结构化明细（供主线区块使用）。"""
     pct = lambda v: "—" if v is None else f"{float(v) * 100:+.2f}%"  # noqa: E731
-
-    # 广度
-    up_ratio = kpi["up_ratio"]
-    if up_ratio is None:
-        tone, breadth = "neutral", "样本不足，暂无法评估广度。"
-    elif up_ratio >= 0.65:
-        tone = "bullish"
-        breadth = (f"普涨行情：{kpi['up']} 涨 / {kpi['down']} 跌（占比 {up_ratio:.0%}），"
-                   f"全池平均 {pct(kpi['mean'])}。")
-    elif up_ratio <= 0.35:
-        tone = "bearish"
-        breadth = (f"普跌行情：{kpi['up']} 涨 / {kpi['down']} 跌（仅 {up_ratio:.0%} 上涨），"
-                   f"全池平均 {pct(kpi['mean'])}，注意风险。")
-    else:
-        tone = "neutral"
-        breadth = (f"分化行情：{kpi['up']} 涨 / {kpi['down']} 跌（占比 {up_ratio:.0%}），"
-                   f"平均 {pct(kpi['mean'])}、中位数 {pct(kpi['median'])}，结构重于指数。")
 
     # 动量主线（headline 概括 + detail 结构化明细）
     detail: dict = {}
@@ -700,32 +688,391 @@ def _build_insight(label, kpi, group_stats, valid, n_days, indices=None,
     else:
         mainline = "区间内无可比收益数据。"
 
-    best = kpi.get("best")
-    worst = kpi.get("worst")
-    momentum = {
-        "tone": "bullish" if kpi["new_high"] >= 20 else ("neutral" if kpi["new_high"] >= 5 else "bearish"),
-        "title": "动量与新高" if n_days == 1 else "动量与区间新高",
-        "body": (f"创{n_days}日新高 <b>{kpi['new_high']}</b> 只 / 创新低 <b>{kpi['new_low']}</b> 只。"
-                 + (f"区间最强 <b>{best['name']}</b> {pct(best['ret'])}。" if best else "")
-                 + (f"区间最弱 {worst['name']} {pct(worst['ret'])}。" if worst else "")),
-    }
+    return {"mainline": mainline, "detail": detail}
 
-    # 牛市雷达
-    above_ratio = (kpi["above_ma260"] / kpi["valid"]) if kpi["valid"] else None
-    radar = {
-        "tone": "bullish" if (above_ratio or 0) >= 0.5 else "bearish",
-        "title": "牛市雷达 · 年线状态",
-        "body": (f"年线上方 <b>{kpi['above_ma260']}</b> / 下方 <b>{kpi['below_ma260']}</b>"
-                 + (f"（占比 {above_ratio:.0%}）" if above_ratio is not None else "")
-                 + f"，距年线中位偏离 {pct(kpi['bias_median'])}。"
-                 + f"即将上穿 <b>{kpi['status_counts'].get('below_approaching', 0)}</b> 只、"
-                 + f"刚站上年线 <b>{kpi['status_counts'].get('just_above', 0)}</b> 只；"
-                 + f"本期命中（|偏离|≤3%）<b>{kpi['hit_count']}</b> 只。"),
-    }
 
-    breadth_card = {
-        "tone": tone, "title": "市场广度", "body": breadth,
-        "tags": [f"上涨 {kpi['up']}", f"下跌 {kpi['down']}", f"平盘 {kpi['flat']}",
-                 f"新高 {kpi['new_high']}", f"新低 {kpi['new_low']}"],
+_VALUE_KW = ("银行", "红利", "价值", "国企", "电力", "煤炭", "运营商", "保险", "交运", "公用")
+_GROWTH_KW = ("科技", "半导体", "芯片", "AI", "人工智能", "成长", "新能源", "医药",
+              "创新药", "计算机", "软件", "通信", "电子", "军工", "机器人", "电池", "光伏")
+
+
+def _build_rotation(period: str, n_days: int, label: str, kpi: dict,
+                    group_stats: list[dict], valid: list[dict], indices: list[dict],
+                    style: dict, flows: dict) -> dict:
+    """轮动研判：区间收益 × 主力资金 × 风格象限交叉统计的条件化配置排序。"""
+
+    def _cls(v):
+        return "up" if (v is not None and v >= 0) else "down"
+
+    def _fp(v):
+        return "—" if v is None else f"{float(v) * 100:+.2f}%"
+
+    def _sp(v):
+        return "—" if v is None else f"{float(v):+.2f}%"
+
+    def _yi(v):
+        return "—" if v is None else f"{float(v):+.2f} 亿"
+
+    def _b(cls, txt):
+        return f'<b class="{cls}">{txt}</b>'
+
+    def _pct_b(v):
+        return _b(_cls(v), _fp(v))
+
+    def _yi_b(v):
+        return _b(_cls(v), _yi(v))
+
+    def _tag(kind, text):
+        return {"kind": kind, "text": text}
+
+    flows = flows or {}
+    style = style or {}
+    main_label = flows.get("main_label") or "今日"
+    sub_label = flows.get("sub_label")
+    flow_scope = "全单净流入" if flows.get("source") == "sina" else "超大单+大单"
+    pool_main = flows.get("pool_main_yi")
+    fg_by_group = {fg["group"]: fg for fg in flows.get("groups", [])}
+    vg = style.get("val_growth") or {}
+    ls = style.get("large_small") or {}
+    quad = style.get("quad") or []
+    rs = (style.get("curve") or {}).get("rs") or []
+    rs_delta = (_clean(rs[-1] - rs[0], 2)
+                if len(rs) >= 2 and rs[0] is not None and rs[-1] is not None else None)
+
+    # 板块结构化指标（收益质量 / 量能 / 广度 / 资金）
+    by_group: dict[str, list[dict]] = {}
+    for r in valid:
+        by_group.setdefault(r["group"], []).append(r)
+    amount_key = "amount_today" if n_days == 1 else "amount_20d"
+    total_amt = sum(r.get(amount_key) or 0 for r in valid)
+    ginfo: dict[str, dict] = {}
+    for gs in group_stats:
+        items = by_group.get(gs["group"], [])
+        rets = [r["ret"] for r in items]
+        amt = sum(r.get(amount_key) or 0 for r in items)
+        amt20 = sum(r.get("amount_20d") or 0 for r in items)
+        fg = fg_by_group.get(gs["group"], {})
+        srt = sorted(items, key=lambda x: -x["ret"])
+        above = sum(1 for r in items if r.get("bias") is not None and r["bias"] >= 0)
+        ginfo[gs["group"]] = {
+            "group": gs["group"], "count": len(items), "up": gs["up"], "down": gs["down"],
+            "median": gs["median"], "mean": gs["mean"],
+            "spread": (max(rets) - min(rets)) if rets else None,
+            "new_high": sum(1 for r in items if r.get("new_high")),
+            "new_low": sum(1 for r in items if r.get("new_low")),
+            "amount_share": (amt / total_amt) if total_amt else None,
+            "volume_ratio": (amt / amt20) if (n_days == 1 and amt20) else None,
+            "above_ratio": (above / len(items)) if items else None,
+            "flow_main_yi": fg.get("main_yi"), "flow_sub_yi": fg.get("sub_yi"),
+            "top2": srt[:2], "bottom2": list(reversed(srt[-2:])) if srt else [],
+        }
+    flow_ranked = sorted([g for g in ginfo.values() if g["flow_main_yi"] is not None],
+                         key=lambda x: -x["flow_main_yi"])
+    flow_rank = {g["group"]: i + 1 for i, g in enumerate(flow_ranked)}
+    ret_rank = {g["group"]: i + 1 for i, g in enumerate(group_stats)}
+
+    def _g_stats(g):
+        win = f"（胜率 {g['up'] / g['count']:.0%}）" if g["count"] else ""
+        seg = [f"中位 {_pct_b(g['median'])}、均值 {_pct_b(g['mean'])}，{g['up']} 涨 {g['down']} 跌{win}"]
+        if g["spread"] is not None:
+            seg.append(f"组内首尾极差 {g['spread'] * 100:.1f} 个百分点")
+        if g["amount_share"] is not None:
+            seg.append(f"占观察池成交额 {g['amount_share']:.1%}")
+        if g["volume_ratio"] is not None:
+            seg.append(f"当日量能 {g['volume_ratio']:.2f} 倍（20 日均额基准）")
+        if g["new_high"] or g["new_low"]:
+            seg.append(f"创新高 {g['new_high']} 只 / 创新低 {g['new_low']} 只")
+        if g["above_ratio"] is not None:
+            seg.append(f"年线上方占比 {g['above_ratio']:.0%}")
+        return "；".join(seg) + "。"
+
+    def _g_leaders(g):
+        return "、".join(f"{r['name']} {_pct_b(r['ret'])}" for r in g["top2"])
+
+    def _g_laggards(g):
+        return "、".join(f"{r['name']} {_pct_b(r['ret'])}" for r in g["bottom2"])
+
+    def _g_flow(g):
+        f = g["flow_main_yi"]
+        if f is None:
+            return f"{main_label}主力资金暂无覆盖。"
+        rk = flow_rank.get(g["group"])
+        s = (f"{main_label}主力{flow_scope} {_yi_b(f)}"
+             + (f"，居 {len(flow_ranked)} 个板块第 {rk} 位" if rk else ""))
+        if sub_label and g["flow_sub_yi"] is not None:
+            s += f"；{sub_label} {_yi_b(g['flow_sub_yi'])}"
+        if f > 0 and pool_main and pool_main > 0:
+            s += f"，占全池净流入 {f / pool_main:.1%}"
+        elif f < 0 and pool_main and pool_main < 0:
+            s += f"，占全池净流出 {f / pool_main:.1%}"
+        return s + "。"
+
+    # 候选：领涨主线 / 资金先行或次级轮动 / 弱势或资金撤离
+    lead = ginfo[group_stats[0]["group"]] if group_stats else None
+    alt = next((g for g in flow_ranked if g["group"] != (lead or {}).get("group")), None)
+    if alt is None and len(group_stats) > 1:
+        alt = ginfo[group_stats[1]["group"]]
+    chosen = {(lead or {}).get("group"), (alt or {}).get("group")}
+    weak = next((ginfo[gs["group"]] for gs in reversed(group_stats)
+                 if gs["group"] not in chosen), None)
+    if weak is None and flow_ranked:
+        weak = next((g for g in reversed(flow_ranked) if g["group"] not in chosen), None)
+
+    # 市场状态判定
+    all_rets = sorted(r["ret"] for r in valid)
+    p10 = all_rets[int(len(all_rets) * 0.10)] if len(all_rets) >= 10 else None
+    p90 = all_rets[int(len(all_rets) * 0.90) - 1] if len(all_rets) >= 10 else None
+    spread_all = (p90 - p10) if (p10 is not None and p90 is not None) else None
+    above_ratio = (kpi["above_ma260"] / kpi["valid"]) if kpi.get("valid") else None
+    up_ratio = kpi.get("up_ratio")
+    turnover = sum(ix.get("amount_yi") or 0 for ix in indices
+                   if ix["name"] in ("上证指数", "深证成指")) or None
+
+    style_bits = []
+    for d, a_lbl, b_lbl in ((vg.get("main_diff"), "价值", "成长"),
+                            (ls.get("main_diff"), "大盘", "小盘")):
+        if d is None:
+            continue
+        if abs(d) < 0.2:
+            style_bits.append(f"{a_lbl}/{b_lbl}均衡")
+        else:
+            style_bits.append(f"{a_lbl}占优" if d > 0 else f"{b_lbl}占优")
+    if up_ratio is None:
+        tone, state_word, rating = "n", "样本不足", "中性"
+    elif up_ratio >= 0.65:
+        tone, state_word, rating = "ow", "普涨 / 风险偏好回升", "偏强"
+    elif up_ratio <= 0.35:
+        tone, state_word, rating = "uw", "普跌 / 防御占优", "偏弱"
+    else:
+        tone, state_word, rating = "n", "结构分化 / 精选主线", "中性"
+    state_title = state_word + (" · " + " / ".join(style_bits) if style_bits else "")
+
+    state_parts = []
+    if up_ratio is not None:
+        state_parts.append(
+            f"{label}观察池 {kpi['up']} 涨 / {kpi['down']} 跌 / {kpi['flat']} 平，"
+            f"上涨占比 {_b(_cls(up_ratio - 0.5), f'{up_ratio:.0%}')}，"
+            f"平均 {_pct_b(kpi.get('mean'))}、中位 {_pct_b(kpi.get('median'))}")
+    else:
+        state_parts.append("本期可比标的不足，广度与收益分布暂无法评估")
+    if spread_all is not None:
+        state_parts.append(
+            f"全池收益 10→90 分位为 {_fp(p10)} 至 {_fp(p90)}，极差 {spread_all * 100:.1f} 个百分点"
+            + ("（分化显著，结构配置优先于指数择时）" if spread_all >= 0.05 else "（分化有限，指数方向权重更高）"))
+    state_parts.append(
+        f"创新高 <b>{kpi['new_high']}</b> 只 / 创新低 <b>{kpi['new_low']}</b> 只，"
+        f"年线上方 {kpi['above_ma260']}/{kpi['valid']}"
+        + (f"（{above_ratio:.0%}）" if above_ratio is not None else "")
+        + f"，距年线中位偏离 {_pct_b(kpi.get('bias_median'))}")
+    if turnover:
+        state_parts.append(f"两市合计成交额 {turnover:,.0f} 亿")
+    if pool_main is not None:
+        state_parts.append(
+            f"{main_label}全池主力净流入 {_yi_b(pool_main)}（{flow_scope}口径，{flows.get('matched', 0)} 只覆盖）")
+    state_body = "；".join(state_parts) + "。"
+
+    watch_parts = []
+    if group_stats:
+        lag = ginfo[group_stats[-1]["group"]]
+        watch_parts.append(f"垫底板块 <b>{lag['group']}</b> 中位 {_pct_b(lag['median'])}"
+                           + (f"、{main_label}主力 {_yi_b(lag['flow_main_yi'])}"
+                              if lag["flow_main_yi"] is not None else ""))
+    if flow_ranked and flow_ranked[-1]["flow_main_yi"] is not None and flow_ranked[-1]["flow_main_yi"] < 0:
+        wf = flow_ranked[-1]
+        watch_parts.append(f"资金流出首位 <b>{wf['group']}</b> {_yi_b(wf['flow_main_yi'])}")
+    if above_ratio is not None and above_ratio < 0.5:
+        watch_parts.append(f"年线下方标的占比 {1 - above_ratio:.0%}，趋势修复尚未完成")
+    if up_ratio is not None and pool_main is not None and up_ratio >= 0.6 and pool_main < 0:
+        watch_parts.append("上涨广度与主力资金背离，需防冲高回落")
+    if kpi.get("new_low", 0) >= 10:
+        watch_parts.append(f"创新低 {kpi['new_low']} 只，弱势尾部仍未出清")
+    watch = "；".join(watch_parts) + "。" if watch_parts else "暂无显著结构风险信号。"
+
+    # 风格 × 板块交叉验证
+    quad_txt = " &gt; ".join(
+        f"{q['name']} {_b(_cls(q['ret']), _sp(q['ret']))}" for q in quad) if quad else "数据不足"
+    cross_parts = []
+    if quad:
+        cross_parts.append(f"国证四风格当期强弱：{quad_txt}，最强象限为 <b>{quad[0]['name']}</b>。")
+    for bd, lbl in ((vg, "价值/成长"), (ls, "大盘/小盘")):
+        if bd.get("main_diff") is None:
+            continue
+        mid = bd.get("mid_diff")
+        txt = (f"{lbl}当期 {_b(_cls(bd['main_diff']), f'{bd['main_diff']:+.2f} pct')}"
+               + (f"（{bd['a_main']:+.2f}% vs {bd['b_main']:+.2f}%）"
+                  if bd.get("a_main") is not None and bd.get("b_main") is not None else "")
+               + f"；中期 {bd.get('mid_days', 120)} 日 "
+               + (_b(_cls(mid), f"{mid:+.2f} pct") if mid is not None else "—")
+               + (f"，{bd['mid_tone']}" if bd.get("mid_tone") else ""))
+        if "反转" in (bd.get("cur_tone") or ""):
+            txt += "，<b>出现阶段性反转</b>"
+        cross_parts.append(txt + "。")
+    if rs_delta is not None:
+        cross_parts.append(
+            f"大盘价值/小盘成长 RS 由 {rs[0]:.2f} 变动至 {rs[-1]:.2f}"
+            f"（{_b(_cls(rs_delta), f'{rs_delta:+.2f}')}），"
+            + ("价值端相对强度抬升" if rs_delta > 0 else "成长端相对强度抬升") + "。")
+    if lead and vg.get("main_diff") is not None:
+        g = lead["group"]
+        is_val = any(k in g for k in _VALUE_KW)
+        is_gro = any(k in g for k in _GROWTH_KW)
+        if is_val or is_gro:
+            aligned = (is_val and vg["main_diff"] > 0) or (is_gro and vg["main_diff"] < 0)
+            cross_parts.append(
+                f"领涨板块 <b>{g}</b> 与当期{'价值' if is_val else '成长'}风格"
+                + ("<b>同向共振</b>，风格确认度较高。"
+                   if aligned else "<b>方向背离</b>，更依赖板块自身资金与广度，需防风格回摆。"))
+        else:
+            cross_parts.append(
+                f"领涨板块 <b>{g}</b> 属宽基/主题型分组，与价值—成长风格并非线性对应，"
+                "以组内资金与广度确认优先级。")
+    style_check = "".join(cross_parts)
+
+    # 配置排序卡：超配 / 标配 / 低配
+    views: list[dict] = []
+    if lead:
+        f = lead["flow_main_yi"]
+        rk = flow_rank.get(lead["group"])
+        resonance = f is not None and f > 0 and (rk is not None and rk <= 3)
+        title = f"① {lead['group']} · {'动量资金共振' if resonance else '领涨主线'}"
+        body = [f"<b>{lead['group']}</b> 为当期收益龙头：{_g_stats(lead)}"
+                f"代表标的 {_g_leaders(lead)}。"]
+        if f is not None:
+            body.append(f"资金面：{_g_flow(lead)}")
+        if resonance:
+            body.append("量价资金同向，主线确认度较高。")
+        elif f is None:
+            body.append("主力资金数据暂缺，价格领涨的持续性仍待资金面验证。")
+        elif f <= 0:
+            body.append("价格领先但主力资金未同步跟进，属价差驱动，持续性需资金验证。")
+        else:
+            body.append("收益居首但资金排名靠后，需观察后续增量承接。")
+        risk = []
+        if lead["spread"] is not None and lead["spread"] >= 0.05:
+            risk.append(f"组内首尾分化 {lead['spread'] * 100:.1f} 个百分点，回避高位补涨、优选核心标的")
+        if lead["volume_ratio"] is not None and lead["volume_ratio"] < 0.95:
+            risk.append(f"当日量能 {lead['volume_ratio']:.2f} 倍，缩量推进持续性待验证")
+        if f is not None and f <= 0:
+            risk.append(f"{main_label}主力净流出 {_yi(f)}，涨势缺乏资金背书")
+        if not risk:
+            risk.append("短期涨幅与资金集中度偏高，以回踩分批而非追高执行")
+        body.append("克制边界：" + "；".join(risk) + "。")
+        tags = [_tag("drv", f"收益 · 中位 {_fp(lead['median'])}")]
+        if f is not None:
+            tags.append(_tag("drv" if f > 0 else "rsk", f"资金 · {main_label} {_yi(f)}"))
+        if lead["volume_ratio"] is not None:
+            tags.append(_tag("drv" if lead["volume_ratio"] >= 1 else "rsk",
+                             f"量能 · {lead['volume_ratio']:.2f} 倍"))
+        if lead["new_high"]:
+            tags.append(_tag("drv", f"新高 · {lead['new_high']} 只"))
+        for r in risk[:2]:
+            tags.append(_tag("rsk", r.split("，")[0][:26]))
+        views.append({
+            "cls": "ow", "rating": "超配 OW", "title": title,
+            "body": "".join(body), "tags": tags,
+            "trigger": (f"<b>下调条件：</b>{lead['group']}{main_label}主力资金转负且板块中位收益回落至 0 以下，"
+                        "或组内上涨占比跌破 40%、当期占优风格相对强度转弱，则降回标配。"),
+        })
+
+    if alt:
+        f = alt["flow_main_yi"]
+        rk = flow_rank.get(alt["group"])
+        rr = ret_rank.get(alt["group"])
+        flow_first = rk == 1 and rr is not None and rr > 1
+        title = f"② {alt['group']} · {'资金先行' if flow_first else '次级轮动'}"
+        body = [f"<b>{alt['group']}</b>：{_g_stats(alt)}代表标的 {_g_leaders(alt)}。"]
+        if f is not None:
+            body.append(f"资金面：{_g_flow(alt)}")
+        if f is None:
+            body.append(f"定位理由：收益列第 {rr}，但主力资金数据暂缺，仅作次级轮动观察，"
+                        "待资金与量能同步确认后再考虑上调。")
+        elif flow_first:
+            body.append(f"定位理由：主力资金居全板块首位但收益仅列第 {rr}，属资金先行、价格待确认的轮动候选；"
+                        "若后续量能与广度跟上，具备向主线切换的条件。")
+        elif f <= 0 or (rk is not None and rr is not None and rk > rr):
+            body.append(f"定位理由：收益（第 {rr}）领先于资金（第 {rk or '—'}），"
+                        "涨幅更多来自价格修复而非增量资金，以标配参与、不宜追高。")
+        else:
+            body.append(f"定位理由：收益（第 {rr}）与资金（第 {rk or '—'}）均处前列，"
+                        "可作为主线的次级接力方向，兼顾轮动扩散与回撤控制。")
+        tags = [_tag("drv", f"资金 · {main_label} {_yi(f)}") if f is not None else _tag("rsk", "资金覆盖不足")]
+        if rr is not None:
+            tags.append(_tag("drv", f"收益排名 · 第 {rr}"))
+        if alt["amount_share"] is not None:
+            tags.append(_tag("drv", f"成交占比 · {alt['amount_share']:.1%}"))
+        if alt["spread"] is not None and alt["spread"] >= 0.05:
+            tags.append(_tag("rsk", f"分化 · {alt['spread'] * 100:.1f} pct"))
+        if f is not None and f <= 0:
+            tags.append(_tag("rsk", "主力净流出"))
+        views.append({
+            "cls": "n", "rating": "标配 N", "title": title,
+            "body": "".join(body), "tags": tags,
+            "trigger": (f"<b>升级条件：</b>{alt['group']}{main_label}主力净流入保持板块前三且中位收益进入前二、"
+                        "组内上涨占比超 65%，则上调至超配；<b>降级条件：</b>资金转负或中位收益跌破全池中位，则转入低配观察。"),
+        })
+
+    if weak:
+        f = weak["flow_main_yi"]
+        ar = weak["above_ratio"]
+        title = f"③ {weak['group']} · {'资金撤离' if (f is not None and f < 0) else '弱势降权'}"
+        body = [f"<b>{weak['group']}</b>：{_g_stats(weak)}代表弱势标的 {_g_laggards(weak)}。"]
+        if f is not None:
+            body.append(f"资金面：{_g_flow(weak)}")
+        if f is not None and f > 0 and (weak["median"] or 0) < 0:
+            body.append("关键区分（价格弱势但资金逆势承接）：当期收益垫底而主力资金未同步撤离，"
+                        "属多空分歧位而非一致看空，宜等待价格止跌与广度修复后再评估回补。")
+        elif ar is not None and ar >= 0.6:
+            mid_txt = (f"且{vg.get('mid_tone')}，"
+                       if vg.get("mid_tone") else "")
+            body.append(f"关键区分（战术降权而非清仓）：组内仍有 {ar:.0%} 标的位于年线上方，"
+                        + mid_txt + "当期回落更偏向获利了结与资金再分配，保留观察底仓。")
+        else:
+            ar_txt = "数据不足" if ar is None else f"{ar:.0%}"
+            body.append(f"趋势判断：组内年线上方占比仅 {ar_txt}，价格与资金同步走弱，"
+                        "中期趋势已受损，降低暴露并等待右侧信号。")
+        tags = []
+        if f is not None:
+            tags.append(_tag("rsk" if f < 0 else "drv", f"资金 · {main_label} {_yi(f)}"))
+        tags.append(_tag("rsk", f"收益 · 中位 {_fp(weak['median'])}"))
+        if weak["new_low"]:
+            tags.append(_tag("rsk", f"新低 · {weak['new_low']} 只"))
+        if ar is not None and ar >= 0.6:
+            tags.append(_tag("drv", f"年线上方 · {ar:.0%}"))
+        views.append({
+            "cls": "uw", "rating": "低配 UW", "title": title,
+            "body": "".join(body), "tags": tags,
+            "trigger": (f"<b>回补条件：</b>{weak['group']}"
+                        + (f"{main_label}主力净流出收窄转正、" if f is not None and f < 0 else
+                           (f"{main_label}主力资金转为正流入、" if f is not None else "主力资金转为净流入、"))
+                        + "板块中位收益回到全池中位以上，且当期占优风格相对强度企稳，则回补至标配；"
+                        "若组内年线上方占比继续下滑且资金持续流出，则维持低配。"),
+        })
+
+    # 整体节奏与失效条件
+    top3 = sum(g["flow_main_yi"] for g in flow_ranked[:3] if g["flow_main_yi"] is not None)
+    conc = (top3 / pool_main) if (pool_main and pool_main > 0) else None
+    foot = [
+        f"市场状态判定：<b>{state_title}</b>（{rating}）。"
+        + (f"资金前 3 板块贡献全池净流入 {conc:.0%}，集中度偏高，主线扩散不足时易出现高低切换。"
+           if conc is not None else "")
+        + f"结构风险点：{watch}",
+        (f"整体失效条件：若{label}占优风格与领涨板块同时逆转、全池上涨占比跌破 35% 且主力资金连续净流出，"
+         "则以上超配 / 标配排序整体失效，应下调仓位并回到防守配置；"
+         "反之若上涨广度维持 65% 以上且资金净流入扩散至 3 个以上板块，可由精选主线转向均衡配置。"
+         "以上均为基于当期统计的条件化观察，不含消息面与机构观点，不构成投资建议。"),
+    ]
+    degraded = bool(flows.get("degraded") or flows.get("source") == "sina")
+    if degraded:
+        foot.insert(0, "口径提示：多日主力资金源暂不可用，本期资金指标已降级为当日全单净流入快照"
+                    "（非东财超大单+大单口径），与区间收益的周期不完全一致，请结合价格与广度交叉验证。")
+
+    return {
+        "state": {"title": state_title, "rating": rating, "cls": tone,
+                  "body": state_body, "watch": watch},
+        "views": views,
+        "style_check": style_check,
+        "foot": foot,
+        "meta": {"main_label": main_label, "sub_label": sub_label,
+                 "flow_scope": flow_scope, "period_label": label,
+                 "degraded": degraded},
     }
-    return {"mainline": mainline, "detail": detail, "cards": [breadth_card, momentum, radar]}

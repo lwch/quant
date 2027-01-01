@@ -161,6 +161,25 @@ section{margin-top:22px}
 .v-body b{color:var(--txt)}
 .v-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
 .tag{font-size:10px;padding:2px 7px;border-radius:3px;background:var(--panel3);border:1px solid var(--border2);color:var(--muted);font-family:var(--mono)}
+.tag.drv{color:var(--up);background:rgba(255,77,94,.09);border-color:rgba(255,77,94,.3)}
+.tag.rsk{color:var(--down);background:rgba(20,195,142,.09);border-color:rgba(20,195,142,.3)}
+.v-trig{margin-top:10px;padding:8px 10px;border-left:2px solid var(--gold);background:var(--panel2);
+  border-radius:0 4px 4px 0;font-size:11px;color:var(--muted);line-height:1.75}
+.v-trig b{color:var(--gold)}
+.rot-state{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:14px 16px;margin-bottom:12px}
+.rot-state .rs-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.rot-state .rs-title{font-size:14px;font-weight:700}
+.rot-state .rs-body{font-size:12px;color:#c8d4e6;line-height:1.9}
+.rot-state .rs-watch{margin-top:8px;font-size:11px;color:var(--muted);line-height:1.8}
+.rot-state .rs-watch b{color:var(--down)}
+.rot-state.ow .v-rating{color:var(--up);background:rgba(255,77,94,.12);border:1px solid rgba(255,77,94,.35)}
+.rot-state.n .v-rating{color:var(--gold);background:rgba(245,185,66,.12);border:1px solid rgba(245,185,66,.35)}
+.rot-state.uw .v-rating{color:var(--down);background:rgba(20,195,142,.12);border:1px solid rgba(20,195,142,.35)}
+.rot-block{margin-top:12px;padding:12px 14px;background:var(--panel);border:1px solid var(--border);border-radius:8px;
+  font-size:12px;color:#c8d4e6;line-height:1.9}
+.rot-block .rb-hd{font-size:12px;font-weight:700;color:var(--cyan);margin-bottom:6px}
+.rot-foot{margin-top:10px;font-size:11px;color:var(--muted);line-height:1.85}
+.rot-foot .rf-warn{color:var(--gold)}
 footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-size:11px;color:var(--dim);line-height:1.9}
 .disclaimer{margin-top:10px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--muted);font-size:11px}
 #status{padding:40px 0;text-align:center;color:var(--dim);font-size:13px}
@@ -541,21 +560,44 @@ function render(d, anchor){
   });
   html += '</tbody></table></div></div></section>';
 
-  // 5. 研判
-  html += '<section><div class="sec-hd"><div class="sec-title">规则化研判</div>'
-    + '<div class="sec-note">由统计指标自动生成，仅供参考</div></div><div class="views">';
-  d.insight.cards.forEach(function(card){
-    var c = card.tone === "bullish" ? "ow" : (card.tone === "bearish" ? "uw" : "n");
-    var rating = card.tone === "bullish" ? "偏强" : (card.tone === "bearish" ? "偏弱" : "中性");
-    html += '<div class="view ' + c + '"><div class="v-hd"><div class="v-title">' + card.title
-      + '</div><div class="v-rating">' + rating + '</div></div>'
-      + '<div class="v-body">' + card.body + '</div>';
-    if(card.tags && card.tags.length){
-      html += '<div class="v-tags">' + card.tags.map(function(t){ return '<span class="tag">' + t + '</span>'; }).join("") + '</div>';
+  // 5. 轮动研判
+  var rot = d.rotation || {};
+  var st = rot.state || {};
+  var stCls = st.cls === "ow" ? "ow" : (st.cls === "uw" ? "uw" : "n");
+  html += '<section><div class="sec-hd"><div class="sec-title">轮动研判 · 板块配置排序</div>'
+    + '<div class="sec-note">基于区间收益 / 主力资金 / 风格象限交叉统计的条件化判断，含驱动、风险与失效条件</div></div>';
+  if(st.title){
+    html += '<div class="rot-state ' + stCls + '"><div class="rs-hd"><div class="rs-title">市场状态判定：'
+      + st.title + '</div><div class="v-rating">' + (st.rating || "中性") + '</div></div>'
+      + '<div class="rs-body">' + (st.body || "") + '</div>'
+      + (st.watch ? '<div class="rs-watch"><b>结构风险点：</b>' + st.watch + '</div>' : '')
+      + '</div>';
+  }
+  html += '<div class="views">';
+  (rot.views || []).forEach(function(v){
+    html += '<div class="view ' + (v.cls || "n") + '"><div class="v-hd"><div class="v-title">' + v.title
+      + '</div><div class="v-rating">' + (v.rating || "") + '</div></div>'
+      + '<div class="v-body">' + (v.body || "") + '</div>';
+    if(v.tags && v.tags.length){
+      html += '<div class="v-tags">' + v.tags.map(function(t){
+        return '<span class="tag ' + (t.kind || "") + '">' + t.text + '</span>';
+      }).join("") + '</div>';
     }
+    if(v.trigger){ html += '<div class="v-trig">' + v.trigger + '</div>'; }
     html += '</div>';
   });
-  html += '</div></section>';
+  html += '</div>';
+  if(rot.style_check){
+    html += '<div class="rot-block"><div class="rb-hd">风格 × 板块交叉验证</div>' + rot.style_check + '</div>';
+  }
+  if(rot.foot && rot.foot.length){
+    var degraded = !!(rot.meta && rot.meta.degraded);
+    html += '<div class="rot-block"><div class="rb-hd">轮动节奏与整体失效条件</div>'
+      + rot.foot.map(function(f, i){
+          return '<div class="rot-foot' + (i === 0 && degraded ? ' rf-warn' : '') + '">' + f + '</div>';
+        }).join("") + '</div>';
+  }
+  html += '</section>';
 
   html += '<footer><div class="disclaimer">免责声明：本报告由系统基于前复权行情自动统计生成，仅供量化观察参考，不构成投资建议。'
     + '市场有风险，投资需谨慎。数据口径：观察池 = 全市场上市 ETF 按近 20 日日均成交额取前 200（剔除货币/债券等），'

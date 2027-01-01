@@ -200,7 +200,7 @@ a.nav:hover{border-color:var(--accent2)}
     <div class="controls">
       <div class="ctrl">
         <label for="autoTime">每日更新时间</label>
-        <input type="time" id="autoTime" value="21:10">
+        <input type="time" id="autoTime" value="18:10">
       </div>
       <div class="ctrl">
         <label>下次自动执行（服务本地时间）</label>
@@ -739,7 +739,7 @@ function loadBullSchedule(){
   return fetch('/api/scheduler',{cache:'no-store'}).then(function(r){return r.json();}).then(function(resp){
     if(!resp.success || !resp.data || !resp.data.bull) return;
     BULL_SCHED = resp.data.bull;
-    document.getElementById('autoTime').value = BULL_SCHED.time || '21:10';
+    document.getElementById('autoTime').value = BULL_SCHED.time || '18:10';
     document.getElementById('autoEnabled').checked = !!BULL_SCHED.enabled;
     document.getElementById('autoCatchUp').checked = !!BULL_SCHED.catch_up;
     renderBullSchedule();
@@ -763,7 +763,7 @@ function renderBullSchedule(){
   }).join('') : '';
 }
 function saveBullSchedule(){
-  var parts = (document.getElementById('autoTime').value || '21:10').split(':');
+  var parts = (document.getElementById('autoTime').value || '18:10').split(':');
   var body = {
     task: 'bull',
     enabled: document.getElementById('autoEnabled').checked,

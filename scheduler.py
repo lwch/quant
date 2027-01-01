@@ -5,7 +5,7 @@ scheduler.py - Web 服务内置的每日定时推送调度器
 每天固定时间执行两类任务：
   - signal（每日模拟信号）：调用 notify.send_daily_signal() 推送模拟盘信号（默认 21:00）
   - bull（牛市雷达日报）  ：调用 notify.send_bull_report() 刷新观察池与 200 只 ETF 日线，
-                            再按主页面微信配置推送牛市雷达日报（默认 21:10）
+                            再按主页面微信配置推送牛市雷达日报（默认 18:10）
 
 配置保存在 data/scheduler_config.json（权限 0600，不入库）；
 默认与 WECHAT_CONFIG_PATH 位于同一目录，因此 Docker Compose 下自动落在
@@ -48,7 +48,7 @@ DEFAULT_CONFIG = {
     "history": [],          # 最近 10 条执行记录
     # 任务二：牛市雷达每日自动更新数据 + 微信日报
     "bull_enabled": True,
-    "bull_hour": 21,
+    "bull_hour": 18,
     "bull_minute": 10,
     "bull_catch_up": True,
     "bull_last_run_at": None,

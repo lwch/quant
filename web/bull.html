@@ -610,7 +610,7 @@ function loadData(force){
   var startedAt = Date.now();
   btn.innerHTML = '<span class="spinner"></span>扫描中 0s';
   emptyBox.style.display = 'block';
-  emptyBox.textContent = '正在构建观察池并更新约 200 只 ETF 的行情与分红记录，首次运行或缓存过期约需 10~30 秒（分红增量刷新），请稍候…';
+  emptyBox.textContent = '正在构建观察池并更新约 200 只 ETF 的行情与分红记录，冷启动约 10~25 秒（服务启动时也会后台预热），请稍候…';
   SCAN_TIMER = setInterval(function(){
     var s = Math.floor((Date.now() - startedAt) / 1000);
     if(SCAN_CTRL){ btn.innerHTML = '<span class="spinner"></span>扫描中 '+s+'s'; }

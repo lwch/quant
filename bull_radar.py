@@ -20,6 +20,7 @@ bull_radar.py - 牛市雷达：筛选「当前收盘价在 260 日线附近」�
 
 from __future__ import annotations
 
+import ast
 import html as html_lib
 import json
 import re
@@ -52,15 +53,18 @@ SPLIT_DROP_LIMIT = 0.20
 SPLIT_UP_LIMIT = 0.25
 # 缓存口径版本：v2 起同时做份额折算与现金分红除息前复权（旧缓存自动重建）；
 # v3 起记录分红抓取状态，分红抓取失败的历史缓存不再被视为最新，下次扫描自动重试；
-# v4 起对分红记录做「除息日价格反应」校验，与行情不符的分红不再强行复权（避免假跳空）
-CACHE_VERSION = 4
+# v4 起对分红记录做「除息日价格反应」校验，与行情不符的分红不再强行复权（避免假跳空）；
+# v5 起分红主源切换为新浪 hfq.js 累计分红（快、并发友好），东财页面降级为按需兜底
+CACHE_VERSION = 5
 # 分红记录按 7 天增量刷新：每日扫描只重抓约 1/7 的标的，既能把新分红发现延迟控制在
 # 一周内，又避免「强制更新/每日日报」每次全量抓 200 个东财页面（约 20 秒且易被限流）
 DIVIDEND_TTL_DAYS = 7
 # 分红缓存格式版本：v2 起校验页面结构完整后才落盘；v3 起「无分红」必须由页面明确
-# 出现「暂无分红」确认（避免把被限流裁剪的空表存成无分红，如 159813）
-DIV_CACHE_VERSION = 3
+# 出现「暂无分红」确认（避免把被限流裁剪的空表存成无分红，如 159813）；
+# v4 起记录数据源（sina_hfq/eastmoney）与价格异常兜底检查时间
+DIV_CACHE_VERSION = 4
 DIVIDEND_URL = "https://fundf10.eastmoney.com/fhsp_{code}.html"
+SINA_HFQ_URL = "https://finance.sina.com.cn/realstock/company/{symbol}/hfq.js"
 _DIV_MEMO: dict[str, list[dict]] = {}
 # 分红接口连续失败的熔断保护：连续失败后 5 分钟内不再逐只重试（避免东财不可达时拖垮扫描）
 _DIV_FAIL_STREAK = 0
@@ -200,27 +204,113 @@ def _parse_dividend_html(html: str) -> list[dict]:
 
 
 def _read_dividends_cache(code: str) -> tuple[list[dict], str | None, int]:
+    info = _read_dividends_cache_full(code)
+    return info["events"], info["fetched_at"], info["version"]
+
+
+def _read_dividends_cache_full(code: str) -> dict:
+    """读取分红缓存完整信息：events/fetched_at/version/source/gap_checked_at。"""
+    empty = {"events": [], "fetched_at": None, "version": 0,
+             "source": None, "gap_checked_at": None}
     path = _dividend_path(code)
     if not path.exists():
-        return [], None, 0
+        return empty
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(raw, dict):
-            events = raw.get("events", [])
-            fetched_at = raw.get("fetched_at")
-            version = int(raw.get("version", 0))
-        else:
-            events, fetched_at, version = raw, None, 0
-        return events or [], fetched_at, version
+            return {
+                "events": raw.get("events") or [],
+                "fetched_at": raw.get("fetched_at"),
+                "version": int(raw.get("version", 0)),
+                "source": raw.get("source"),
+                "gap_checked_at": raw.get("gap_checked_at"),
+            }
+        return {**empty, "events": raw or []}
     except Exception:  # noqa: BLE001
-        return [], None, 0
+        return empty
+
+
+def _write_dividends_cache(code: str, events: list[dict], source: str,
+                           gap_checked_at: str | None = None,
+                           keep_fetched_at: bool = False) -> None:
+    old = _read_dividends_cache_full(code)
+    fetched_at = old["fetched_at"] if keep_fetched_at else \
+        datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    _dividend_path(code).write_text(
+        json.dumps({"version": DIV_CACHE_VERSION,
+                    "fetched_at": fetched_at,
+                    "events": events,
+                    "source": source,
+                    "gap_checked_at": gap_checked_at or old["gap_checked_at"]},
+                   ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
+def _parse_sina_hfq_events(text: str) -> list[dict]:
+    """解析新浪 hfq.js（后复权数据）中的累计分红序列，返回逐条分红事件。
+
+    数据形如 var hfq_xxx={"data":[{"d":"2026-12-22","f":"1","s":"3","u":"0.5906"},...]}
+    - u 为截至该日的累计每份分红（与东财「每10份派现金」口径一致，按当时份额计）；
+      相邻两条的 u 之差即为该次分红的每份金额（升序排列后做差）。
+    - s 为累计份额折算系数，此处不使用：份额折算统一由价格跳空启发式检测。
+    """
+    if not text or not text.strip().startswith("var"):
+        raise ValueError("新浪 hfq 数据返回格式异常")
+    body = text.split("=", 1)[1].strip().rsplit("}", 1)[0].strip()
+    data_ = ast.literal_eval(body + "}")
+    rows = data_.get("data") if isinstance(data_, dict) else data_
+    if not rows:
+        return []
+    events: list[dict] = []
+    prev_u = 0.0
+    for row in sorted(rows, key=lambda r: str(r.get("d"))):
+        d = str(row.get("d"))
+        if d == "1900-01-01":
+            prev_u = float(row.get("u") or 0.0)
+            continue
+        u = float(row.get("u") or 0.0)
+        du = round(u - prev_u, 6)
+        if du > 1e-9:
+            events.append({"ex_date": d, "per_share": du})
+        prev_u = u
+    return events
+
+
+def _fetch_sina_hfq_events(code: str) -> list[dict]:
+    r = _http().get(SINA_HFQ_URL.format(symbol=_sina_symbol(code)), timeout=8)
+    r.raise_for_status()
+    return _parse_sina_hfq_events(r.text)
+
+
+def _fetch_dividends_eastmoney(code: str) -> list[dict]:
+    """直接抓取东财「分红送配」页面（hfq 缺漏时的兜底），失败抛异常。"""
+    url = DIVIDEND_URL.format(code=code)
+    headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://fundf10.eastmoney.com/"}
+    last: Exception | None = None
+    for attempt in range(3):
+        try:
+            resp = _http().get(url, timeout=5, headers=headers)
+            if resp.status_code in (429, 514, 503):
+                time.sleep(0.2 * (attempt + 1))
+                continue
+            resp.raise_for_status()
+            resp.encoding = resp.apparent_encoding or "utf-8"
+            return _parse_dividend_html(resp.text)
+        except (requests.RequestException, ValueError) as exc:
+            # 连接失败或返回页面结构异常（拦截页）都按抓取失败处理
+            last = exc
+            time.sleep(0.25 * (attempt + 1))
+    raise RuntimeError(f"东财分红页抓取失败：{last}")
 
 
 def get_dividends(code: str, refresh: bool = False) -> list[dict]:
     """获取单只 ETF 的现金分红除息记录（缓存 7 天，失败时退回旧缓存）。
 
-    东财在并发稍高时会返回 514/429 限流，这里对限流做 3 次短退避重试；仅当网络
-    持续不可达（连接/超时）连续失败 10 次后才熔断 5 分钟，避免首次扫描被拖到数分钟。
+    主源为新浪 hfq.js 累计分红（响应 <2KB、与行情同源、并发友好，200 只约 2 秒），
+    抓取失败或数据异常时兜底东财 fhsp 页面（约 40KB，限流 514/429 需退避重试，
+    持续不可达连续 10 次后熔断 5 分钟）。新浪偶有缺漏（如漏记 510050 2026-12-02
+    的分红），由 load_history 的「价格异常跳空」检测触发东财按需补抓。
     """
     global _DIV_FAIL_STREAK, _DIV_DISABLED_UNTIL
     if not refresh and code in _DIV_MEMO and code not in _DIV_FAILED:
@@ -240,41 +330,31 @@ def get_dividends(code: str, refresh: bool = False) -> list[dict]:
         if time.time() < _DIV_DISABLED_UNTIL:
             _DIV_MEMO[code] = cached
             return cached
-    url = DIVIDEND_URL.format(code=code)
-    headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://fundf10.eastmoney.com/"}
+
     events: list[dict] | None = None
-    network_failed = False
-    for attempt in range(3):
+    source = ""
+    try:
+        events = _fetch_sina_hfq_events(code)
+        source = "sina_hfq"
+    except Exception:  # noqa: BLE001 - 主源失败走东财兜底
+        pass
+    if events is None:
         try:
-            resp = _http().get(url, timeout=5, headers=headers)
-            if resp.status_code in (429, 514, 503):
-                time.sleep(0.2 * (attempt + 1))
-                continue
-            resp.raise_for_status()
-            resp.encoding = resp.apparent_encoding or "utf-8"
-            events = _parse_dividend_html(resp.text)
-            break
-        except (requests.RequestException, ValueError):
-            # 连接失败或返回页面结构异常（拦截页）都按抓取失败处理，重试后退回旧缓存
-            network_failed = True
-            time.sleep(0.25 * (attempt + 1))
+            events = _fetch_dividends_eastmoney(code)
+            source = "eastmoney"
+        except Exception:  # noqa: BLE001
+            events = None
     if events is None:
         cached, _, _ = _read_dividends_cache(code)
         with _DIV_STATE_LOCK:
             _DIV_FAILED.add(code)
-            if network_failed:
-                _DIV_FAIL_STREAK += 1
-                if _DIV_FAIL_STREAK >= 10:
-                    _DIV_DISABLED_UNTIL = time.time() + 300
-                    _DIV_FAIL_STREAK = 0
+            _DIV_FAIL_STREAK += 1
+            if _DIV_FAIL_STREAK >= 10:
+                _DIV_DISABLED_UNTIL = time.time() + 300
+                _DIV_FAIL_STREAK = 0
         _DIV_MEMO[code] = cached
         return cached
-    _dividend_path(code).write_text(
-        json.dumps({"version": DIV_CACHE_VERSION,
-                    "fetched_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                    "events": events}, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    _write_dividends_cache(code, events, source)
     with _DIV_STATE_LOCK:
         _DIV_FAIL_STREAK = 0
         _DIV_FAILED.discard(code)
@@ -628,17 +708,21 @@ def _prefetch_histories(codes: list[str], deadline: float = 45.0) -> None:
         _PREFETCH_ERRORS.update(decode_errors)
 
 
-def _prefetch_dividends(codes: list[str], refresh: bool, deadline: float = 45.0) -> None:
-    """并发预取分红除息记录（限时），超时/失败时写入旧缓存，后续不再逐个联网。"""
+def _prefetch_dividends(codes: list[str], refresh: bool, deadline: float = 25.0) -> None:
+    """并发预取分红除息记录（限时），超时/失败时写入旧缓存，后续不再逐个联网。
+
+    主源新浪 hfq.js 响应极小，可开 16 并发；仅东财兜底路径仍受 514 限流约束。
+    """
     if not codes:
         return
     with _DIV_STATE_LOCK:
         _DIV_FAILED.difference_update(codes)
+    deadline = min(deadline, max(8.0, len(codes) * 0.12))
 
     def _one(c: str):
         return c, get_dividends(c, refresh)
 
-    ex = ThreadPoolExecutor(max_workers=4)
+    ex = ThreadPoolExecutor(max_workers=16)
     fmap = {ex.submit(_one, c): c for c in codes}
     try:
         done, not_done = wait(fmap.keys(), timeout=deadline)
@@ -657,10 +741,10 @@ def _prefetch_dividends(codes: list[str], refresh: bool, deadline: float = 45.0)
             _DIV_MEMO.setdefault(c, cached)
     finally:
         ex.shutdown(wait=False, cancel_futures=True)
-    # 并发下东财偶发 514 限流：对失败项做一遍串行补抓（限时 15 秒）
+    # 并发下东财兜底偶发 514 限流：对失败项做一遍串行补抓（限时 8 秒）
     retry_codes = [c for c in codes if c in _DIV_FAILED]
     if retry_codes:
-        retry_until = time.time() + 15.0
+        retry_until = time.time() + 8.0
         for c in retry_codes:
             if time.time() >= retry_until:
                 break
@@ -672,6 +756,77 @@ def _prefetch_dividends(codes: list[str], refresh: bool, deadline: float = 45.0)
             except Exception:  # noqa: BLE001
                 pass
             time.sleep(0.05)
+
+
+def _supplement_dividends_scan(codes: list[str], deadline: float = 12.0) -> None:
+    """用东财「分红送配」页校验/补全新浪 hfq 分红记录（扫描阶段并行执行）。
+
+    新浪 hfq 偶有缺漏（实测漏记 510050 2026-12-02、510300 2026-01-19 的分红），
+    东财公告口径最全。只对 hfq 已报告有分红的标的（全池约 40 只）并行抓东财
+    页面合并：两个来源都没有事件的标的不联网，避免冷启动回到全量抓 200 个
+    东财页面的慢路径（约 20~60 秒）。hfq 为零但东财有记录的多为窗口外小额
+    分红或错误记录（如 159813），金额影响小且可由 apply_dividends 的价格校验
+    兜底，不在此处理。校验结果 7 天内不重复比对。
+    """
+    targets = []
+    now = pd.Timestamp.now()
+    for c in codes:
+        if not _DIV_MEMO.get(c):
+            continue
+        checked_at = _read_dividends_cache_full(c).get("gap_checked_at")
+        if checked_at:
+            try:
+                if (now - pd.Timestamp(checked_at)).days < DIVIDEND_TTL_DAYS:
+                    continue
+            except Exception:  # noqa: BLE001
+                pass
+        targets.append(c)
+    if not targets:
+        return
+
+    def _one(c: str):
+        try:
+            return c, _fetch_dividends_eastmoney(c)
+        except Exception:  # noqa: BLE001 - 校验失败沿用 hfq 结果
+            return c, None
+
+    results: dict[str, list[dict] | None] = {}
+    ex = ThreadPoolExecutor(max_workers=12)
+    fmap = {ex.submit(_one, c): c for c in targets}
+    try:
+        done, not_done = wait(fmap.keys(), timeout=deadline)
+        for fut in done:
+            c, events = fut.result()
+            results[c] = events
+        for fut in not_done:
+            fut.cancel()
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+
+    for c, em_events in results.items():
+        hf_events = list(_DIV_MEMO.get(c) or [])
+        if em_events is None:
+            # 东财校验失败：保留 hfq 结果并记录已检查时间，避免下轮重复
+            _write_dividends_cache(c, hf_events,
+                                   source=_read_dividends_cache_full(c).get("source") or "sina_hfq",
+                                   gap_checked_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                   keep_fetched_at=True)
+            continue
+        merged = {e["ex_date"]: e for e in hf_events}
+        # 同日冲突以东财公告为准（如 159922 折算日分红的份额口径）
+        for e in em_events:
+            merged[e["ex_date"]] = e
+        final = sorted(merged.values(), key=lambda x: x["ex_date"])
+        changed = [(e["ex_date"], e["per_share"]) for e in final] != \
+                  [(e["ex_date"], e["per_share"]) for e in hf_events]
+        if changed:
+            # 事件变化：刷新 fetched_at 使历史缓存判定为过期并按新分红重建
+            _write_dividends_cache(c, final, source="sina_hfq+eastmoney")
+        else:
+            _write_dividends_cache(c, final, source="sina_hfq+eastmoney",
+                                   gap_checked_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                   keep_fetched_at=True)
+        _DIV_MEMO[c] = final
 
 
 def load_history(code: str, refresh: bool = False,
@@ -1275,6 +1430,8 @@ def _scan_impl(threshold: float, refresh: bool, codes: list[str] | None) -> dict
     # 先并行预取分红除息记录（缺失/过期才联网，按 7 天增量刷新，不再随强制更新全量重抓），
     # 再判断哪些历史缓存需要重建：新分红入账或上次分红抓取失败都会触发重算
     _prefetch_dividends(selected, False)
+    # 用东财页面并行校验/补全 hfq 分红（仅对声明有分红的约 40 只联网，7 天增量）
+    _supplement_dividends_scan(selected)
     need_hist = []
     for c in selected:
         _, _, fresh = _history_cache_state(c)

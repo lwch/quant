@@ -31,6 +31,8 @@ from __future__ import annotations
 import argparse
 import atexit
 import json
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -677,6 +679,26 @@ def api_scheduler_run():
         return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
 
 
+def _warm_bull_radar() -> None:
+    """启动 3 秒后在后台预热牛市雷达（构建观察池/刷新行情与分红）。
+
+    让容器重启后的首次页面访问大概率命中热缓存，而不是让用户点「扫描」时
+    才开始几十秒的冷启动；预热失败不影响服务（用户手动扫描会再试）。
+    """
+    import bull_radar
+
+    def _run():
+        time.sleep(3)
+        try:
+            res = bull_radar.scan(bull_radar.DEFAULT_THRESHOLD, refresh=False)
+            hits = res.get("hit_count") if isinstance(res, dict) else None
+            print(f"[预热] 牛市雷达后台扫描完成：命中 {hits} 只")
+        except Exception as exc:  # noqa: BLE001 - 预热失败静默，用户扫描时会重试
+            print(f"[预热] 牛市雷达后台扫描失败：{type(exc).__name__}: {exc}")
+
+    threading.Thread(target=_run, daemon=True, name="bull-warmup").start()
+
+
 def main():
     parser = argparse.ArgumentParser(description="ETF 量化交易系统 Web 界面")
     parser.add_argument("--host", default="127.0.0.1")
@@ -685,6 +707,7 @@ def main():
     args = parser.parse_args()
     scheduler.start()
     atexit.register(scheduler.stop)
+    _warm_bull_radar()
     print(f"启动 Web 服务：http://{args.host}:{args.port}（内置每日定时推送已启动）")
     app.run(host=args.host, port=args.port, debug=args.debug, threaded=True)
 

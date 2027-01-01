@@ -308,40 +308,23 @@ python3 web.py --port 9000
 
 注意：菜单里若只有「添加到主屏幕」而无「安装应用」，创建的只是普通快捷方式（点击打开浏览器），不是全屏 PWA——这是未满足安全上下文的正常表现。该设置重启后保留，换设备需重新配置。
 
-### Let's Encrypt 自动签发（推荐，需公网域名）
+### 手机安装的 HTTPS 方案（Tailscale，推荐）
 
-由 Caddy 反向代理自动申请、续期证书，全程无需手动操作：
+Tailscale 组网后，服务器与手机互通（家里、外网均可），且由 Tailscale 自动为 `*.ts.net` 域名签发有效 HTTPS 证书——手机即为安全上下文，Chrome 直接「安装应用」，无需任何标志位。
 
-1. **前提**：你有一个域名，且其 A 记录已解析到服务器公网 IP；服务器防火墙/安全组放行 **80、443** 两个端口（80 用于签发验证，443 用于访问）。没有公网域名的话 Let's Encrypt 无法签发，请改用下面的"证书自备"或 Tailscale 方案。
-2. 项目根目录创建 `.env` 文件（已加入 `.gitignore`，不会进仓库）：
+1. **服务器**（宿主机，不在容器内）安装并登录：
+   ```bash
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up
+   tailscale status          # 记下本机的 <机器名>.<tailnet>.ts.net 域名
    ```
-   LE_DOMAIN=quant.example.com
-   LE_EMAIL=you@example.com
+2. **开启 HTTPS 服务**（证书自动签发与续期，映射到容器发布的 9000 端口）：
+   ```bash
+   sudo tailscale serve --bg 9000
    ```
-3. 启动（`--profile letsencrypt` 会额外启动 Caddy 容器）：
-   ```
-   docker compose --profile letsencrypt up -d --build
-   ```
-4. 手机浏览器访问 `https://quant.example.com`（标准 443 端口，不用加 :9000）——证书有效、安全上下文成立，Chrome 菜单直接「安装应用」。
+3. **手机**安装 Tailscale App 并登录同一账号，浏览器打开 `https://<机器名>.<tailnet>.ts.net` → 菜单「安装应用」。
 
-原理：Caddy 监听 80/443 终结 TLS（自动 ACME 签发与续期，证书存于 `caddy_data` 卷），把请求反代到内部 `quant-etf:9000`（此时保持 HTTP，`SSL_CERTFILE`/`SSL_KEYFILE` 维持注释）。不带 `--profile letsencrypt` 启动时 Caddy 不会运行，行为与原来完全一致。
-
-### 服务器启用 HTTPS（证书自备）
-
-服务内置 HTTPS 支持，配上证书后手机即为安全上下文，**无需任何 Chrome 标志位即可直接「安装应用」**。
-
-Docker Compose 部署：
-1. 把证书（PEM 格式）放到仓库根目录 `certs/` 下：
-   - `certs/fullchain.pem` —— 证书链（站点证书 + 中间证书合并为一个文件）
-   - `certs/privkey.pem` —— 未加密私钥
-   （Let's Encrypt 证书的文件名与 certbot 输出一致，直接拷入；自签证书可自行生成但手机端需信任或点"继续访问"）
-2. 编辑 `docker-compose.yml`，取消 `environment` 中 `SSL_CERTFILE` / `SSL_KEYFILE` 两行注释（默认路径即 `/app/certs/fullchain.pem` 与 `/app/certs/privkey.pem`）
-3. `docker compose up -d --build` 重启，之后用 `https://<服务器IP或域名>:9000` 访问
-4. 证书文件缺失时服务自动回退为 HTTP，不会启动失败；`certs/` 已加入 `.gitignore`，私钥不会进仓库
-
-非 Docker 部署直接传参数：`python3 web.py --port 9000 --ssl-certfile certs/fullchain.pem --ssl-keyfile certs/privkey.pem`（也支持环境变量 `SSL_CERTFILE` / `SSL_KEYFILE`）。
-
-注意：浏览器信任要求证书的域名/IP 与访问地址一致——用域名 + Let's Encrypt 证书体验最佳；自签证书首次访问需点一次"高级 → 继续前往"，之后安装 PWA 不受影响。也可以用 Tailscale：服务器与手机装 Tailscale 后 `tailscale serve` 映射为 `https://<机器名>.<tailnet>.ts.net`（自动签发有效证书），外网同样可访问。
+说明：容器仍以 HTTP 提供服务（无需配置 SSL_CERTFILE），TLS 由 Tailscale 终结；手机无论在家还是外网都能访问。停止服务用 `sudo tailscale serve --bg reset`（旧版本为 `tailscale serve reset`）。
 
 ## 命令行（可选）
 

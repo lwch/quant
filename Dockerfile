@@ -42,7 +42,7 @@ USER quant
 EXPOSE 9000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-    CMD python -c "import os, urllib.request, ssl; scheme = 'https' if os.environ.get('SSL_CERTFILE') else 'http'; ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE; urllib.request.urlopen(scheme + '://127.0.0.1:' + os.environ.get('PORT', '9000') + '/api/health', timeout=3, context=ctx)"
+    CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '9000') + '/api/health', timeout=3)"
 
 # web.py 默认绑定 127.0.0.1，容器内需绑定 0.0.0.0 才能对外访问
 CMD ["sh", "-c", "exec python web.py --host 0.0.0.0 --port ${PORT:-9000}"]

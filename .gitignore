@@ -9,5 +9,3 @@ output/
 .venv/
 venv/
 *.egg-info/
-certs/
-.env

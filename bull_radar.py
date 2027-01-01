@@ -125,10 +125,6 @@ def _read_adjust_meta(code: str) -> dict:
             "dividends": [], "dividends_skipped": [], "div_ok": False, "div_fetched_at": None}
 
 
-def _read_splits(code: str) -> list[dict]:
-    return _read_adjust_meta(code)["splits"]
-
-
 def _write_adjust_meta(code: str, splits: list[dict], dividends: list[dict],
                        div_ok: bool = True, div_fetched_at: str | None = None,
                        dividends_skipped: list[dict] | None = None) -> None:

@@ -784,7 +784,6 @@ def _build_insight(label, kpi, group_stats, valid, n_days, indices=None,
                 "amount_share": _clean(amt / total_amt, 4) if total_amt else None,
                 "volume_ratio": vr,
                 "flow_main_yi": f,
-                "flow_sub_yi": (flow_by_group or {}).get(gstat["group"], {}).get("sub_yi"),
                 "flow_rank": rk,
                 "note": " · ".join(notes[:2]) if notes else None,
                 "top_etfs": [{"code": r["code"], "name": r["name"], "ret": r["ret"]}
@@ -823,7 +822,6 @@ def _build_insight(label, kpi, group_stats, valid, n_days, indices=None,
             structure_parts.append(
                 f"{main_label}主力资金：{_fg_sorted[0]['group']}净流入 {_fg_sorted[0]['main_yi']:+.2f} 亿居首，"
                 f"{_fg_sorted[-1]['group']} {_fg_sorted[-1]['main_yi']:+.2f} 亿垫底")
-        detail["flow_label"] = main_label
         detail["structure"] = "；".join(structure_parts) + "。" if structure_parts else None
 
         # 主线研判：收益 × 资金 × 广度 × 量能
@@ -901,7 +899,6 @@ def _build_insight(label, kpi, group_stats, valid, n_days, indices=None,
         detail["judge"] = {
             "tone": tone, "conf": conf, "verdict": verdict,
             "points": [{"kind": k, "label": lb, "text": t} for k, lb, t in pts], "watch": watch,
-            "flow_label": main_label,
         }
     else:
         mainline = "区间内无可比收益数据。"
@@ -921,7 +918,7 @@ def _build_heat_judge(label, main_label, tiles, valid, kpi, group_stats, flows) 
     _degraded = bool(flows.get("degraded"))
     _scope = "全单净流入快照" if _degraded else "超大单+大单"
     n = len(valid)
-    up, down, flat = kpi["up"], kpi["down"], kpi["flat"]
+    up, down = kpi["up"], kpi["down"]
     ur = up / n if n else 0
     rets = sorted(r["ret"] for r in valid)
     med = kpi["median"]
@@ -1022,7 +1019,7 @@ def _build_heat_judge(label, main_label, tiles, valid, kpi, group_stats, flows) 
     return {
         "tone": tone, "regime": regime, "verdict": verdict,
         "stats": stats, "points": [{"kind": k, "label": lb, "text": t} for k, lb, t in pts],
-        "watch": watch, "flow_label": main_label, "degraded": _degraded,
+        "watch": watch, "degraded": _degraded,
     }
 
 

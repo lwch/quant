@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import argparse
 import atexit
-import json
 import os
 import threading
 import time

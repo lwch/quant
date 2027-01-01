@@ -99,6 +99,28 @@ section{margin-top:22px}
 .ml-chip{font-size:10.5px;padding:2px 8px;border:1px solid var(--border2);border-radius:3px;background:var(--panel);color:var(--muted)}
 .ml-chip b{font-family:var(--mono)}
 .ml-struct{margin-top:10px;padding-top:9px;border-top:1px dashed var(--border2);font-size:11px;color:var(--dim);line-height:1.75}
+.ml-row .lr-note{margin-top:5px;font-size:10px;color:var(--dim);font-family:var(--mono)}
+.judge{margin-top:10px;background:var(--panel2);border:1px solid var(--border2);border-left:2px solid var(--gold);
+  border-radius:6px;padding:10px 12px}
+.judge.confirm{border-left-color:var(--up)} .judge.weak{border-left-color:var(--down)}
+.jg-hd{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.jg-tag{font-size:10px;font-weight:800;letter-spacing:.5px;color:var(--gold);
+  border:1px solid rgba(245,185,66,.35);background:rgba(245,185,66,.1);padding:2px 7px;border-radius:3px}
+.jg-conf{font-size:10px;font-family:var(--mono);color:var(--muted)}
+.judge.confirm .jg-conf{color:var(--up)} .judge.weak .jg-conf{color:var(--down)}
+.jg-verdict{font-size:12px;color:#d5dfee;line-height:1.8}
+.jg-verdict b{color:var(--txt)}
+.jg-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.jg-stat{background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:5px 8px}
+.jg-stat span{display:block;font-size:9.5px;color:var(--dim)}
+.jg-stat b{display:block;font-size:11.5px;font-family:var(--mono);color:var(--txt);margin-top:2px}
+.jg-points{margin:7px 0 0;padding-left:16px;font-size:11px;color:var(--muted);line-height:1.75}
+.jg-points li{margin:2px 0}
+.jg-points li b{color:var(--txt)}
+.jg-points li.rsk::marker{color:var(--down)}
+.jg-points li.drv::marker{color:var(--up)}
+.jg-watch{margin-top:7px;padding-top:6px;border-top:1px dashed var(--border2);font-size:10.5px;color:var(--dim);line-height:1.7}
+.jg-watch b{color:var(--gold)}
 .heat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .tile{border-radius:7px;padding:12px 13px;border:1px solid var(--border2);position:relative;min-height:120px;
   display:flex;flex-direction:column;justify-content:space-between;transition:transform .15s,border-color .15s;cursor:pointer}
@@ -225,6 +247,8 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .tile .t-pct{font-size:17px}
   .mainline{padding:11px 12px;gap:10px}
   .ml-tag{writing-mode:vertical-rl;letter-spacing:2px}
+  .judge{padding:9px 10px}
+  .jg-stats{grid-template-columns:repeat(2,1fr)}
   .frow{grid-template-columns:50px 1fr 128px;gap:6px;font-size:11px;height:auto;min-height:36px;padding:2px 0}
   .fsub{font-size:8.5px;line-height:1.3}
   .fsub .fflow{white-space:normal}
@@ -467,7 +491,26 @@ function render(d, anchor){
     return '<div class="ml-row"><div class="lr-hd"><span class="lr-name">' + L.group + '</span>'
       + '<span class="lr-stats">' + stats.join(' · ') + '</span></div>'
       + (chips ? '<div class="ml-chips">' + chips + '</div>' : '')
+      + (L.note ? '<div class="lr-note">研判：' + L.note + '</div>' : '')
       + '</div>';
+  }
+  function judgeHtml(title, J){
+    if(!J) return '';
+    var s = '<div class="judge ' + (J.tone || '') + '"><div class="jg-hd"><span class="jg-tag">' + title + '</span>'
+      + (J.conf || J.regime ? '<span class="jg-conf">' + (J.conf || J.regime) + '</span>' : '') + '</div>'
+      + '<div class="jg-verdict">' + (J.verdict || '') + '</div>';
+    if(J.stats && J.stats.length){
+      s += '<div class="jg-stats">' + J.stats.map(function(x){
+        return '<div class="jg-stat"><span>' + x.label + '</span><b>' + x.value + '</b></div>';
+      }).join('') + '</div>';
+    }
+    if(J.points && J.points.length){
+      s += '<ul class="jg-points">' + J.points.map(function(p){
+        return '<li class="' + (p.kind || 'obs') + '">' + p.text + '</li>';
+      }).join('') + '</ul>';
+    }
+    if(J.watch) s += '<div class="jg-watch">' + J.watch + '</div>';
+    return s + '</div>';
   }
   html += '<div class="mainline"><div class="ml-tag">' + PERIOD_TEXT[d.period] + '主线</div>'
     + '<div class="ml-body"><strong>' + ml.mainline + '</strong>';
@@ -477,6 +520,7 @@ function render(d, anchor){
     (ml.detail.laggards || []).forEach(function(L){ html += mlRow(L); });
     html += '</div>';
     if(ml.detail.structure) html += '<div class="ml-struct">结构特征：' + ml.detail.structure + '</div>';
+    if(ml.detail.judge) html += judgeHtml('主线研判', ml.detail.judge);
   }
   html += '</div></div>';
   html += '</section>';
@@ -488,7 +532,9 @@ function render(d, anchor){
     + '<span class="legend"><span>跌</span><i class="lg-bar"></i><span>涨</span></span>'
     + '<button class="btn ' + (state.heatMode==="top"?"on":"") + '" id="hTop">涨幅前8 + 跌幅后8</button>'
     + '<button class="btn ' + (state.heatMode==="all"?"on":"") + '" id="hAll">全部 ' + d.tiles.length + ' 只</button>'
-    + '</div></div><div class="heat-grid" id="heat"></div>'
+    + '</div></div>';
+  if(d.heat_judge) html += judgeHtml('热力研判', d.heat_judge);
+  html += '<div class="heat-grid" id="heat"></div>'
     + '<div class="sec-note" style="margin-top:8px">色阶按区间涨跌幅绝对值映射（红涨绿跌），满色阶 ≈ ' + (maxAbs*100).toFixed(1) + '%，超出封顶；卡片标注「' + fl + '」主力净流入（' + flowSrc + '）。点击色块可跳转牛市雷达详情。</div></section>';
 
   // 3. 板块排行 + 广度趋势

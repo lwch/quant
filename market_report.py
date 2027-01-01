@@ -635,9 +635,6 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
             "flow_yi": _clean(r["flow_main"] / 1e8, 2) if r.get("flow_main") is not None else None,
         })
 
-    insight = _build_insight(label, kpi, group_stats, valid, n_days, indices,
-                             flow_by_group=_flow_by_group, main_label=main_label)
-
     _flow_sorted = sorted(flow_rows, key=lambda x: -x["flow_main"])
     flow_top_in = [{"code": r["code"], "name": r["name"], "group": r["group"],
                     "main_yi": _clean(r["flow_main"] / 1e8, 2), "ret": r["ret"]}
@@ -657,6 +654,11 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
         "top_in": flow_top_in,
         "top_out": flow_top_out,
     }
+    insight = _build_insight(label, kpi, group_stats, valid, n_days, indices,
+                             flow_by_group=_flow_by_group, main_label=main_label,
+                             flows=flows_report)
+    heat_judge = _build_heat_judge(label, main_label, tiles, valid, kpi,
+                                   group_stats, flows_report)
     rotation = _build_rotation(period, n_days, label, kpi, group_stats, valid,
                                indices, style, flows_report)
 
@@ -682,6 +684,7 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
         "kpi": kpi,
         "groups": group_stats,
         "tiles": tiles,
+        "heat_judge": heat_judge,
         "breadth_trend": {
             "dates": trend_dates,
             "up_ratio": [_clean(trend[d][0] / trend[d][1], 4) if trend[d][1] else None
@@ -704,9 +707,10 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
 
 
 def _build_insight(label, kpi, group_stats, valid, n_days, indices=None,
-                   flow_by_group=None, main_label=None) -> dict:
-    """主线概括与结构化明细（供主线区块使用）。"""
+                   flow_by_group=None, main_label=None, flows=None) -> dict:
+    """主线概括、结构化明细与主线研判（供主线区块使用）。"""
     pct = lambda v: "—" if v is None else f"{float(v) * 100:+.2f}%"  # noqa: E731
+    _b = lambda v: f'<b class="{"up" if v >= 0 else "down"}">{v:+.2f} 亿</b>'  # noqa: E731
 
     # 动量主线（headline 概括 + detail 结构化明细）
     detail: dict = {}
@@ -729,6 +733,12 @@ def _build_insight(label, kpi, group_stats, valid, n_days, indices=None,
             by_group.setdefault(r["group"], []).append(r)
         amount_key = "amount_today" if n_days == 1 else "amount_20d"
         total_amt = sum(r.get(amount_key) or 0 for r in valid)
+        _fg_sorted = sorted([fg for fg in (flow_by_group or {}).values()
+                             if fg.get("main_yi") is not None], key=lambda x: -x["main_yi"])
+        _flow_rank = {fg["group"]: i + 1 for i, fg in enumerate(_fg_sorted)}
+        _pool_flow = (flows or {}).get("pool_main_yi")
+        _degraded = bool((flows or {}).get("degraded"))
+        _scope = "全单净流入快照" if _degraded else "超大单+大单"
 
         def _pack(gstat: dict) -> dict:
             items = by_group.get(gstat["group"], [])
@@ -736,6 +746,32 @@ def _build_insight(label, kpi, group_stats, valid, n_days, indices=None,
             amt = sum(r.get(amount_key) or 0 for r in items)
             amt20 = sum(r.get("amount_20d") or 0 for r in items)
             top = sorted(items, key=lambda x: -x["ret"])[:3]
+            spread = _clean(max(rets_i) - min(rets_i), 4) if rets_i else None
+            vr = _clean(amt / amt20, 2) if (n_days == 1 and amt20) else None
+            f = (flow_by_group or {}).get(gstat["group"], {}).get("main_yi")
+            rk = _flow_rank.get(gstat["group"])
+            win = gstat["up"] / gstat["count"] if gstat["count"] else 0
+            med = gstat["median"]
+            notes = []
+            if f is not None:
+                if med is not None and med > 0 and f > 0 and rk and rk <= 3:
+                    notes.append("价量资金同向")
+                elif med is not None and med > 0 and f <= 0:
+                    notes.append("价强资金背离")
+                elif med is not None and med < 0 and f > 0:
+                    notes.append("跌势获资金承接")
+                elif med is not None and med < 0 and f < 0:
+                    notes.append("价跌资金撤离")
+                elif f > 0:
+                    notes.append("资金温和承接")
+            if vr is not None and vr < 0.9:
+                notes.append("缩量推进" if (med or 0) > 0 else "缩量整理")
+            elif vr is not None and vr >= 1.15:
+                notes.append("显著放量")
+            if spread is not None and spread >= 0.05:
+                notes.append("组内分化大")
+            elif win >= 0.85 and gstat["count"] >= 3:
+                notes.append("板块内普涨")
             return {
                 "group": gstat["group"],
                 "median": gstat["median"],
@@ -743,12 +779,14 @@ def _build_insight(label, kpi, group_stats, valid, n_days, indices=None,
                 "up": gstat["up"],
                 "down": gstat["down"],
                 "count": gstat["count"],
-                "spread": _clean(max(rets_i) - min(rets_i), 4) if rets_i else None,
+                "spread": spread,
                 "new_high": sum(1 for r in items if r.get("new_high")),
                 "amount_share": _clean(amt / total_amt, 4) if total_amt else None,
-                "volume_ratio": _clean(amt / amt20, 2) if (n_days == 1 and amt20) else None,
-                "flow_main_yi": (flow_by_group or {}).get(gstat["group"], {}).get("main_yi"),
+                "volume_ratio": vr,
+                "flow_main_yi": f,
                 "flow_sub_yi": (flow_by_group or {}).get(gstat["group"], {}).get("sub_yi"),
+                "flow_rank": rk,
+                "note": " · ".join(notes[:2]) if notes else None,
                 "top_etfs": [{"code": r["code"], "name": r["name"], "ret": r["ret"]}
                              for r in top],
             }
@@ -763,13 +801,15 @@ def _build_insight(label, kpi, group_stats, valid, n_days, indices=None,
         outperform = sum(1 for gs in group_stats
                          if gs["median"] is not None and sh_ret is not None and gs["median"] >= sh_ret)
         all_rets = sorted(r["ret"] for r in valid)
+        gap = None
         structure_parts = []
         if len(all_rets) >= 10:
             p10, p90 = all_rets[int(len(all_rets) * 0.10)], all_rets[int(len(all_rets) * 0.90) - 1]
+            gap = (p90 - p10) * 100
             structure_parts.append(
                 f"全池收益从 10 分位 {pct(p10)} 到 90 分位 {pct(p90)}，"
-                f"极差 {(p90 - p10) * 100:.1f} 个百分点"
-                + ("（分化显著，结构重于指数）" if (p90 - p10) >= 0.05 else "（分化有限）"))
+                f"极差 {gap:.1f} 个百分点"
+                + ("（分化显著，结构重于指数）" if gap >= 5 else "（分化有限）"))
         if sh_ret is not None:
             structure_parts.append(
                 f"{outperform}/{len(group_stats)} 个板块中位收益跑赢上证指数（{pct(sh_ret)}）")
@@ -779,18 +819,207 @@ def _build_insight(label, kpi, group_stats, valid, n_days, indices=None,
         if kpi["new_high"] and nh_by_group and nh_by_group[0][1]:
             structure_parts.append(
                 f"创新高 {kpi['new_high']} 只主要集中于 {nh_by_group[0][0]}（{nh_by_group[0][1]} 只）")
-        _fg_sorted = sorted([fg for fg in (flow_by_group or {}).values()
-                             if fg.get("main_yi") is not None], key=lambda x: -x["main_yi"])
         if _fg_sorted:
             structure_parts.append(
                 f"{main_label}主力资金：{_fg_sorted[0]['group']}净流入 {_fg_sorted[0]['main_yi']:+.2f} 亿居首，"
                 f"{_fg_sorted[-1]['group']} {_fg_sorted[-1]['main_yi']:+.2f} 亿垫底")
         detail["flow_label"] = main_label
         detail["structure"] = "；".join(structure_parts) + "。" if structure_parts else None
+
+        # 主线研判：收益 × 资金 × 广度 × 量能
+        li = detail["leaders"][0]
+        lag_i = detail["laggards"][0]
+        lf, lrk = li["flow_main_yi"], li["flow_rank"]
+        win = li["up"] / li["count"] if li["count"] else None
+        spread = li["spread"]
+        vr = li["volume_ratio"]
+        if lf is None:
+            tone, conf = "watch", "资金待验证"
+        elif lf <= 0:
+            tone, conf = "diverge", "价强资金背离"
+        elif lrk and lrk <= 3:
+            tone, conf = "confirm", "价量资金共振"
+        else:
+            tone, conf = "watch", "资金同向但分散"
+
+        flow_clause = (f"{main_label}主力（{_scope}）{_b(lf)}"
+                       + (f"、居板块第 {lrk}/{len(_fg_sorted)} 位" if lrk else "")
+                       if lf is not None else f"{main_label}主力资金暂无覆盖")
+        tail_clause = (f"垫底 <b>{laggard['group']}</b>（{pct(laggard['median'])}），"
+                       f"首尾中位差 {(g['median'] - laggard['median']) * 100:.1f} 个百分点。"
+                       if laggard is not g and g["median"] is not None and laggard["median"] is not None else "")
+        verdict = (f"{label}主线指向 <b>{g['group']}</b>（中位 {pct(g['median'])}，"
+                   f"{li['up']}/{li['count']} 只上涨），{flow_clause}，判定为「<b>{conf}</b>」。"
+                   + tail_clause)
+
+        pts = []
+        if lf is None:
+            pts.append(["rsk", f"资金覆盖不足，当前仅能依据区间收益与板块广度判断主线，需等待资金数据恢复后再做确认。"])
+        elif lf <= 0:
+            pts.append(["rsk", f"领涨板块中位收益 {pct(g['median'])} 居首，但{main_label}主力净流出 "
+                               f"<b>{abs(lf):.2f} 亿</b>，上涨更多由价差与情绪驱动，缺乏增量资金背书，追高需谨慎。"])
+        elif lrk and lrk <= 3:
+            share = (f"，占全池主力净流入 {lf / _pool_flow:.1%}"
+                     if _pool_flow and _pool_flow > 0 and lf > 0 else "")
+            pts.append(["drv", f"领涨板块资金同步居于前列（第 {lrk} 位{share}），价格与增量资金形成同向共振，"
+                               f"主线确认度较高。"])
+        else:
+            pts.append(["obs", f"资金方向同向但仅列第 {lrk or '—'} 位，增量资金尚未向单一板块集中，"
+                               f"主线仍处于扩散与轮动阶段，宜均衡参与而非押注单一方向。"])
+
+        if win is not None:
+            pts.append(["obs", f"板块内部广度：{li['up']} 涨 {li['down']} 跌（胜率 {win:.0%}），"
+                               + (f"组内首尾极差 {spread * 100:.1f} 个百分点，"
+                                  + ("内部分化明显，应精选核心标的、回避高位补涨" if spread >= 0.05
+                                     else "组内一致性较好，板块效应相对扎实")
+                                  if spread is not None else "")
+                               + (f"；当日量能 {vr:.2f} 倍（20 日均额，"
+                                  + ("放量确认" if vr >= 1.1 else "缩量推进，持续性待验证" if vr < 0.9 else "量能平稳")
+                                  + "）" if vr is not None else "") + "。"])
+        if gap is not None:
+            pts.append(["obs", f"市场扩散度：{outperform}/{len(group_stats)} 个板块中位收益跑赢上证"
+                               f"（{pct(sh_ret)}），全池 10→90 分位极差 {gap:.1f} 个百分点，"
+                               + ("赚钱效应集中在少数主线，结构重于指数" if gap >= 5
+                                  else "板块间分化温和，主线优势不突出") + "。"])
+        if li.get("amount_share") is not None:
+            pts.append(["obs", f"成交与高度：领涨板块占观察池成交额 {li['amount_share']:.1%}，"
+                               f"创新高 {li['new_high']} 只；对照弱势方向 <b>{lag_i['group']}</b>"
+                               f"（{pct(lag_i['median'])}，{_b(lag_i['flow_main_yi']) if lag_i['flow_main_yi'] is not None else '资金暂无覆盖'}），"
+                               f"关注强势方向的资金是否向次级板块外溢。"])
+        if _degraded:
+            pts.append(["rsk", f"口径提示：多日资金源暂不可用，{main_label}资金为当日全单净流入快照，"
+                               f"与{label}收益周期不完全一致，请结合价格与广度交叉验证。"])
+
+        if lf is not None and lf <= 0:
+            watch = (f"主线跟踪：若 <b>{g['group']}</b> {main_label}主力净流出继续扩大、"
+                     f"板块胜率跌破 50% 且中位收益跌出板块前 3，则价强资金背离确认，需下调关注；"
+                     f"若主力转为净流入并进入板块资金前 3，可上修为主线候选。")
+        else:
+            watch = (f"主线跟踪：若 <b>{g['group']}</b> {main_label}主力净流入转负、板块胜率跌破 50% "
+                     f"且中位收益跌出板块前 3，则主线判定失效；若资金排名升至首位且组内首尾极差收窄至 "
+                     f"3 个百分点以内，可上调为主线核心。")
+        detail["judge"] = {
+            "tone": tone, "conf": conf, "verdict": verdict,
+            "points": [{"kind": k, "text": t} for k, t in pts], "watch": watch,
+            "flow_label": main_label,
+        }
     else:
         mainline = "区间内无可比收益数据。"
+        detail["judge"] = None
 
     return {"mainline": mainline, "detail": detail}
+
+
+def _build_heat_judge(label, main_label, tiles, valid, kpi, group_stats, flows) -> dict:
+    """热力网格研判：涨跌分布、头部/尾部集中度与价格-资金一致性。"""
+    pct = lambda v: "—" if v is None else f"{float(v) * 100:+.2f}%"  # noqa: E731
+    _b = lambda v: f'<b class="{"up" if v >= 0 else "down"}">{v:+.2f} 亿</b>'  # noqa: E731
+
+    if not valid:
+        return None
+    flows = flows or {}
+    _degraded = bool(flows.get("degraded"))
+    _scope = "全单净流入快照" if _degraded else "超大单+大单"
+    n = len(valid)
+    up, down, flat = kpi["up"], kpi["down"], kpi["flat"]
+    ur = up / n if n else 0
+    rets = sorted(r["ret"] for r in valid)
+    med = kpi["median"]
+    gap = ((rets[int(n * 0.90) - 1] - rets[int(n * 0.10)]) * 100) if n >= 10 else None
+    big_up = sum(1 for v in rets if v >= 0.03)
+    big_dn = sum(1 for v in rets if v <= -0.03)
+    max_abs = max(0.02, min(0.10, abs(tiles[0]["ret"] or 0), abs(tiles[-1]["ret"] or 0)))
+    capped_up = sum(1 for t in tiles if (t["ret"] or 0) >= max_abs)
+    capped_dn = sum(1 for t in tiles if (t["ret"] or 0) <= -max_abs)
+
+    top8, bot8 = tiles[:8], list(reversed(tiles[-8:]))
+
+    def _grp_count(arr):
+        cnt: dict[str, int] = {}
+        for t in arr:
+            cnt[t["group"]] = cnt.get(t["group"], 0) + 1
+        top = sorted(cnt.items(), key=lambda x: -x[1])
+        return top[0] if top else ("—", 0)
+
+    t_grp, t_cnt = _grp_count(top8)
+    b_grp, b_cnt = _grp_count(bot8)
+
+    flow_tiles = [t for t in tiles if t.get("flow_yi") is not None]
+    align_up = [t for t in flow_tiles if t["ret"] > 0 and t["flow_yi"] > 0]
+    diverge_up = [t for t in flow_tiles if t["ret"] > 0 and t["flow_yi"] < 0]
+    diverge_dn = [t for t in flow_tiles if t["ret"] < 0 and t["flow_yi"] > 0]
+    flow_up = sum(1 for t in flow_tiles if t["ret"] > 0)
+    align_ratio = (len(align_up) / flow_up) if flow_up else None
+
+    if ur >= 0.65:
+        regime, tone = "普涨扩散", "confirm"
+    elif ur <= 0.35:
+        regime, tone = "普跌调整", "weak"
+    else:
+        regime, tone = "结构分化", "diverge"
+
+    same_grp = (t_grp == b_grp and t_grp != "—")
+    verdict = (f"{label}全池 {n} 只 ETF <b>{up} 涨 / {down} 跌</b>（上涨占比 {ur:.0%}，"
+               f"中位 {pct(med)}），呈「{regime}」格局；涨幅头部集中于 <b>{t_grp}</b>"
+               f"（{t_cnt}/8 只），跌幅尾部集中于 <b>{b_grp}</b>（{b_cnt}/8 只）"
+               + ("，两端同属该板块，板块内部剧烈分化" if same_grp else "，强弱两端分属不同方向") + "。")
+
+    stats = [
+        {"label": "上涨占比", "value": f"{ur:.0%}（{up}/{n}）"},
+        {"label": "10→90 分位差", "value": f"{gap:.1f}pp" if gap is not None else "—"},
+        {"label": "价涨资金同向率", "value": f"{align_ratio:.0%}" if align_ratio is not None else "—"},
+        {"label": "年线上方占比", "value": f"{kpi['above_ma260'] / kpi['valid']:.0%}" if kpi.get("valid") else "—"},
+    ]
+
+    pts = []
+    pts.append(["obs", f"分布与极端值：涨幅 ≥3% 共 <b>{big_up}</b> 只、跌幅 ≥3% 共 <b>{big_dn}</b> 只；"
+                       f"最强 {kpi['best']['name']} <b>{pct(kpi['best']['ret'])}</b>、"
+                       f"最弱 {kpi['worst']['name']} <b>{pct(kpi['worst']['ret'])}</b>"
+                       + (f"，首尾差 {(kpi['best']['ret'] - kpi['worst']['ret']) * 100:.1f} 个百分点"
+                          if kpi.get("best") and kpi.get("worst") else "") + "。"])
+    if flow_tiles:
+        du = sorted(diverge_up, key=lambda x: x["flow_yi"])[:2]
+        dd = sorted(diverge_dn, key=lambda x: -x["flow_yi"])[:2]
+        seg = [f"价格-资金一致性：上涨标的中有资金覆盖的 {flow_up} 只里，"
+               + (f"<b>{len(align_up)} 只（{align_ratio:.0%}）</b> 同步获{main_label}主力净流入" if align_ratio is not None else "暂无同向样本")]
+        if diverge_up:
+            seg.append(f"「涨但主力流出」{len(diverge_up)} 只，以 "
+                       + "、".join(f"{t['name']}（{_b(t['flow_yi'])}）" for t in du) + " 为代表，属背离需防冲高回落")
+        if diverge_dn:
+            seg.append(f"「跌但主力流入」{len(diverge_dn)} 只，以 "
+                       + "、".join(f"{t['name']}（{_b(t['flow_yi'])}）" for t in dd) + " 为代表，存在低位承接迹象")
+        pts.append(["rsk" if len(diverge_up) > len(align_up) else "drv", "；".join(seg) + "。"])
+    else:
+        pts.append(["rsk", f"{main_label}主力资金暂无覆盖，热力分布仅反映价格涨跌，无法校验资金承接。"])
+
+    seg2 = [f"热力色阶：满色阶 ≈ {max_abs * 100:.1f}%，"
+            + (f"涨幅封顶 {capped_up} 只、跌幅封顶 {capped_dn} 只，头部/尾部强度被截断" if (capped_up or capped_dn)
+               else "两端均未触及封顶，色阶可完整区分强弱")]
+    if kpi.get("valid"):
+        seg2.append(f"年线上方 {kpi['above_ma260']}/{kpi['valid']}（{kpi['above_ma260'] / kpi['valid']:.0%}）、"
+                    f"创新高 {kpi['new_high']} 只 / 创新低 {kpi['new_low']} 只")
+    pts.append(["obs", "；".join(seg2) + "。"])
+    if _degraded:
+        pts.append(["rsk", f"口径提示：{main_label}资金为当日全单净流入快照，与{label}收益周期不完全一致，"
+                           f"资金背离统计仅供参考。"])
+
+    if ur < 0.4:
+        watch = (f"观察条件：当前上涨占比已低于 40%，若跌幅尾部持续扩散且「跌但主力流入」收窄，"
+                 f"则维持防守；若上涨占比回升至 50% 以上、<b>{t_grp}</b> 头部效应重现且"
+                 f"价涨资金同向率抬升，可确认修复启动。")
+    elif ur >= 0.65:
+        watch = (f"观察条件：若上涨占比跌破 50%、涨幅头部由 <b>{t_grp}</b> 切换至低位防守板块且"
+                 f"「涨但主力流出」扩大，则普涨结构转弱；反之维持 60% 以上且资金同向率抬升，"
+                 f"可确认赚钱效应向全池扩散。")
+    else:
+        watch = (f"观察条件：若上涨占比跌破 40%、涨幅头部由 <b>{t_grp}</b> 切换至低位防守板块且"
+                 f"「涨但主力流出」持续扩大，则当前热力结构转弱；反之若上涨占比升破 60% 且"
+                 f"价涨资金同向率抬升，可确认赚钱效应向全池扩散。")
+    return {
+        "tone": tone, "regime": regime, "verdict": verdict,
+        "stats": stats, "points": [{"kind": k, "text": t} for k, t in pts],
+        "watch": watch, "flow_label": main_label, "degraded": _degraded,
+    }
 
 
 _VALUE_KW = ("银行", "红利", "价值", "国企", "电力", "煤炭", "运营商", "保险", "交运", "公用")

@@ -88,7 +88,7 @@ section{margin-top:22px}
 .ml-chip b{font-family:var(--mono)}
 .ml-struct{margin-top:10px;padding-top:9px;border-top:1px dashed var(--border2);font-size:11px;color:var(--dim);line-height:1.75}
 .heat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.tile{border-radius:7px;padding:12px 13px;border:1px solid var(--border2);position:relative;min-height:104px;
+.tile{border-radius:7px;padding:12px 13px;border:1px solid var(--border2);position:relative;min-height:120px;
   display:flex;flex-direction:column;justify-content:space-between;transition:transform .15s,border-color .15s;cursor:pointer}
 .tile:hover{transform:translateY(-2px);border-color:var(--txt)}
 .tile .t-top{display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
@@ -97,6 +97,9 @@ section{margin-top:22px}
 .tile .t-pct{font-size:20px;font-weight:800;font-family:var(--mono);letter-spacing:-.6px;margin:4px 0}
 .tile .t-bot{display:flex;justify-content:space-between;font-size:10px;font-family:var(--mono);color:rgba(231,238,249,.72);
   border-top:1px solid rgba(255,255,255,.09);padding-top:6px}
+.t-flow{margin-top:5px;font-size:10px;font-family:var(--mono);color:rgba(231,238,249,.82);
+  background:rgba(7,11,18,.52);border-radius:3px;padding:2px 6px;display:flex;justify-content:space-between;gap:6px}
+.t-flow b.up{color:var(--up-soft)} .t-flow b.down{color:var(--down-soft)}
 .legend{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--dim);font-family:var(--mono)}
 .lg-bar{width:130px;height:7px;border-radius:4px;background:linear-gradient(90deg,#0e7c5b,#14c38e,#263247,#ff4d5e,#b31f32)}
 .flow-wrap{display:grid;grid-template-columns:1fr 1fr;gap:16px}
@@ -181,11 +184,12 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .mkt-grid .idx .val{font-size:16px}
   .ml-row .lr-stats{text-align:left;width:100%}
   .heat-grid{grid-template-columns:repeat(2,1fr)}
-  .tile{min-height:88px;padding:10px 11px}
+  .tile{min-height:102px;padding:10px 11px}
   .tile .t-pct{font-size:17px}
   .mainline{padding:11px 12px;gap:10px}
   .ml-tag{writing-mode:vertical-rl;letter-spacing:2px}
-  .frow{grid-template-columns:50px 1fr 94px;gap:6px;font-size:11px}
+  .frow{grid-template-columns:50px 1fr 94px;gap:6px;font-size:11px;height:auto;min-height:30px;padding:2px 0}
+  .fsub{white-space:normal;line-height:1.25;overflow:visible}
   .style-layout{grid-template-columns:1fr}
   .qcard .qp{font-size:17px}
   .chart-legend{gap:8px}
@@ -300,6 +304,9 @@ function render(d, anchor){
   document.getElementById("genAt").textContent = (d.generated_at || "").replace(/^\d{4}-/, "");
 
   var k = d.kpi;
+  var fl = (d.flows && d.flows.main_label) || "今日";
+  var flowSrc = (d.flows && d.flows.source === "sina") ? "全单净流入·新浪" : "超大单+大单·东财";
+  var flowYiT = function(v){ return v == null ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(2) + "亿"; };
   var html = "";
 
   // 0. 大盘概览
@@ -357,6 +364,7 @@ function render(d, anchor){
   function mlRow(L){
     if(!L) return "";
     var stats = ['中位 <b class="' + cls(L.median) + '">' + pctT(L.median) + '</b>',
+                 '主力(' + fl + ') <b class="' + cls(L.flow_main_yi) + '">' + flowYiT(L.flow_main_yi) + '</b>',
                  L.up + '涨/' + L.down + '跌'];
     if(L.mean != null) stats.push('均值 ' + pctT(L.mean));
     if(L.spread != null) stats.push('内部分化 ' + (L.spread*100).toFixed(1) + 'pp');
@@ -395,20 +403,21 @@ function render(d, anchor){
     + '<button class="btn ' + (state.heatMode==="top"?"on":"") + '" id="hTop">涨幅前8 + 跌幅后8</button>'
     + '<button class="btn ' + (state.heatMode==="all"?"on":"") + '" id="hAll">全部 ' + d.tiles.length + ' 只</button>'
     + '</div></div><div class="heat-grid" id="heat"></div>'
-    + '<div class="sec-note" style="margin-top:8px">色阶按区间涨跌幅绝对值映射（红涨绿跌），满色阶 ≈ ' + (maxAbs*100).toFixed(1) + '%，超出封顶。点击色块可跳转牛市雷达详情。</div></section>';
+    + '<div class="sec-note" style="margin-top:8px">色阶按区间涨跌幅绝对值映射（红涨绿跌），满色阶 ≈ ' + (maxAbs*100).toFixed(1) + '%，超出封顶；卡片标注「' + fl + '」主力净流入（' + flowSrc + '）。点击色块可跳转牛市雷达详情。</div></section>';
 
   // 3. 板块排行 + 广度趋势
   var gs = d.groups;
   var gAbs = Math.max(0.005, Math.abs(gs[0].median||0), Math.abs(gs[gs.length-1].median||0));
   html += '<section><div class="sec-hd"><div class="sec-title">板块轮动 · 中位收益排行</div>'
-    + '<div class="sec-note">按板块内 ETF 中位涨跌幅排序 · 红=领涨 / 绿=落后</div></div>'
+    + '<div class="sec-note">按板块内 ETF 中位涨跌幅排序 · 红=领涨 / 绿=落后 · 标注「' + fl + '」主力净流入（' + flowSrc + '）</div></div>'
     + '<div class="flow-wrap"><div class="flow-list">';
   gs.forEach(function(g){
     var half = Math.min(50, Math.abs(g.median)/gAbs*50);
     html += '<div class="frow"><div class="fn">' + g.group + '</div>'
       + '<div class="ftrack"><div class="fbar ' + (g.median>=0?"pos":"neg") + '" style="width:' + half.toFixed(1) + '%"></div></div>'
       + '<div class="fval ' + cls(g.median) + '">' + pctT(g.median)
-      + '<span class="fsub">' + g.up + '涨' + g.down + '跌·' + g.count + '只</span></div></div>';
+      + '<span class="fsub">主力(' + fl + ') <b class="' + cls(g.flow_main_yi) + '">' + flowYiT(g.flow_main_yi)
+      + '</b> · ' + g.up + '涨' + g.down + '跌·' + g.count + '只</span></div></div>';
   });
   html += '</div><div class="chart-box"><div class="sec-note" style="margin-bottom:6px">市场广度趋势 · 近'
     + d.breadth_trend.dates.length + '日全池上涨家数占比</div>'
@@ -593,6 +602,8 @@ function renderHeat(d, maxAbs){
     ? d.tiles.slice(0,8).concat(d.tiles.slice(-8))
     : d.tiles;
   box.innerHTML = "";
+  var fl = (d.flows && d.flows.main_label) || "今日";
+  var flowYiT = function(v){ return v == null ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(2) + "亿"; };
   var seen = {};
   arr.forEach(function(t){
     if(seen[t.code]) return; seen[t.code] = 1;
@@ -607,7 +618,9 @@ function renderHeat(d, maxAbs){
       + '<small>' + t.code + ' · ' + t.group + '</small></div><div class="t-ar num" style="font-size:11px">' + arrow + '</div></div>'
       + '<div class="t-pct">' + pctT(t.ret) + '</div>'
       + '<div class="t-bot"><span>收盘 ' + t.close + '</span><span>'
-      + (t.bias != null ? ("距年线 " + pctT(t.bias)) : "上市不足260日") + '</span></div>';
+      + (t.bias != null ? ("距年线 " + pctT(t.bias)) : "上市不足260日") + '</span></div>'
+      + '<div class="t-flow"><span>主力(' + fl + ')</span><b class="' + (t.flow_yi == null ? "flat" : (t.flow_yi >= 0 ? "up" : "down")) + '">'
+      + flowYiT(t.flow_yi) + '</b></div>';
     el.onclick = function(){ location.href = "/bull"; };
     box.appendChild(el);
   });

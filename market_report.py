@@ -471,7 +471,6 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
 
     indices = _build_indices(n_days)
     style = _build_style(period, n_days)
-    insight = _build_insight(label, kpi, group_stats, valid, n_days, indices)
 
     # 主力资金流：按报告周期切换主指标（日报=今日 / 周报=近5日 / 月报=近10日）
     # 东财超大单+大单口径；东财不可用时降级新浪全单口径（仅当日快照）
@@ -519,6 +518,24 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
             "sub_yi": _clean(sum(sub_vals) / 1e8, 2) if sub_vals else None,
         })
     flow_groups.sort(key=lambda x: -(x["main_yi"] or 0))
+    _flow_by_group = {fg["group"]: fg for fg in flow_groups}
+
+    # 板块轮动：每行附上同周期板块主力净流入
+    for gs in group_stats:
+        fg = _flow_by_group.get(gs["group"])
+        gs["flow_main_yi"] = fg["main_yi"] if fg else None
+        gs["flow_sub_yi"] = fg["sub_yi"] if fg else None
+
+    # 热力网格：每只 ETF 附上同周期主力净流入（亿元）
+    tiles = []
+    for r in sorted(valid, key=lambda x: -x["ret"]):
+        tiles.append({
+            **r,
+            "flow_yi": _clean(r["flow_main"] / 1e8, 2) if r.get("flow_main") is not None else None,
+        })
+
+    insight = _build_insight(label, kpi, group_stats, valid, n_days, indices,
+                             flow_by_group=_flow_by_group, main_label=main_label)
 
     _flow_sorted = sorted(flow_rows, key=lambda x: -x["flow_main"])
     flow_top_in = [{"code": r["code"], "name": r["name"], "group": r["group"],
@@ -558,7 +575,7 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
         },
         "kpi": kpi,
         "groups": group_stats,
-        "tiles": sorted(valid, key=lambda x: -x["ret"]),
+        "tiles": tiles,
         "breadth_trend": {
             "dates": trend_dates,
             "up_ratio": [_clean(trend[d][0] / trend[d][1], 4) if trend[d][1] else None
@@ -579,7 +596,8 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
     return report
 
 
-def _build_insight(label, kpi, group_stats, valid, n_days, indices=None) -> dict:
+def _build_insight(label, kpi, group_stats, valid, n_days, indices=None,
+                   flow_by_group=None, main_label=None) -> dict:
     """规则化研判文案：主线 / 广度 / 动量 / 雷达。detail 提供主线结构化明细。"""
     pct = lambda v: "—" if v is None else f"{float(v) * 100:+.2f}%"  # noqa: E731
 
@@ -606,8 +624,11 @@ def _build_insight(label, kpi, group_stats, valid, n_days, indices=None) -> dict
         g = group_stats[0]
         lead = sorted([x for x in valid if x["group"] == g["group"]],
                       key=lambda x: -x["ret"])[:3]
+        _lf = (flow_by_group or {}).get(g["group"], {}).get("main_yi")
+        _flow_txt = (f"，{main_label}主力净流入 <b class=\"{'up' if _lf >= 0 else 'down'}\">{_lf:+.2f} 亿</b>"
+                     if _lf is not None else "")
         mainline = (f"领涨板块 <b>{g['group']}</b>（中位 {pct(g['median'])}，"
-                    f"{g['up']} 涨 {g['down']} 跌）；"
+                    f"{g['up']} 涨 {g['down']} 跌{_flow_txt}）；"
                     + " · ".join(f"{r['name']} <b>{pct(r['ret'])}</b>" for r in lead))
         laggard = group_stats[-1]
         if laggard is not g:
@@ -636,6 +657,8 @@ def _build_insight(label, kpi, group_stats, valid, n_days, indices=None) -> dict
                 "new_high": sum(1 for r in items if r.get("new_high")),
                 "amount_share": _clean(amt / total_amt, 4) if total_amt else None,
                 "volume_ratio": _clean(amt / amt20, 2) if (n_days == 1 and amt20) else None,
+                "flow_main_yi": (flow_by_group or {}).get(gstat["group"], {}).get("main_yi"),
+                "flow_sub_yi": (flow_by_group or {}).get(gstat["group"], {}).get("sub_yi"),
                 "top_etfs": [{"code": r["code"], "name": r["name"], "ret": r["ret"]}
                              for r in top],
             }
@@ -666,6 +689,13 @@ def _build_insight(label, kpi, group_stats, valid, n_days, indices=None) -> dict
         if kpi["new_high"] and nh_by_group and nh_by_group[0][1]:
             structure_parts.append(
                 f"创新高 {kpi['new_high']} 只主要集中于 {nh_by_group[0][0]}（{nh_by_group[0][1]} 只）")
+        _fg_sorted = sorted([fg for fg in (flow_by_group or {}).values()
+                             if fg.get("main_yi") is not None], key=lambda x: -x["main_yi"])
+        if _fg_sorted:
+            structure_parts.append(
+                f"{main_label}主力资金：{_fg_sorted[0]['group']}净流入 {_fg_sorted[0]['main_yi']:+.2f} 亿居首，"
+                f"{_fg_sorted[-1]['group']} {_fg_sorted[-1]['main_yi']:+.2f} 亿垫底")
+        detail["flow_label"] = main_label
         detail["structure"] = "；".join(structure_parts) + "。" if structure_parts else None
     else:
         mainline = "区间内无可比收益数据。"

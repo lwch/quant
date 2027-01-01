@@ -388,9 +388,10 @@ function klineTooltip(ps, k){
       : '');
 }
 
-// 触摸板双指左右滑动（横向 wheel.deltaX）平移 K 线时间窗口；纵向滚轮/捏合仍走 ECharts 缩放。
-// 监听挂在图表父容器的捕获阶段，横向手势时阻止事件到达 ECharts，避免被误判为缩放；
-// 已全量显示（start=0,end=100）时不拦截，留给页面默认行为。
+// 触摸板手势完整接管：双指滑动（横向或纵向，取主导轴）平移 K 线时间窗口，捏合（ctrlKey wheel）缩放。
+// 监听挂在图表父容器的捕获阶段并 preventDefault，确保事件不会到达 ECharts 被误判为缩放；
+// inside dataZoom 同时关闭 zoomOnMouseWheel/moveOnMouseWheel 兜底。
+// 已全量显示（start=0,end=100）且是平移手势时不拦截，留给页面默认滚动。
 var DETAIL_PAN_BOUND = false;
 function enableDetailTrackpadPan(){
   if(DETAIL_PAN_BOUND) return;
@@ -399,10 +400,6 @@ function enableDetailTrackpadPan(){
   DETAIL_PAN_BOUND = true;
   el.parentNode.addEventListener('wheel', function(e){
     if(!DETAIL_CHART || !(el === e.target || el.contains(e.target))) return;
-    var unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? el.clientWidth : 1);
-    var dx = (e.deltaX || 0) * unit;
-    var dy = (e.deltaY || 0) * unit;
-    if(Math.abs(dx) <= Math.abs(dy) || Math.abs(dx) < 1) return;
     var dz = DETAIL_CHART.getOption().dataZoom || [];
     var inside = null;
     for(var i=0;i<dz.length;i++){ if(dz[i].type === 'inside'){ inside = dz[i]; break; } }
@@ -410,13 +407,34 @@ function enableDetailTrackpadPan(){
     var s = Number(inside.start), en = Number(inside.end);
     if(!isFinite(s) || !isFinite(en)) return;
     var span = en - s;
-    if(span >= 99.999) return;
+    var unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? el.clientWidth : 1);
+    var dx = (e.deltaX || 0) * unit;
+    var dy = (e.deltaY || 0) * unit;
+    var minSpan = inside.minValueSpan || 10;
+
+    // 捏合缩放：保持窗口中心不变，按 deltaY 缩放跨度
+    if(e.ctrlKey || e.metaKey){
+      if(Math.abs(dy) < 0.5 && Math.abs(dx) < 0.5) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var factor = dy > 0 ? 1.12 : 0.89;
+      var nspan = Math.max(minSpan, Math.min(100, span * factor));
+      var center = (s + en) / 2;
+      var ns = Math.max(0, Math.min(100 - nspan, center - nspan / 2));
+      DETAIL_CHART.dispatchAction({type:'dataZoom', start:ns, end:ns + nspan});
+      return;
+    }
+
+    // 平移：取主导轴的位移，按手指移动距离等比换算窗口百分比
+    var delta = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+    if(Math.abs(delta) < 1) return;
+    if(span >= 99.999) return; // 已全量显示，留给页面默认滚动
     var plotW = el.clientWidth * 0.90;
-    var shift = dx / Math.max(plotW, 1) * span;
-    var ns = Math.max(0, Math.min(100 - span, s - shift));
+    var shift = delta / Math.max(plotW, 1) * span;
     e.preventDefault();
     e.stopPropagation();
-    DETAIL_CHART.dispatchAction({type:'dataZoom', start:ns, end:ns + span});
+    var ns2 = Math.max(0, Math.min(100 - span, s - shift));
+    DETAIL_CHART.dispatchAction({type:'dataZoom', start:ns2, end:ns2 + span});
   }, {capture:true, passive:false});
 }
 
@@ -488,7 +506,8 @@ function renderDetailKline(k, item){
     xAxis: xAxis,
     yAxis: yAxis,
     dataZoom: [
-      { type: 'inside', xAxisIndex: [0, 1, 2], start: 0, end: 100, minValueSpan: 10 },
+      { type: 'inside', xAxisIndex: [0, 1, 2], start: 0, end: 100, minValueSpan: 10,
+        zoomOnMouseWheel: false, moveOnMouseWheel: false },
       { type: 'slider', xAxisIndex: [0, 1, 2], height: 18, bottom: 10, start: 0, end: 100,
         borderColor: '#e5e6eb', fillerColor: 'rgba(59,130,246,.14)',
         handleStyle: { color: '#3b82f6' }, textStyle: { color: '#86909c', fontSize: 10 } }

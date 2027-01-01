@@ -49,21 +49,119 @@ _IDX_TTL = 300
 _IDX_CACHE: dict[str, tuple[float, dict]] = {}
 _IDX_LOCK = threading.Lock()
 
+# 主力资金流：
+#   主源=东财 clist 批量接口（f62=今日主力净流入元、f164=5日主力净流入元，20 页内抓完全市场）；
+#   备源=新浪 MoneyFlow（netamount=全单净流入，口径更宽），东财被限流/拦截时自动降级。
+_CLIST_URL = ("https://push2.eastmoney.com/api/qt/clist/get?pn={pn}&pz=100&po=1&np=1"
+              "&fltt=2&invt=2&fid=f62&fs=b:MK0021,b:MK0022,b:MK0023,b:MK0024,b:MK0025"
+              "&fields=f12,f14,f62,f164")
+_SINA_FLOW_URL = ("https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+                  "MoneyFlow.ssi_ssfx_flzjtj?daima={daima}")
+_FLOW_TTL = 300
+_FLOW_CACHE: dict[str, tuple[float, dict, str]] = {}
+_FLOW_LOCK = threading.Lock()
+
+
+def _etf_secid(code: str) -> str:
+    """ETF 东财 secid：沪市 51/56/58 开头，其余按深市处理。"""
+    return ("1." if code[:2] in ("51", "56", "58") else "0.") + code
+
+
+def _sina_daima(code: str) -> str:
+    return ("sh" if code[:2] in ("51", "56", "58") else "sz") + code
+
+
+def _flows_from_clist(session) -> dict[str, dict] | None:
+    """东财批量接口：code → {inflow_today, inflow_5d}（元）。失败返回 None。"""
+    try:
+        flows: dict[str, dict] = {}
+        for pn in range(1, 25):  # 单页上限 100 条，全市场约 1800 只需翻页
+            r = session.get(_CLIST_URL.format(pn=pn), timeout=8)
+            data = (r.json() or {}).get("data") or {}
+            diff = data.get("diff") or []
+            if not diff:
+                break
+            for x in diff:
+                code = str(x.get("f12") or "")
+                today = x.get("f62")
+                d5 = x.get("f164")
+                if code and isinstance(today, (int, float)):
+                    flows[code] = {"inflow_today": float(today),
+                                   "inflow_5d": float(d5) if isinstance(d5, (int, float)) else None}
+            if len(flows) >= (data.get("total") or 0):
+                break
+        return flows or None
+    except Exception:
+        return None
+
+
+def _flows_from_sina(codes: list[str], session) -> dict[str, dict]:
+    """新浪逐只接口：code → {inflow_today(全单净流入), inflow_5d=None}。低并发防限流。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _one(code: str) -> tuple[str, dict | None]:
+        try:
+            r = session.get(_SINA_FLOW_URL.format(daima=_sina_daima(code)), timeout=8)
+            d = r.json()
+            if not d or d.get("netamount") is None:
+                return code, None
+            return code, {"inflow_today": float(d["netamount"]), "inflow_5d": None}
+        except Exception:
+            return code, None
+
+    flows: dict[str, dict] = {}
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for code, f in ex.map(_one, codes):
+            if f:
+                flows[code] = f
+    return flows
+
+
+def _fetch_flows(codes: list[str]) -> tuple[dict[str, dict], str]:
+    """池内 ETF 主力资金流：返回 ({code: {inflow_today, inflow_5d}}, 来源 'east'|'sina')，缓存 5 分钟。"""
+    key = "c:" + ",".join(sorted(set(codes)))[:400]
+    with _FLOW_LOCK:
+        hit = _FLOW_CACHE.get(key)
+        if hit and time.time() - hit[0] < (_FLOW_TTL if hit[1] else 30):
+            return hit[1], hit[2]
+
+    session = _plain_session()
+    flows = _flows_from_clist(session)
+    source = "east"
+    if not flows or len(flows) < max(20, len(codes) * 0.8):
+        sina = _flows_from_sina(codes, session)
+        if len(sina) > len(flows or {}):
+            flows, source = sina, "sina"
+
+    if not flows:
+        print("[market_report] 主力资金流抓取失败（东财与新浪均无数据）", flush=True)
+    with _FLOW_LOCK:
+        _FLOW_CACHE[key] = (time.time(), flows, source)  # 空结果仅短缓存 30s（读取端判断）
+    return flows, source
+
+
+def _plain_session() -> "requests.Session":
+    """独立 Session：与项目其它抓取保持一致（trust_env 默认，Linux 服务器直连、
+    本机可走系统代理）；复用连接减少握手。"""
+    import requests
+    s = requests.Session()
+    s.headers.update({"User-Agent": "Mozilla/5.0"})
+    return s
+
 
 def _fetch_indices_raw() -> dict[str, dict | None]:
     """并行抓取大盘指数日线序列（收盘价 + 成交额），原始数据缓存 5 分钟。"""
     with _IDX_LOCK:
         hit = _IDX_CACHE.get("raw")
-        if hit and time.time() - hit[0] < _IDX_TTL:
+        if hit and time.time() - hit[0] < (_IDX_TTL if any(hit[1].values()) else 30):
             return hit[1]
 
-    import requests
     from concurrent.futures import ThreadPoolExecutor
+    session = _plain_session()
 
     def _one(secid: str) -> tuple[str, dict | None]:
         try:
-            r = requests.get(_EM_KLINE_URL.format(secid=secid),
-                             headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+            r = session.get(_EM_KLINE_URL.format(secid=secid), timeout=8)
             data = (r.json() or {}).get("data") or {}
             klines = data.get("klines") or []
             if len(klines) < 2:
@@ -82,7 +180,7 @@ def _fetch_indices_raw() -> dict[str, dict | None]:
         results = dict(ex.map(_one, [d[2] for d in INDEX_DEFS]))
 
     with _IDX_LOCK:
-        _IDX_CACHE["raw"] = (time.time(), results)
+        _IDX_CACHE["raw"] = (time.time(), results)  # 全失败时读取端仅短缓存 30s
     return results
 
 
@@ -260,6 +358,45 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
 
     indices = _build_indices(n_days)
     insight = _build_insight(label, kpi, group_stats, valid, n_days, indices)
+
+    # 主力资金流（东财超大单+大单口径；东财不可用时降级新浪全单口径）
+    flows, flow_source = _fetch_flows([r["code"] for r in rows])
+    pool_flow_today = pool_flow_5d = 0.0
+    pool_flow_5d_vals: list[float] = []
+    flow_rows: list[dict] = []
+    for r in rows:
+        f = flows.get(r["code"])
+        if not f:
+            continue
+        r["flow_today"] = f["inflow_today"]
+        r["flow_5d"] = f["inflow_5d"]
+        flow_rows.append(r)
+        if f["inflow_today"] is not None:
+            pool_flow_today += f["inflow_today"]
+        if f["inflow_5d"] is not None:
+            pool_flow_5d_vals.append(f["inflow_5d"])
+    pool_flow_5d = sum(pool_flow_5d_vals) if pool_flow_5d_vals else None
+
+    flow_groups = []
+    for gs in group_stats:
+        items = [r for r in flow_rows if r["group"] == gs["group"]]
+        t = sum(r["flow_today"] or 0 for r in items)
+        d5_vals = [r["flow_5d"] for r in items if r.get("flow_5d") is not None]
+        flow_groups.append({
+            "group": gs["group"], "count": len(items),
+            "today_yi": _clean(t / 1e8, 2),
+            "d5_yi": _clean(sum(d5_vals) / 1e8, 2) if d5_vals else None,
+        })
+    flow_groups.sort(key=lambda x: -(x["today_yi"] or 0))
+
+    _flow_sorted = sorted([r for r in flow_rows if r.get("flow_today") is not None],
+                          key=lambda x: -x["flow_today"])
+    flow_top_in = [{"code": r["code"], "name": r["name"], "group": r["group"],
+                    "today_yi": _clean(r["flow_today"] / 1e8, 2), "ret": r["ret"]}
+                   for r in _flow_sorted[:8]]
+    flow_top_out = [{"code": r["code"], "name": r["name"], "group": r["group"],
+                     "today_yi": _clean(r["flow_today"] / 1e8, 2), "ret": r["ret"]}
+                    for r in reversed(_flow_sorted[-8:])]
     turnover_total = None
     for idx in indices:
         if idx["name"] in ("上证指数", "深证成指") and idx["amount_yi"] is not None:
@@ -276,6 +413,15 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
         "pool": scan.get("pool", {}),
         "indices": indices,
         "turnover_total_yi": _clean(turnover_total, 1) if turnover_total else None,
+        "flows": {
+            "pool_today_yi": _clean(pool_flow_today / 1e8, 1),
+            "pool_5d_yi": _clean(pool_flow_5d / 1e8, 1) if pool_flow_5d is not None else None,
+            "matched": len(flow_rows),
+            "source": flow_source,
+            "groups": flow_groups,
+            "top_in": flow_top_in,
+            "top_out": flow_top_out,
+        },
         "kpi": kpi,
         "groups": group_stats,
         "tiles": sorted(valid, key=lambda x: -x["ret"]),

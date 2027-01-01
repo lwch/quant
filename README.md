@@ -308,7 +308,25 @@ python3 web.py --port 9000
 
 注意：菜单里若只有「添加到主屏幕」而无「安装应用」，创建的只是普通快捷方式（点击打开浏览器），不是全屏 PWA——这是未满足安全上下文的正常表现。该设置重启后保留，换设备需重新配置。
 
-### 服务器启用 HTTPS（推荐，证书自备）
+### Let's Encrypt 自动签发（推荐，需公网域名）
+
+由 Caddy 反向代理自动申请、续期证书，全程无需手动操作：
+
+1. **前提**：你有一个域名，且其 A 记录已解析到服务器公网 IP；服务器防火墙/安全组放行 **80、443** 两个端口（80 用于签发验证，443 用于访问）。没有公网域名的话 Let's Encrypt 无法签发，请改用下面的"证书自备"或 Tailscale 方案。
+2. 项目根目录创建 `.env` 文件（已加入 `.gitignore`，不会进仓库）：
+   ```
+   LE_DOMAIN=quant.example.com
+   LE_EMAIL=you@example.com
+   ```
+3. 启动（`--profile letsencrypt` 会额外启动 Caddy 容器）：
+   ```
+   docker compose --profile letsencrypt up -d --build
+   ```
+4. 手机浏览器访问 `https://quant.example.com`（标准 443 端口，不用加 :9000）——证书有效、安全上下文成立，Chrome 菜单直接「安装应用」。
+
+原理：Caddy 监听 80/443 终结 TLS（自动 ACME 签发与续期，证书存于 `caddy_data` 卷），把请求反代到内部 `quant-etf:9000`（此时保持 HTTP，`SSL_CERTFILE`/`SSL_KEYFILE` 维持注释）。不带 `--profile letsencrypt` 启动时 Caddy 不会运行，行为与原来完全一致。
+
+### 服务器启用 HTTPS（证书自备）
 
 服务内置 HTTPS 支持，配上证书后手机即为安全上下文，**无需任何 Chrome 标志位即可直接「安装应用」**。
 

@@ -1,0 +1,9 @@
+# Caddy 反向代理 + Let's Encrypt 证书自动签发与续期
+# 域名与邮箱由 docker-compose.yml 的环境变量注入（LE_DOMAIN / LE_EMAIL），
+# 证书存放在 caddy_data 卷中，自动续期，无需 cron。
+# 前提：域名已解析到服务器公网 IP，且服务器防火墙/安全组放行 80 与 443 端口。
+
+{$LE_DOMAIN} {
+	tls {$LE_EMAIL}
+	reverse_proxy quant-etf:9000
+}

@@ -10,3 +10,4 @@ output/
 venv/
 *.egg-info/
 certs/
+.env

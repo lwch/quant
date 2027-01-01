@@ -15,6 +15,12 @@
 #     重建镜像或容器重启后配置不丢失；docker compose down 不会删除卷，down -v 才会删除。
 #   - quant_cache 卷保存行情缓存，quant_output 卷保存报告与模拟盘状态。
 #   - 首次挂载空的命名卷到 /app/data/cache 时，Docker 会把镜像内置的缓存复制进卷，离线可继续回测。
+#
+# Let's Encrypt 自动签发（可选，需公网域名）：
+#   1. 项目根目录创建 .env 文件，写入 LE_DOMAIN=你的域名 与 LE_EMAIL=你的邮箱
+#   2. docker compose --profile letsencrypt up -d --build
+#   3. 访问 https://<你的域名>（443 端口，Caddy 自动申请/续期证书并反代到 quant-etf）
+#   默认不带 --profile 启动时不会运行 Caddy，行为与原来完全一致。
 
 services:
   quant-etf:
@@ -43,7 +49,31 @@ services:
       retries: 3
       start_period: 40s
 
+  # Let's Encrypt 自动签发与续期（可选组件，profile: letsencrypt）
+  # 启用：项目根目录 .env 中设置 LE_DOMAIN / LE_EMAIL，然后
+  #   docker compose --profile letsencrypt up -d --build
+  # 启用后请保持 quant-etf 的 SSL_CERTFILE/SSL_KEYFILE 为注释（TLS 由 Caddy 终结，内部走 HTTP）
+  caddy:
+    image: caddy:2-alpine
+    container_name: quant-caddy
+    restart: unless-stopped
+    profiles: ["letsencrypt"]
+    depends_on:
+      - quant-etf
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      LE_DOMAIN: ${LE_DOMAIN:?请在项目根目录 .env 中设置 LE_DOMAIN（你的域名）}
+      LE_EMAIL: ${LE_EMAIL:?请在项目根目录 .env 中设置 LE_EMAIL（证书通知邮箱）}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
 volumes:
   wechat_config:
   quant_cache:
   quant_output:
+  caddy_data:
+  caddy_config:

@@ -5,7 +5,7 @@
     }
   },
   "Web": {
-    "https:443": {
+    "${TS_CERT_DOMAIN}:443": {
       "Handlers": {
         "/": {
           "Proxy": "http://quant-etf:9000"

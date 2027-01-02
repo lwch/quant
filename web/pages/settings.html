@@ -282,7 +282,6 @@ a.link:hover{text-decoration:underline}
         <label class="chk"><input type="checkbox" id="wxEnabled"> 启用微信推送（允许向所选通道发送消息）</label>
         <div class="row">
           <button class="btn ghost" id="wxTest">发送测试消息</button>
-          <button class="btn ghost" id="wxSend">立即推送今日信号</button>
           <button class="btn danger" id="wxClear">清除凭据</button>
         </div>
       </div>
@@ -548,20 +547,19 @@ function wxSaveConfig(cb){
       return {success:false, error:String(e)};
     });
 }
-function wxAction(kind){
+function wxTestAction(){
   var out = byId('wxResult');
-  var btn = byId(kind==='test' ? 'wxTest' : 'wxSend');
+  var btn = byId('wxTest');
   btn.disabled = true; out.textContent = '处理中…';
   wxSaveConfig(function(ok){
     if(!ok){ btn.disabled=false; return; }
-    fetch('/api/wechat/'+(kind==='test'?'test':'send'),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+    fetch('/api/wechat/test',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
       .then(function(r){return r.json();}).then(function(resp){
         btn.disabled = false;
         WX_CFG = resp.config || WX_CFG; wxRenderForm(); loadConfig();
         var msg = resp.success ? (resp.data&&resp.data.message||'发送成功') : (resp.error||(resp.data&&resp.data.message)||'发送失败');
         out.textContent = (resp.success?'✅ ':'❌ ')+msg;
         if(WX_CFG.last_sent_at) byId('wxLastSent').textContent = WX_CFG.last_sent_at + ' · ' + (WX_CFG.last_status || '');
-        if(kind==='send' && resp.data && resp.data.content){ out.title = resp.data.title+'\n'+resp.data.content; }
       }).catch(function(e){ btn.disabled=false; out.textContent='❌ 请求失败：'+e; });
   }).catch(function(e){ btn.disabled=false; out.textContent='❌ 请求失败：'+e; });
 }
@@ -591,8 +589,7 @@ function initWechatEvents(){
     WX_DIRTY = true;
     scheduleAutoSave('wechat', wxSaveConfig, 700);
   });
-  byId('wxTest').addEventListener('click', function(){ wxAction('test'); });
-  byId('wxSend').addEventListener('click', function(){ wxAction('send'); });
+  byId('wxTest').addEventListener('click', wxTestAction);
   byId('wxClear').addEventListener('click', function(){
     fetch('/api/wechat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clear_target:true})})
       .then(function(r){return r.json();}).then(function(resp){

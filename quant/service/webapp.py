@@ -9,13 +9,13 @@ web.py - 本地 Web 回测界面后端
     GET  /api/config          策略列表、标的池、默认参数、数据状态
     GET  /api/global-config   全局配置（交易费率与参数、日报存档保留上限）
     POST /api/global-config   保存全局配置
-    POST /api/backtest     运行回测并返回图表/指标/信号数据
+    POST /api/backtest     运行回测并返回图表/指标/信号数据（成功后保存参数）
+    POST /api/backtest/reset 清除已保存的回测参数并恢复内置默认
     POST /api/sim          仅生成模拟盘信号
     GET  /api/kline        单只 ETF 的 OHLCV + 均线数据（K 线图）
     GET  /api/wechat       微信推送配置（脱敏）
     POST /api/wechat       保存微信推送配置
     POST /api/wechat/test  发送微信测试消息
-    POST /api/wechat/send  生成并推送当日模拟盘信号
     GET  /api/scheduler    内置定时任务状态（含下次执行时间）
     POST /api/scheduler    保存定时任务设置（单任务或 body {"tasks": {...}} 批量）
     POST /api/scheduler/run 立即执行一次定时任务（body {"task": "signal"|"bull"|"report"}，默认 signal）
@@ -379,12 +379,12 @@ def _run_backtest(payload: dict) -> dict:
     start = payload.get("start") or config.DATA_CONFIG["start"]
     end = payload.get("end") or config.DATA_CONFIG["end"]
     trade_cfg = config.trade_config()
-    initial = float(payload.get("initial_capital") or trade_cfg["initial_capital"])
+    initial = float(payload.get("initial_capital") or config.effective_initial_capital())
     if initial <= 0:
         raise ValueError("初始资金必须大于 0")
 
     trade_cfg = {**trade_cfg, "initial_capital": initial}
-    risk_cfg = dict(config.RISK_CONFIG)
+    risk_cfg = config.effective_risk_config()
     # 允许前端覆盖风控参数（已移除最多持仓数与组合回撤熔断）
     for key in ("max_single_weight", "max_total_position", "stop_loss", "min_rebalance_diff",
                 "take_profit_trail", "take_profit_cooldown", "take_profit_min_gap"):
@@ -750,7 +750,7 @@ def api_config():
     return jsonify(_jsonable({
         "strategies": [
             {"key": k, "label": _strategy_label(k),
-             "params": config.STRATEGY_PARAMS.get(k, {}),
+             "params": config.effective_strategy_params(k),
              "param_meta": config.STRATEGY_PARAM_META.get(k, {})}
             for k in strategies.STRATEGY_REGISTRY
         ],
@@ -762,9 +762,10 @@ def api_config():
         "defaults": {
             "start": config.DATA_CONFIG["start"],
             "end": config.DATA_CONFIG["end"],
-            "initial_capital": config.trade_config()["initial_capital"],
-            "risk": config.RISK_CONFIG,
+            "initial_capital": config.effective_initial_capital(),
+            "risk": config.effective_risk_config(),
         },
+        "saved_backtest": config.load_global_config()["backtest"],
     }))
 
 
@@ -845,9 +846,22 @@ def api_backtest():
     try:
         payload = request.get_json(force=True) or {}
         result = _run_backtest(payload)
+        try:
+            config.save_backtest_params(payload)
+        except Exception as exc:  # noqa: BLE001 - 参数保存失败不应影响已完成的回测
+            app.logger.warning("回测参数持久化失败：%s", exc)
         return jsonify({"success": True, "data": result})
     except Exception as exc:  # noqa: BLE001 - 统一返回错误信息给前端
         app.logger.exception("回测失败：%s", exc)
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
+@app.route("/api/backtest/reset", methods=["POST"])
+def api_backtest_reset():
+    """清除已保存的回测参数，恢复内置默认（对应页面「恢复默认」）。"""
+    try:
+        return jsonify({"success": True, "data": config.reset_backtest_params()})
+    except Exception as exc:  # noqa: BLE001
         return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
 
 
@@ -891,15 +905,6 @@ def api_wechat_test():
                 "✅ ETF 量化系统 · 微信推送测试",
                 "微信推送通道已连通。每日定时推送由本 Web 服务内置调度器按页面设定时间自动执行。",
             )
-        return jsonify({"success": res["success"], "data": res, "config": notify.public_config()})
-    except Exception as exc:  # noqa: BLE001
-        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
-
-
-@app.route("/api/wechat/send", methods=["POST"])
-def api_wechat_send():
-    try:
-        res = notify.send_daily_signal()
         return jsonify({"success": res["success"], "data": res, "config": notify.public_config()})
     except Exception as exc:  # noqa: BLE001
         return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400

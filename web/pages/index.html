@@ -1257,10 +1257,18 @@ function enableTrackpadPan(id){
 }
 
 function resetDefault(){
-  loadConfig();
-  document.getElementById('withBench').checked=true;
-  document.getElementById('withSim').checked=false;
-  document.getElementById('entryFilter').checked=true;
+  var btn = document.getElementById('resetBtn');
+  btn.disabled = true;
+  fetch('/api/backtest/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+    .then(function(r){return r.json();})
+    .then(function(resp){
+      btn.disabled = false;
+      if(!resp.success){ alert('恢复默认失败：'+(resp.error||'未知错误')); return; }
+      loadConfig();
+      document.getElementById('withBench').checked=true;
+      document.getElementById('withSim').checked=false;
+      document.getElementById('entryFilter').checked=true;
+    }).catch(function(e){ btn.disabled=false; alert('恢复默认失败：'+e); });
 }
 
 window.addEventListener('resize', function(){

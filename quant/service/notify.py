@@ -322,20 +322,34 @@ def collect_daily_signal() -> dict:
     定时推送前按「最新交易日」补抓：严格模式下只要标的缓存落后于数据源
     已披露的最新交易日，就只重新抓取这些标的并写回缓存，确保推送的是当日收盘数据。
     """
-    codes = list(config.SECTOR_ETFS.keys())
+    saved = config.load_global_config()["backtest"]
+    extra_codes = set()
+    for p in saved["params"].values():
+        for k in config.CODE_PARAM_KEYS:
+            if p.get(k):
+                extra_codes.add(config.normalize_code(p[k]))
+    codes = list(dict.fromkeys(list(config.SECTOR_ETFS.keys()) + sorted(extra_codes)))
     universe, meta = data.load_universe(
         codes, config.DATA_CONFIG["start"], config.DATA_CONFIG["end"], strict_latest=True
     )
     trade_cfg = config.trade_config()
-    risk_cfg = dict(config.RISK_CONFIG)
+    if saved.get("initial_capital"):
+        trade_cfg = {**trade_cfg, "initial_capital": float(saved["initial_capital"])}
+    risk_cfg = config.effective_risk_config()
+    labels = {
+        "cycle_rotation": "牛熊轮动",
+        "monthly_rebalance": "月末再平衡",
+        "dividend_swing": "基金高抛低吸",
+    }
+    # 每日模拟盘始终覆盖全部内置策略，只沿用最近一次回测保存的参数/风控/资金，
+    # 不因单次只回测了某一个策略而减少推送内容。
+    names = list(labels)
     strategies_data = []
     as_of = ""
-    for name, label in (
-        ("cycle_rotation", "牛熊轮动"),
-        ("monthly_rebalance", "月末再平衡"),
-        ("dividend_swing", "基金高抛低吸"),
-    ):
-        sim = engine.SimAccount(universe, strategies.build_strategy(name), trade_cfg, risk_cfg)
+    for name in names:
+        label = labels.get(name, name)
+        strat = strategies.build_strategy(name, config.effective_strategy_params(name))
+        sim = engine.SimAccount(universe, strat, trade_cfg, risk_cfg)
         sig = sim.get_signal()
         as_of = as_of or sig["as_of"]
         cur = sig["current_positions"]

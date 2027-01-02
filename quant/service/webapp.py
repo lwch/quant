@@ -20,6 +20,8 @@ web.py - 本地 Web 回测界面后端
     GET  /bull             牛市雷达页面（筛选贴近 260 日线的 ETF）
     GET  /api/bull-radar   牛市雷达扫描结果（可调偏离度阈值）
     GET  /api/bull-radar/kline 牛市雷达详情 K 线（日/周/月/季线）
+    GET  /api/bull-radar/detail 牛市雷达详情（涨跌情况与主力资金流）
+    GET  /api/bull-radar/table-stats 牛市雷达表格批量统计（当日涨跌与主力净流入）
     GET  /api/health       健康检查
 
 说明：本服务仅在本地运行，回测引擎与数据源完全复用项目内各模块；
@@ -591,6 +593,18 @@ def api_bull_radar_detail():
         code = str(request.args.get("code", "")).strip()
         refresh = request.args.get("refresh", "0") in ("1", "true", "True")
         result = bull_radar.detail(code, refresh=refresh)
+        return jsonify({"success": True, "data": result})
+    except Exception as exc:  # noqa: BLE001 - 统一返回错误信息给前端
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
+@app.route("/api/bull-radar/table-stats")
+def api_bull_radar_table_stats():
+    """牛市雷达表格批量统计：当日涨跌与主力净流入。"""
+    try:
+        codes = [c.strip() for c in str(request.args.get("codes", "")).split(",") if c.strip()]
+        refresh = request.args.get("refresh", "0") in ("1", "true", "True")
+        result = bull_radar.table_stats(codes, refresh=refresh)
         return jsonify({"success": True, "data": result})
     except Exception as exc:  # noqa: BLE001 - 统一返回错误信息给前端
         return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400

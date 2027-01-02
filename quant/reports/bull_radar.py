@@ -1741,6 +1741,183 @@ def detail(code: str, refresh: bool = False) -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# 列表批量统计：当日涨跌 + 主力净流入（供牛市雷达表格一次展示全池）
+# 优先东财批量 ulist.np/get（单请求取全池），失败降级新浪批量行情 + 并发资金流，
+# 按交易日缓存于 data/cache/radar/_table_stats.json
+# ---------------------------------------------------------------------------
+TABLE_STATS_PATH = RADAR_CACHE_DIR / "_table_stats.json"
+EASTMONEY_BATCH_URL = "https://push2.eastmoney.com/api/qt/ulist.np/get"
+
+
+def _fetch_eastmoney_batch(codes: list[str]) -> dict[str, dict]:
+    """东财批量行情：f3 当日涨跌幅、f62 主力净流入（元）、f184 主力净占比。"""
+    if not codes:
+        return {}
+    j = _fetch_json_retry(EASTMONEY_BATCH_URL, {
+        "secids": ",".join(_eastmoney_secid(c) for c in codes),
+        "fields": "f12,f13,f14,f2,f3,f62,f184",
+        "fltt": 2, "invt": 2,
+    }, attempts=1)
+    rows = (j or {}).get("data")
+    if isinstance(rows, dict):
+        rows = rows.get("diff") or []
+    if not isinstance(rows, list):
+        return {}
+    code_set = set(codes)
+    out: dict[str, dict] = {}
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        code = str(r.get("f12") or "")
+        if code not in code_set:
+            continue
+        try:
+            pct = float(r["f3"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        try:
+            main = float(r["f62"]) if r.get("f62") not in (None, "-") else None
+        except (TypeError, ValueError):
+            main = None
+        try:
+            main_pct = float(r["f184"]) if r.get("f184") not in (None, "-") else None
+        except (TypeError, ValueError):
+            main_pct = None
+        out[code] = {
+            "pct_chg": round(pct, 2),
+            "main_net": main,
+            "main_pct": main_pct,
+            "quote_source": "eastmoney",
+            "flow_source": "eastmoney" if main is not None else None,
+        }
+    return out
+
+
+def _fetch_sina_quotes_batch(codes: list[str]) -> dict[str, dict]:
+    """新浪批量实时行情（每批 60 只），取当日涨跌幅。"""
+    hdr = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}
+    out: dict[str, dict] = {}
+    for i in range(0, len(codes), 60):
+        chunk = codes[i:i + 60]
+        txt = _fetch_text_retry(
+            SINA_QUOTE_URL.format(symbol=",".join(_sina_symbol(c) for c in chunk)),
+            hdr, attempts=2)
+        if not txt:
+            continue
+        for m in re.finditer(r'hq_str_(?:sh|sz)(\d{6})="([^"]*)"', txt):
+            code, payload = m.group(1), m.group(2).split(",")
+            if len(payload) < 33:
+                continue
+            try:
+                prev, close = float(payload[2]), float(payload[3])
+                if prev <= 0 or close <= 0:
+                    continue
+                out[code] = {
+                    "pct_chg": round((close / prev - 1.0) * 100.0, 2),
+                    "close": round(close, 4),
+                    "prev_close": round(prev, 4),
+                    "date": payload[30],
+                    "quote_source": "sina",
+                }
+            except ValueError:
+                continue
+    return out
+
+
+def _fetch_sina_flow_batch(codes: list[str]) -> dict[str, dict]:
+    """新浪并发资金流（主力 = 特大单 r0 + 大单 r1），单只失败不阻断。"""
+    if not codes:
+        return {}
+    hdr = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}
+
+    def _one(c: str):
+        try:
+            j = _fetch_json_retry(SINA_MONEYFLOW_TODAY, {"daima": _sina_symbol(c)},
+                                  attempts=1, headers=hdr)
+            if not isinstance(j, dict) or j.get("netamount") is None:
+                return c, None
+
+            def _d(k):
+                try:
+                    return float(j.get(k) or 0)
+                except (TypeError, ValueError):
+                    return 0.0
+
+            r0 = _d("r0_in") - _d("r0_out")
+            r1 = _d("r1_in") - _d("r1_out")
+            r2 = _d("r2_in") - _d("r2_out")
+            r3 = _d("r3_in") - _d("r3_out")
+            turnover = _d("r0") + _d("r1") + _d("r2") + _d("r3")
+            main = r0 + r1
+            return c, {
+                "main_net": round(main, 0),
+                "main_pct": round(main / turnover * 100.0, 2) if turnover > 0 else None,
+                "flow_source": "sina",
+            }
+        except Exception:  # noqa: BLE001 - 单只失败留空
+            return c, None
+
+    out: dict[str, dict] = {}
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        for c, v in ex.map(_one, codes):
+            if v is not None:
+                out[c] = v
+    return out
+
+
+def table_stats(codes: list[str], refresh: bool = False) -> dict:
+    """批量返回 {code: {pct_chg, main_net, main_pct, ...}}，按交易日缓存。"""
+    clean = [str(c).strip() for c in (codes or []) if str(c).strip().isdigit()]
+    as_of = None
+    for c in clean[:5]:
+        df = _read_cache(c)
+        if df is not None and not df.empty:
+            as_of = df.index[-1].strftime("%Y-%m-%d")
+            break
+    try:
+        cached = json.loads(TABLE_STATS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cached = {}
+    if (not refresh and isinstance(cached, dict)
+            and cached.get("as_of") == as_of and isinstance(cached.get("stats"), dict)):
+        wanted = {c: cached["stats"][c] for c in clean if c in cached["stats"]}
+        return {"as_of": as_of, "stats": wanted,
+                "generated_at": cached.get("generated_at"), "from_cache": True}
+
+    stats: dict[str, dict] = {}
+    for c, v in _fetch_eastmoney_batch(clean).items():
+        stats[c] = v
+    need_quote = [c for c in clean if stats.get(c, {}).get("pct_chg") is None]
+    need_flow = [c for c in clean if stats.get(c, {}).get("main_net") is None]
+    for c, v in _fetch_sina_quotes_batch(need_quote).items():
+        stats.setdefault(c, {}).update(v)
+    for c, v in _fetch_sina_flow_batch(need_flow).items():
+        stats.setdefault(c, {}).update(v)
+    for c in clean:
+        if stats.get(c, {}).get("pct_chg") is not None:
+            continue
+        df = _read_cache(c)
+        if df is not None and len(df) >= 2:
+            try:
+                prev, last = float(df["close"].iloc[-2]), float(df["close"].iloc[-1])
+                if prev > 0:
+                    stats.setdefault(c, {})["pct_chg"] = round((last / prev - 1.0) * 100.0, 2)
+                    stats[c]["quote_source"] = "local"
+            except (TypeError, ValueError):
+                continue
+
+    payload = {"as_of": as_of,
+               "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+               "stats": stats}
+    if as_of and stats:
+        try:
+            TABLE_STATS_PATH.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+    return {**payload, "from_cache": False}
+
+
 def scan(threshold: float = DEFAULT_THRESHOLD,
          refresh: bool = False,
          codes: list[str] | None = None) -> dict:

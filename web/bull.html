@@ -150,13 +150,13 @@ a.nav.on{border-color:var(--accent);background:rgba(245,185,66,.12);color:var(--
   .fp-item,.fp-lane{padding:7px 8px}
   .fp-item .v{font-size:15px}
   .table-wrap{max-height:none}
-  /* 窄屏隐藏次要列（板块/成交额/20日偏离变化/20日动能/走势图/MA260 数值），保证偏离度完整可见 */
+  /* 窄屏隐藏次要列（板块/成交额/MA260/20日偏离变化/20日动能/走势图），保留当日涨跌与主力净流入 */
   .data-table th:nth-child(3),.data-table td:nth-child(3),
   .data-table th:nth-child(4),.data-table td:nth-child(4),
-  .data-table th:nth-child(7),.data-table td:nth-child(7),
   .data-table th:nth-child(9),.data-table td:nth-child(9),
-  .data-table th:nth-child(10),.data-table td:nth-child(10),
-  .data-table th:nth-child(11),.data-table td:nth-child(11){display:none}
+  .data-table th:nth-child(11),.data-table td:nth-child(11),
+  .data-table th:nth-child(12),.data-table td:nth-child(12),
+  .data-table th:nth-child(13),.data-table td:nth-child(13){display:none}
   .data-table{font-size:11px}
   .data-table th,.data-table td{padding:6px 5px}
   .data-table td.name{white-space:nowrap;max-width:78px;overflow:hidden;text-overflow:ellipsis}
@@ -248,8 +248,11 @@ a.nav.on{border-color:var(--accent);background:rgba(245,185,66,.12);color:var(--
       <table class="data-table">
         <thead><tr>
           <th>代码</th><th>ETF 名称</th><th>板块</th><th>20日日均成交额</th><th>状态</th>
-          <th>最新收盘</th><th>MA260</th><th>偏离度</th><th>20日偏离变化</th>
-          <th>20日动能</th><th>近120日走势（价格 / 年线）</th>
+          <th>最新收盘</th>
+          <th title="实时行情当日涨跌幅（东方财富优先，新浪财经兜底）">当日涨跌</th>
+          <th title="主力净流入 = 特大单 + 大单（红为净流入、绿为净流出）">主力净流入</th>
+          <th>MA260</th><th>偏离度</th>
+          <th>20日偏离变化</th><th>20日动能</th><th>近120日走势（价格 / 年线）</th>
         </tr></thead>
         <tbody id="tbody"></tbody>
       </table>
@@ -307,6 +310,7 @@ a.nav.on{border-color:var(--accent);background:rgba(245,185,66,.12);color:var(--
       <li><b>行情与复权还原</b>：沿用新浪全历史未复权日线，再做三类前复权：① <b>现金分红除息</b>——按天天基金「分红送配」记录，在除息日对之前价格乘以 (除息前收盘 − 每份分红) / 除息前收盘，消除红利类 ETF 除息造成的向下跳空（如红利低波100ETF 2025-12-23 每份派 0.1053 元、红利ETF 每年 1 月除息约 0.14 元）；每条分红记录都会与除息日实际行情校验，若分红比例较大（≥5%）而当日开盘价并未按「前收 − 每股分红」除权（如 159813 半导体ETF鹏华公告 2026-09-09 每份派 0.208 元、但当日价格与前收基本持平），则该记录判定为与行情不符，忽略不复权并在详情与列表中标注，避免凭空制造大额假跳空；② <b>份额折算</b>——自动检测超过 20% 的单日跌幅且无法被当日分红解释的，按折算比例前复权还原，已被分红解释的大额除息（如 515100 于 2023-12-21 每份 0.437 元）不再误判为折算；③ <b>份额合并</b>——自动检测超过 25% 的单日涨幅（A 股 ETF 单日涨幅上限 20%，超出只可能来自份额合并，如 510100 上证50ETF易方达 2025-03-10 按 0.4972 比例合并、价格约 +100%），按对应比例前复权还原，避免历史价格出现假跳空。分红发生在折算/合并之前的，每份分红额会按之后事件的比例同步换算，保持同一份额口径；复权后再计算 260 日线，避免假跳空污染偏离度；缓存独立存放于 <code>data/cache/radar/</code>（行情、复权记录与分红记录），不影响回测白名单与主缓存。</li>
       <li><b>K 线周期与副图</b>：详情 K 线支持日线、周线、月线、季线，周/月/季线由（已还原折算的）日线 OHLC 聚合（开盘取首日、最高取最大、最低取最小、收盘取末日、成交量求和），日期取该周期最后一个实际交易日；<b>MA260 始终为日线 260 交易日均线</b>，在每根周期 K 线上取对应值，确保与扫描口径一致。主图下方附<b>成交量柱</b>（红涨绿跌，单位份）与 <b>MACD(12,26,9) 副图</b>（DIF、DEA 及柱状图 (DIF−DEA)×2，按当前周期收盘价计算），悬浮提示同步显示成交量与 DIF/DEA/MACD 数值。图表交互：触摸板双指滑动平移时间窗口，捏合 / Ctrl+滚轮缩放，也可拖动底部滑块区间（三个副图联动缩放）。</li>
       <li><b>观察池</b>：全市场场内 ETF（约 1700 只）剔除货币、债券、跨境（港股/海外/QDII）与商品类后，按<b>近 20 个交易日日均成交额取前 200 名</b>动态生成；每日自动刷新一次（缓存于 <code>data/cache/radar/_pool.json</code>），点击「强制更新行情」会同时重建观察池。成交额由新浪日线「成交量 × 收盘价」估算（腾讯日线兜底），列表来自新浪全市场 ETF 目录；接口异常时回退到 <code>config.BULL_RADAR_ETFS</code> 的 21 只兜底池。观察池与回测交易白名单 <code>SECTOR_ETFS</code> 隔离，仅用于选股观察，不改变「回测只能交易白名单内标的」的约束。</li>
+      <li><b>当日涨跌与主力资金流</b>：表格「当日涨跌」为实时行情当日涨跌幅，「主力净流入」= 特大单/超大单 + 大单净额（红色净流入、绿色净流出，附净占比）；数据源优先东方财富批量行情，接口波动时自动切换新浪财经，行情不可达时用本地前复权日线兜底计算涨跌；按交易日缓存于 <code>data/cache/radar/_table_stats.json</code>，点击任意行可在详情卡片查看近 5/20 日累计与四档资金分布。</li>
       <li><b>风险提示</b>：年线附近只是技术状态，不代表必然转牛，震荡市易反复假突破；本页面仅作信号筛查，不构成投资建议。</li>
     </ul>
   </div>
@@ -429,6 +433,17 @@ function renderTable(){
     var bCls = x.bias >= 0 ? 'up' : 'down';
     var dCls = x.bias_change_20d >= 0 ? 'up' : 'down';
     var kCls = x.short_bias >= 0 ? 'up' : 'down';
+    var ts = (DATA.table_stats || {})[x.code] || {};
+    var pctCell = (ts.pct_chg === null || ts.pct_chg === undefined)
+      ? '<span class="muted">—</span>'
+      : '<b class="'+dirCls(ts.pct_chg)+'">'+fmtPctVal(ts.pct_chg)+'</b>';
+    var flowCell = (ts.main_net === null || ts.main_net === undefined)
+      ? '<span class="muted">—</span>'
+      : '<b class="'+dirCls(ts.main_net)+'">'+fmtMoney(ts.main_net)+'</b>'+
+        (ts.main_pct === null || ts.main_pct === undefined
+          ? '' : ' <span class="muted" style="font-size:10px">'+fmtPctVal(ts.main_pct)+'</span>');
+    var tsSrc = (ts.quote_source === 'eastmoney' ? '东方财富' : (ts.quote_source === 'sina' ? '新浪财经' : '本地日线')) +
+      ' · 主力口径 ' + (ts.flow_source === 'eastmoney' ? '东方财富(超大单+大单)' : '新浪财经(特大单+大单)');
     return '<tr data-code="'+x.code+'" class="'+(SEL_CODE===x.code?'sel':'')+'">'+
       '<td class="code">'+x.code+'</td>'+
       '<td class="name">'+x.name+
@@ -439,6 +454,8 @@ function renderTable(){
       '<td>'+(x.amount_20d ? (x.amount_20d/1e8).toFixed(1)+' 亿' : '—')+'</td>'+
       '<td><span class="pill '+pillClass(x.status)+'">'+x.status_label+'</span></td>'+
       '<td>'+fmtNum(x.close)+'</td>'+
+      '<td title="'+tsSrc+'">'+pctCell+'</td>'+
+      '<td title="'+tsSrc+'">'+flowCell+'</td>'+
       '<td>'+fmtNum(x.ma260)+'</td>'+
       '<td class="'+bCls+'" style="font-weight:700">'+fmtPct(x.bias)+'</td>'+
       '<td class="'+dCls+'">'+fmtPct(x.bias_change_20d)+'</td>'+
@@ -831,6 +848,20 @@ function showDetail(code){
   card.scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 
+var STATS_SEQ = 0;
+function loadTableStats(refresh){
+  if(!DATA || !DATA.items || !DATA.items.length) return;
+  var seq = ++STATS_SEQ;
+  var codes = DATA.items.map(function(x){return x.code;}).join(',');
+  fetch('/api/bull-radar/table-stats?codes='+encodeURIComponent(codes)+(refresh?'&refresh=1':''), {cache:'no-store'})
+    .then(function(r){return r.json();})
+    .then(function(res){
+      if(seq !== STATS_SEQ || !DATA || !res.success) return;
+      DATA.table_stats = (res.data && res.data.stats) || {};
+      renderTable();
+    }).catch(function(){});
+}
+
 var SCAN_CTRL = null, SCAN_TIMER = null;
 var EMPTY_DEFAULT = '当前阈值下没有符合条件的 ETF，可调大偏离度阈值或切换「全部观察池」。';
 function loadData(force){
@@ -870,6 +901,7 @@ function loadData(force){
     gs.innerHTML = '<option value="all">全部板块</option>' + Object.keys(groups).map(function(g){return '<option value="'+g+'">'+g+'</option>';}).join('');
     gs.value = groups[old] ? old : 'all';
     kpis(); renderTabs(); renderTable();
+    loadTableStats(!!force);
     if(DATA.items.length === 0 && DATA.errors && DATA.errors.length){
       emptyBox.style.display = 'block';
       emptyBox.textContent = '扫描完成但行情获取失败（'+DATA.errors.length+' 只）：'+DATA.errors[0].error;

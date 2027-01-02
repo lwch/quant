@@ -95,6 +95,28 @@ a.nav.on{border-color:var(--accent);background:rgba(245,185,66,.12);color:var(--
 .pill.neutral{background:rgba(56,189,248,.12);color:var(--accent2)}
 .pill.cool{background:rgba(20,195,142,.14);color:var(--down)}
 .spark{width:150px;height:36px;display:block}
+/* 详情涨跌与主力资金流面板 */
+.flow-panel{margin:12px 0 14px;padding:14px;border:1px solid var(--line2);border-radius:10px;background:var(--card2)}
+.fp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.fp-title{font-size:13px;font-weight:600;color:var(--ink);display:flex;align-items:center;gap:8px}
+.fp-title .fp-dot{width:6px;height:6px;border-radius:50%;background:var(--accent2);box-shadow:0 0 8px var(--accent2)}
+.fp-src{font-size:11px;color:var(--dim);font-family:var(--mono)}
+.fp-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}
+.fp-item{background:rgba(7,11,18,.55);border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-width:0}
+.fp-item .k{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fp-item .v{font-size:17px;font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fp-item .s{font-size:10px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fp-divider{height:1px;background:linear-gradient(90deg,var(--line2),transparent);margin:12px 0 10px}
+.fp-money{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.fp-lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:9px}
+.fp-lane{background:rgba(7,11,18,.55);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+.fp-lane .k{font-size:11px;color:var(--muted)}
+.fp-lane .v{font-size:13px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+.fp-lane .pct{font-size:10px;color:var(--dim);float:right;font-weight:400}
+.fp-bar{height:5px;border-radius:3px;background:rgba(147,164,189,.12);margin-top:6px;overflow:hidden}
+.fp-bar i{display:block;height:100%;border-radius:3px}
+.fp-bar i.up{background:var(--up)}
+.fp-bar i.down{background:var(--down)}
 #detailChart{width:100%;height:560px;margin-top:4px}
 .period-tabs{display:flex;gap:6px;margin:12px 0 2px;flex-wrap:wrap;align-items:center}
 .period-tabs .tab{padding:4px 12px}
@@ -122,6 +144,11 @@ a.nav.on{border-color:var(--accent);background:rgba(245,185,66,.12);color:var(--
   #statusTabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}
   #statusTabs .tab{flex:0 0 auto;white-space:nowrap}
   #detailChart{height:480px}
+  .fp-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+  .fp-money{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+  .fp-lanes{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .fp-item,.fp-lane{padding:7px 8px}
+  .fp-item .v{font-size:15px}
   .table-wrap{max-height:none}
   /* 窄屏隐藏次要列（板块/成交额/20日偏离变化/20日动能/走势图/MA260 数值），保证偏离度完整可见 */
   .data-table th:nth-child(3),.data-table td:nth-child(3),
@@ -233,6 +260,7 @@ a.nav.on{border-color:var(--accent);background:rgba(245,185,66,.12);color:var(--
   <div class="card" id="detailCard" style="display:none">
     <h2 id="detailTitle">📈 个股详情</h2>
     <div class="muted" id="detailMeta"></div>
+    <div class="flow-panel" id="detailFlow"><div class="muted">涨跌与主力资金流加载中…</div></div>
     <div class="period-tabs">
       <span class="muted">K 线周期：</span>
       <div class="tabs" id="periodTabs" style="margin:0"></div>
@@ -670,6 +698,95 @@ function loadDetailKline(code, period){
     });
 }
 
+var FLOW_CACHE = {};
+var FLOW_SEQ = 0;
+function fmtPctVal(v){
+  if(v === null || v === undefined || !isFinite(v)) return '—';
+  return (v > 0 ? '+' : '') + Number(v).toFixed(2) + '%';
+}
+function fmtMoney(v){
+  if(v === null || v === undefined || !isFinite(v)) return '—';
+  var a = Math.abs(v), s = v > 0 ? '+' : (v < 0 ? '-' : '');
+  if(a >= 1e8) return s + (a / 1e8).toFixed(2) + '亿';
+  if(a >= 1e4) return s + (a / 1e4).toFixed(1) + '万';
+  return s + a.toFixed(0);
+}
+function dirCls(v){ return v >= 0 ? 'up' : 'down'; }
+function kpiCell(k, v, sub, cls){
+  return '<div class="fp-item"><div class="k">'+k+'</div><div class="v '+(cls||'')+'">'+v+'</div>'+
+    (sub ? '<div class="s">'+sub+'</div>' : '') + '</div>';
+}
+function renderDetailFlow(d){
+  var q = d.quote || {}, c = d.change || {}, ff = d.fund_flow;
+  var pct = q.pct_chg !== null && q.pct_chg !== undefined ? q.pct_chg : c['1d'];
+  var srcName = q.source === 'sina' ? '新浪财经' : (q.source === 'eastmoney' ? '东方财富' : '本地日线');
+  var html = '';
+  html += '<div class="fp-head"><div class="fp-title"><i class="fp-dot"></i>涨跌情况</div>'+
+    '<div class="fp-src">行情：'+srcName+' · 截至 '+(q.date || d.as_of || '—')+'</div></div>';
+  html += '<div class="fp-grid">'+
+    kpiCell('最新价', fmtNum(q.close, 3), '涨跌 '+(q.change===null||q.change===undefined?'—':(q.change>0?'+':'')+Number(q.change).toFixed(3)), dirCls(q.change||0))+
+    kpiCell('当日涨跌', fmtPctVal(pct), '昨收 '+fmtNum(q.prev_close, 3), dirCls(pct||0))+
+    kpiCell('近 5 日', fmtPctVal(c['5d']), '5 个交易日', dirCls(c['5d']||0))+
+    kpiCell('近 20 日', fmtPctVal(c['20d']), '20 个交易日', dirCls(c['20d']||0))+
+    kpiCell('近 60 日', fmtPctVal(c['60d']), '60 个交易日', dirCls(c['60d']||0))+
+    kpiCell('20 日涨 / 跌', (c.up_days_20d===null||c.up_days_20d===undefined?'—':c.up_days_20d+' / '+c.down_days_20d),
+      '最大 '+(c.max_up_20d===null||c.max_up_20d===undefined?'—':fmtPctVal(c.max_up_20d)+' / '+fmtPctVal(c.max_down_20d)))+
+    '</div>';
+  html += '<div class="fp-divider"></div>';
+  if(!ff){
+    html += '<div class="fp-head"><div class="fp-title"><i class="fp-dot"></i>主力资金流</div></div>'+
+      '<div class="muted">主力资金流暂不可用（数据源波动），稍后重试或刷新页面。</div>';
+  } else {
+    var lanes = [
+      {k: ff.source === 'sina' ? '特大单' : '超大单', v: ff.super_large_net, p: ff.super_large_pct},
+      {k: '大单', v: ff.large_net, p: ff.large_pct},
+      {k: '中单', v: ff.medium_net, p: ff.medium_pct},
+      {k: '小单', v: ff.small_net, p: ff.small_pct}
+    ];
+    var maxAbs = Math.max.apply(null, lanes.map(function(x){ return Math.abs(x.v || 0); })) || 1;
+    var flowSrc = (ff.source_label || '东方财富') + ' · ' + (ff.date || '—') +
+      (ff.days && ff.days < 5 ? '（仅当日）' : '');
+    html += '<div class="fp-head"><div class="fp-title"><i class="fp-dot"></i>主力资金流</div>'+
+      '<div class="fp-src">'+flowSrc+(ff.stale ? ' · 非最新交易日' : '')+'</div></div>';
+    html += '<div class="fp-money">'+
+      kpiCell('主力净流入', fmtMoney(ff.main_net), '净占比 '+(ff.main_pct===null||ff.main_pct===undefined?'—':fmtPctVal(ff.main_pct)), dirCls(ff.main_net||0))+
+      kpiCell('近 5 日净流入', fmtMoney(ff.main_net_5d), '累计', dirCls(ff.main_net_5d||0))+
+      kpiCell('近 20 日净流入', fmtMoney(ff.main_net_20d), '累计', dirCls(ff.main_net_20d||0))+
+      '</div>';
+    html += '<div class="fp-lanes">';
+    lanes.forEach(function(x){
+      var w = Math.max(4, Math.min(100, Math.abs(x.v || 0) / maxAbs * 100));
+      html += '<div class="fp-lane"><div class="k">'+x.k+
+        (x.p===null||x.p===undefined?'':'<span class="pct">'+fmtPctVal(x.p)+'</span>')+'</div>'+
+        '<div class="v '+dirCls(x.v||0)+'">'+fmtMoney(x.v)+'</div>'+
+        '<div class="fp-bar"><i class="'+dirCls(x.v||0)+'" style="width:'+w.toFixed(1)+'%"></i></div></div>';
+    });
+    html += '</div>';
+    if(ff.source === 'sina'){
+      html += '<div class="muted" style="margin-top:6px">口径：主力 = 特大单 + 大单，近 5/20 日为净流入累计；东方财富接口波动时自动切换新浪财经。</div>';
+    }
+  }
+  document.getElementById('detailFlow').innerHTML = html;
+}
+function loadDetailFlow(code){
+  var seq = ++FLOW_SEQ;
+  var el = document.getElementById('detailFlow');
+  if(FLOW_CACHE[code]){ renderDetailFlow(FLOW_CACHE[code]); return; }
+  el.innerHTML = '<div class="muted">涨跌与主力资金流加载中…</div>';
+  fetch('/api/bull-radar/detail?code='+encodeURIComponent(code)+'&_='+Date.now(), {cache:'no-store'})
+    .then(function(r){ return r.json(); })
+    .then(function(res){
+      if(seq !== FLOW_SEQ) return;
+      if(!res.success){ throw new Error(res.error || '加载失败'); }
+      FLOW_CACHE[code] = res.data;
+      renderDetailFlow(res.data);
+    })
+    .catch(function(e){
+      if(seq !== FLOW_SEQ) return;
+      el.innerHTML = '<div class="muted">涨跌与主力资金流加载失败：'+e.message+'</div>';
+    });
+}
+
 function showDetail(code){
   var item = DATA.items.filter(function(x){return x.code===code;})[0];
   if(!item) return;
@@ -709,6 +826,7 @@ function showDetail(code){
       item.dividends_skipped.map(function(d){ return d.date+' 每份 '+d.per_share+' 元'; }).join('、')+'。</span>';
   }
   document.getElementById('detailSplits').innerHTML = adjHtml;
+  loadDetailFlow(code);
   loadDetailKline(code, CUR_PERIOD);
   card.scrollIntoView({behavior:'smooth',block:'nearest'});
 }

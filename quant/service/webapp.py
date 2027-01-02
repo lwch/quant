@@ -584,6 +584,18 @@ def api_bull_radar_kline():
         return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
 
 
+@app.route("/api/bull-radar/detail")
+def api_bull_radar_detail():
+    """牛市雷达详情：涨跌情况与主力资金流。"""
+    try:
+        code = str(request.args.get("code", "")).strip()
+        refresh = request.args.get("refresh", "0") in ("1", "true", "True")
+        result = bull_radar.detail(code, refresh=refresh)
+        return jsonify({"success": True, "data": result})
+    except Exception as exc:  # noqa: BLE001 - 统一返回错误信息给前端
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
 @app.route("/api/health")
 def health():
     return jsonify({"ok": True, "service": "quant-web"})

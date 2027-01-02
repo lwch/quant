@@ -1397,6 +1397,350 @@ def kline(code: str, period: str = "day", bars: int | None = None,
     }
 
 
+# ---------------------------------------------------------------------------
+# 详情：涨跌情况 + 主力资金流
+# 行情：东财 push2 -> 新浪 hq.sinajs.cn -> 本地前复权日线
+# 资金流：东财 push2（主力=超大单+大单）-> 新浪 MoneyFlow（主力=特大单+大单）
+# 按交易日缓存于 data/cache/radar/{code}_flow.json，失败时回退缓存
+EASTMONEY_QUOTE_URL = "https://push2.eastmoney.com/api/qt/stock/get"
+EASTMONEY_FLOW_URL = "https://push2.eastmoney.com/api/qt/stock/fflow/daykline/get"
+SINA_QUOTE_URL = "https://hq.sinajs.cn/list={symbol}"
+SINA_MONEYFLOW_HIST = ("https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+                       "MoneyFlow.ssl_qsfx_zjlrqs")
+SINA_MONEYFLOW_TODAY = ("https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+                        "MoneyFlow.ssi_ssfx_flzjtj")
+_EASTMONEY_FLOW_FIELDS = "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63,f64,f65"
+
+
+def _eastmoney_secid(code: str) -> str:
+    return ("1." if code[:1] in ("5", "6") else "0.") + code
+
+
+def _sina_symbol(code: str) -> str:
+    return ("sh" if code[:1] in ("5", "6") else "sz") + code
+
+
+def _flow_cache_path(code: str) -> Path:
+    return RADAR_CACHE_DIR / f"{code}_flow.json"
+
+
+def _read_flow_cache(code: str) -> dict | None:
+    try:
+        return json.loads(_flow_cache_path(code).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _write_flow_cache(code: str, payload: dict) -> None:
+    try:
+        _flow_cache_path(code).write_text(
+            json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _fetch_json_retry(url: str, params: dict | None = None, attempts: int = 2,
+                      headers: dict | None = None) -> dict | list | None:
+    hdr = {"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"}
+    if headers:
+        hdr.update(headers)
+    for i in range(attempts):
+        try:
+            r = _http().get(url, params=params, headers=hdr, timeout=8)
+            if r.ok:
+                return r.json()
+        except (requests.RequestException, ValueError):
+            if i + 1 < attempts:
+                time.sleep(0.3 * (i + 1))
+    return None
+
+
+def _fetch_text_retry(url: str, headers: dict, attempts: int = 2) -> str | None:
+    for i in range(attempts):
+        try:
+            r = _http().get(url, headers=headers, timeout=8)
+            if r.ok:
+                return r.text
+        except requests.RequestException:
+            if i + 1 < attempts:
+                time.sleep(0.3 * (i + 1))
+    return None
+
+
+def _fetch_eastmoney_detail(code: str) -> dict:
+    """东财实时行情与日线资金流（主力=超大单+大单）。"""
+    secid = _eastmoney_secid(code)
+    out: dict = {}
+
+    q = _fetch_json_retry(EASTMONEY_QUOTE_URL, {
+        "secid": secid,
+        "fields": "f43,f44,f45,f46,f47,f48,f57,f58,f60,f169,f170,f171",
+    })
+    qd = (q or {}).get("data")
+    if isinstance(qd, dict) and qd.get("f43") is not None:
+        # 东财价格类字段为「实际值 × 1000」，成交量单位为手
+        def _p(v):
+            return round(float(v) / 1000.0, 4) if v not in (None, "-") else None
+
+        out["quote"] = {
+            "close": _p(qd.get("f43")),
+            "high": _p(qd.get("f44")),
+            "low": _p(qd.get("f45")),
+            "open": _p(qd.get("f46")),
+            "prev_close": _p(qd.get("f60")),
+            "change": _p(qd.get("f169")),
+            "pct_chg": _clean(qd.get("f170"), 2),
+            "amplitude": _clean(qd.get("f171"), 2),
+            "volume": _clean(qd.get("f47"), 0),
+            "amount": _clean(qd.get("f48"), 0),
+            "name": qd.get("f58"),
+            "source": "eastmoney",
+        }
+
+    f = _fetch_json_retry(EASTMONEY_FLOW_URL, {
+        "lmt": 30,
+        "klt": 101,
+        "secid": secid,
+        "fields1": "f1,f2,f3,f7",
+        "fields2": _EASTMONEY_FLOW_FIELDS,
+    })
+    klines = ((f or {}).get("data") or {}).get("klines") or []
+    rows = []
+    for line in klines:
+        parts = line.split(",")
+        if len(parts) < 14:
+            continue
+        def _num(idx):
+            try:
+                return float(parts[idx])
+            except (ValueError, IndexError):
+                return None
+
+        rows.append({
+            "date": parts[0],
+            "main_net": _num(1),
+            "small_net": _num(2),
+            "medium_net": _num(3),
+            "large_net": _num(4),
+            "super_large_net": _num(5),
+            "main_pct": _num(6),
+            "small_pct": _num(7),
+            "medium_pct": _num(8),
+            "large_pct": _num(9),
+            "super_large_pct": _num(10),
+            "close": _num(11),
+            "pct_chg": _num(12),
+        })
+    if rows:
+        out["flow_rows"] = rows
+    return out
+
+
+def _fetch_sina_detail(code: str) -> dict:
+    """新浪行情与资金流兜底（主力=特大单 r0 + 大单 r1）。"""
+    sym = _sina_symbol(code)
+    out: dict = {}
+    hdr = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}
+    txt = _fetch_text_retry(SINA_QUOTE_URL.format(symbol=sym), hdr)
+    if txt:
+        m = re.search(r'hq_str_' + sym + r'="([^"]*)"', txt)
+        if m:
+            p = m.group(1).split(",")
+            if len(p) >= 33:
+                try:
+                    op, prev, close, high, low = (float(p[1]), float(p[2]), float(p[3]),
+                                                  float(p[4]), float(p[5]))
+                    if prev > 0:
+                        out["quote"] = {
+                            "close": round(close, 4),
+                            "open": round(op, 4),
+                            "prev_close": round(prev, 4),
+                            "high": round(high, 4),
+                            "low": round(low, 4),
+                            "change": round(close - prev, 4),
+                            "pct_chg": round((close / prev - 1.0) * 100.0, 2),
+                            "amplitude": round((high - low) / prev * 100.0, 2),
+                            "volume": int(float(p[8])),
+                            "amount": round(float(p[9]), 0),
+                            "date": p[30],
+                            "name": p[0],
+                            "source": "sina",
+                        }
+                except ValueError:
+                    pass
+
+    today = _fetch_json_retry(SINA_MONEYFLOW_TODAY, {"daima": sym}, headers=hdr)
+    hist = _fetch_json_retry(SINA_MONEYFLOW_HIST,
+                             {"page": 1, "num": 30, "sort": "opendate", "asc": 0, "daima": sym},
+                             headers=hdr)
+    if isinstance(today, dict) and today.get("netamount") is not None:
+        def _d(k):
+            try:
+                return float(today.get(k) or 0)
+            except (TypeError, ValueError):
+                return 0.0
+
+        r0 = _d("r0_in") - _d("r0_out")
+        r1 = _d("r1_in") - _d("r1_out")
+        r2 = _d("r2_in") - _d("r2_out")
+        r3 = _d("r3_in") - _d("r3_out")
+        turnover = _d("r0") + _d("r1") + _d("r2") + _d("r3")
+        main = r0 + r1
+        latest_date = None
+        if isinstance(hist, list) and hist and isinstance(hist[0], dict):
+            latest_date = hist[0].get("opendate")
+        rows = []
+        if isinstance(hist, list):
+            for row in hist:
+                if isinstance(row, dict) and row.get("opendate"):
+                    try:
+                        rows.append({
+                            "date": row["opendate"],
+                            "main_net": float(row.get("netamount") or 0),
+                            "pct_chg": round(float(row.get("changeratio") or 0) * 100.0, 2),
+                        })
+                    except (TypeError, ValueError):
+                        pass
+        out["flow_rows"] = rows
+        out["flow_sina"] = {
+            "date": latest_date,
+            "main_net": main,
+            "main_pct": round(main / turnover * 100.0, 2) if turnover > 0 else None,
+            "super_large_net": r0,
+            "large_net": r1,
+            "medium_net": r2,
+            "small_net": r3,
+            "turnover": turnover,
+        }
+    return out
+
+
+def detail(code: str, refresh: bool = False) -> dict:
+    """牛市雷达详情：涨跌情况 + 主力资金流。
+
+    涨跌区间统计基于本地前复权日线；实时行情与主力资金流优先东财、新浪兜底，
+    按交易日缓存于 data/cache/radar/{code}_flow.json，网络失败时回退缓存。
+    """
+    spec = _universe_spec(code)
+    if spec is None:
+        raise ValueError(f"标的不在牛市雷达观察池（近20日成交额前{POOL_SIZE}）内：{code}")
+    df, source, _, _, _ = load_history(code, refresh)
+    closes = df["close"].astype(float)
+    as_of = closes.index[-1].strftime("%Y-%m-%d")
+
+    def _ret(n: int):
+        if len(closes) <= n:
+            return None
+        prev = float(closes.iloc[-1 - n])
+        if prev <= 0:
+            return None
+        return round((float(closes.iloc[-1]) / prev - 1.0) * 100.0, 2)
+
+    daily_pct = closes.pct_change().dropna() * 100.0
+    recent20 = daily_pct.tail(20)
+    change_info = {
+        "1d": _ret(1),
+        "5d": _ret(5),
+        "20d": _ret(20),
+        "60d": _ret(60),
+        "up_days_20d": int((recent20 > 0).sum()) if len(recent20) else None,
+        "down_days_20d": int((recent20 < 0).sum()) if len(recent20) else None,
+        "max_up_20d": round(float(recent20.max()), 2) if len(recent20) else None,
+        "max_down_20d": round(float(recent20.min()), 2) if len(recent20) else None,
+        "source": source,
+    }
+
+    cached = _read_flow_cache(code)
+    fresh_cache = cached and cached.get("date") == as_of
+    remote = {}
+    if not (fresh_cache and not refresh):
+        remote = _fetch_eastmoney_detail(code)
+        if not remote.get("quote") or not remote.get("flow_rows"):
+            sina = _fetch_sina_detail(code)
+            remote["quote"] = remote.get("quote") or sina.get("quote")
+            remote["flow_sina"] = sina.get("flow_sina")
+            remote["sina_rows"] = sina.get("flow_rows")
+
+    if remote.get("quote") or remote.get("flow_rows") or remote.get("flow_sina"):
+        cached = {
+            "date": as_of,
+            "quote": remote.get("quote"),
+            "flow_rows": remote.get("flow_rows"),
+            "flow_sina": remote.get("flow_sina"),
+            "sina_rows": remote.get("sina_rows"),
+            "fetched_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        _write_flow_cache(code, cached)
+    cache_valid = cached and cached.get("date") == as_of
+
+    quote = dict(remote.get("quote") or (cache_valid and cached.get("quote")) or {})
+    if not quote or quote.get("close") is None:
+        # 行情源均不可达时用本地日线兜底当日涨跌
+        prev = float(closes.iloc[-2]) if len(closes) > 1 else None
+        last = float(closes.iloc[-1])
+        quote = {
+            "close": round(last, 4),
+            "prev_close": round(prev, 4) if prev else None,
+            "change": round(last - prev, 4) if prev else None,
+            "pct_chg": round((last / prev - 1.0) * 100.0, 2) if prev else None,
+            "source": "local",
+        }
+
+    fund_flow = None
+    rows = remote.get("flow_rows") or (cache_valid and cached.get("flow_rows")) or []
+    if rows:
+        latest = rows[-1]
+        fund_flow = {
+            "date": latest["date"],
+            "source": "eastmoney",
+            "source_label": "东方财富",
+            "stale": latest["date"] != as_of,
+            "main_net": latest["main_net"],
+            "main_pct": latest["main_pct"],
+            "super_large_net": latest["super_large_net"],
+            "super_large_pct": latest["super_large_pct"],
+            "large_net": latest["large_net"],
+            "large_pct": latest["large_pct"],
+            "medium_net": latest["medium_net"],
+            "medium_pct": latest["medium_pct"],
+            "small_net": latest["small_net"],
+            "small_pct": latest["small_pct"],
+            "main_net_5d": round(sum(r["main_net"] for r in rows[-5:] if r["main_net"] is not None), 0)
+                if any(r["main_net"] is not None for r in rows[-5:]) else None,
+            "main_net_20d": round(sum(r["main_net"] for r in rows[-20:] if r["main_net"] is not None), 0)
+                if any(r["main_net"] is not None for r in rows[-20:]) else None,
+            "days": len(rows),
+        }
+    else:
+        sina_flow = remote.get("flow_sina") or (cache_valid and cached.get("flow_sina"))
+        if sina_flow:
+            srows = remote.get("sina_rows") or (cache_valid and cached.get("sina_rows")) or []
+            fund_flow = {
+                "date": sina_flow.get("date") or as_of,
+                "source": "sina",
+                "source_label": "新浪财经",
+                "stale": (sina_flow.get("date") or as_of) != as_of,
+                "main_net": sina_flow["main_net"],
+                "main_pct": sina_flow["main_pct"],
+                "super_large_net": sina_flow["super_large_net"],
+                "large_net": sina_flow["large_net"],
+                "medium_net": sina_flow["medium_net"],
+                "small_net": sina_flow["small_net"],
+                "main_net_5d": round(sum(r["main_net"] for r in srows[:5]), 0) if srows else None,
+                "main_net_20d": round(sum(r["main_net"] for r in srows[:20]), 0) if srows else None,
+                "days": len(srows),
+            }
+
+    return {
+        "code": code,
+        "name": spec["name"],
+        "as_of": as_of,
+        "quote": quote,
+        "change": change_info,
+        "fund_flow": fund_flow,
+    }
+
+
 def scan(threshold: float = DEFAULT_THRESHOLD,
          refresh: bool = False,
          codes: list[str] | None = None) -> dict:

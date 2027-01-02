@@ -1,0 +1,60 @@
+/* 公共主题外观组件样式（主题色由 /theme.js 注入到 :root；不依赖页面 CSS 变量命名） */
+:root{color-scheme:dark}
+html[data-theme="light"]{color-scheme:light}
+body{background:var(--bg,#070b12);color:var(--ink,#e7eef9)}
+
+/* 顶栏主题切换按钮 */
+.theme-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;padding:0 9px;border:1px solid var(--line2,#2a3a54);border-radius:6px;background:var(--card,#0e1522);color:var(--accent2,#38bdf8);cursor:pointer;font-size:12px;white-space:nowrap}
+.theme-btn:hover{border-color:var(--accent,#f5b942)}
+.theme-btn .ico{width:17px;height:17px;flex:none;display:block}
+
+/* 快速切换弹窗 */
+.theme-pop{position:fixed;top:calc(var(--hd-h,56px) + 8px);right:20px;z-index:60;width:298px;max-width:calc(100vw - 24px);display:none;padding:14px;border:1px solid var(--line2,#2a3a54);border-radius:12px;background:var(--card,#0e1522);box-shadow:0 18px 48px rgba(0,0,0,.45);color:var(--ink,#e7eef9)}
+.theme-pop.on{display:block}
+.tp-head{display:flex;align-items:center;justify-content:space-between;font-size:13px;margin-bottom:10px}
+.tp-head span{font-size:11px;color:var(--muted,#93a4bd)}
+.tp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.tp-preset{display:flex;flex-direction:column;align-items:center;gap:5px;padding:7px 4px;border:1px solid var(--line,#1e2b40);border-radius:8px;background:var(--card2,#131c2c);color:var(--muted,#93a4bd);font-size:11px;cursor:pointer}
+.tp-preset:hover{border-color:var(--accent2,#38bdf8);color:var(--ink,#e7eef9)}
+.tp-preset.on{border-color:var(--accent,#f5b942);background:var(--panel3,#182338);color:var(--accent,#f5b942)}
+.tp-sw{position:relative;width:100%;height:28px;border-radius:5px;border:1px solid var(--line2,#2a3a54);overflow:hidden;display:flex;align-items:flex-end;justify-content:flex-start;padding:4px;gap:4px}
+.tp-sw i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.tp-sep{margin:12px 0 8px;font-size:11px;color:var(--dim,#62748f);border-top:1px solid var(--line,#1e2b40);padding-top:10px}
+.tp-colors{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.tp-color{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted,#93a4bd);padding:3px 5px;border:1px solid var(--line,#1e2b40);border-radius:6px;background:var(--card2,#131c2c)}
+.tp-color span{flex:1 1 auto;white-space:nowrap}
+.tp-color input[type=color]{width:22px;height:20px;padding:0;border:none;background:none;cursor:pointer;flex:none}
+.tp-color .tv-val{font-style:normal;font-family:"SF Mono",Menlo,Consolas,monospace;font-size:9px;color:var(--dim,#62748f)}
+.tp-foot{display:flex;align-items:center;justify-content:space-between;margin-top:11px;padding-top:10px;border-top:1px solid var(--line,#1e2b40);font-size:11px}
+.tp-foot a{color:var(--accent2,#38bdf8);text-decoration:none}
+.tp-foot a:hover{text-decoration:underline}
+.tp-foot button{border:none;background:none;color:var(--muted,#93a4bd);cursor:pointer;font-size:11px;padding:2px 0}
+.tp-foot button:hover{color:var(--up,#ff4d5e)}
+
+/* 设置页「主题外观」tab */
+.theme-presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:10px;margin-bottom:16px}
+.theme-preset-card{display:flex;flex-direction:column;gap:7px;padding:10px;border:1px solid var(--line,#1e2b40);border-radius:9px;background:var(--card2,#131c2c);cursor:pointer;text-align:left;color:var(--ink,#e7eef9)}
+.theme-preset-card:hover{border-color:var(--accent2,#38bdf8)}
+.theme-preset-card.on{border-color:var(--accent,#f5b942);box-shadow:0 0 0 1px var(--accent,#f5b942) inset}
+.theme-preset-card .tpc-sw{height:44px;border-radius:6px;border:1px solid var(--line2,#2a3a54);padding:7px;display:flex;flex-direction:column;justify-content:space-between}
+.theme-preset-card .tpc-sw b{display:block;height:8px;border-radius:3px;width:64%}
+.theme-preset-card .tpc-sw i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:4px}
+.theme-preset-card .tpc-name{font-size:12px;font-weight:600}
+.theme-custom-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:9px;margin:12px 0 16px}
+.theme-custom-item{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line,#1e2b40);border-radius:7px;background:var(--card2,#131c2c);font-size:12px}
+.theme-custom-item span{flex:1 1 auto;color:var(--muted,#93a4bd)}
+.theme-custom-item input[type=color]{width:34px;height:24px;padding:0;border:1px solid var(--line2,#2a3a54);border-radius:4px;background:none;cursor:pointer}
+.theme-custom-item code{font-family:var(--mono,monospace);font-size:11px;color:var(--dim,#62748f)}
+.theme-preview{padding:14px;border:1px solid var(--line2,#2a3a54);border-radius:10px;background:var(--bg,#070b12);margin-top:10px}
+.theme-preview .tpv-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.theme-preview .tpv-tag{padding:3px 9px;border-radius:5px;font-size:11px;font-weight:600}
+.theme-preview .tpv-up{color:var(--up,#ff4d5e)}
+.theme-preview .tpv-down{color:var(--down,#14c38e)}
+.theme-preview .tpv-accent{color:var(--accent,#f5b942)}
+.theme-preview .tpv-accent2{color:var(--accent2,#38bdf8)}
+.theme-preview .tpv-bar{height:7px;border-radius:4px;margin-top:10px;background:linear-gradient(90deg,var(--down,#14c38e),var(--accent2,#38bdf8),var(--accent,#f5b942),var(--up,#ff4d5e))}
+
+@media(max-width:640px){
+  .theme-pop{top:calc(var(--hd-h,56px) + 6px);right:10px}
+  .theme-pop .tp-grid{grid-template-columns:repeat(2,1fr)}
+}

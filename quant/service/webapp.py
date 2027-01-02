@@ -23,9 +23,11 @@ web.py - 本地 Web 回测界面后端
     GET  /api/bull-radar/detail 牛市雷达详情（涨跌情况与主力资金流）
     GET  /api/bull-radar/table-stats 牛市雷达表格批量统计（当日涨跌与主力净流入）
     GET  /report           区间涨跌报告页面（日报/周报/月报）
-    GET  /settings         设置页面（微信推送配置与三个内置定时任务）
+    GET  /settings         设置页面（微信推送、定时任务与主题外观）
     GET  /header.css       公共顶部标题栏样式
     GET  /header.js        公共顶部标题栏与彩色图标
+    GET  /theme.css        公共主题外观样式
+    GET  /theme.js         公共主题切换与自定义配色
     GET  /api/health       健康检查
 
 说明：本服务仅在本地运行，回测引擎与数据源完全复用项目内各模块；
@@ -62,7 +64,8 @@ ICONS_DIR = WEB_DIR / "icons"      # PWA 图标
 def _disable_stale_cache(resp):
     """接口与页面均禁止浏览器缓存，避免复权规则/数据更新后仍显示旧 K 线。"""
     if request.path.startswith("/api/") or request.path in (
-        "/", "/bull", "/report", "/settings", "/header.css", "/header.js"
+        "/", "/bull", "/report", "/settings",
+        "/header.css", "/header.js", "/theme.css", "/theme.js"
     ):
         resp.headers["Cache-Control"] = "no-store, max-age=0"
     return resp
@@ -537,6 +540,18 @@ def header_css():
 def header_js():
     """公共顶部标题栏与彩色图标（按当前路径自动高亮导航）。"""
     return send_from_directory(JS_DIR, "header.js", mimetype="application/javascript")
+
+
+@app.route("/theme.css")
+def theme_css():
+    """公共主题外观样式（主题色由 /theme.js 注入到 :root）。"""
+    return send_from_directory(CSS_DIR, "theme.css")
+
+
+@app.route("/theme.js")
+def theme_js():
+    """公共主题切换与自定义配色脚本（localStorage 持久化，跨页同步）。"""
+    return send_from_directory(JS_DIR, "theme.js", mimetype="application/javascript")
 
 
 @app.route("/bull")

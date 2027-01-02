@@ -35,7 +35,13 @@
   <circle fill="#FFF8E1" cx="24" cy="24" r="15"/>
   <path fill="#546E7A" d="M22.5 11h3v14h-3z"/>
   <path fill="#00BCD4" d="M23 22.5h11v3H23z"/>
-  <circle fill="#F44336" cx="24" cy="24" r="2.6"/>`
+  <circle fill="#F44336" cx="24" cy="24" r="2.6"/>`,
+    'ic-palette': `<path fill="#FFC107" d="M24 4C12.95 4 4 12.95 4 24s8.95 20 20 20c2.2 0 4-1.8 4-4 0-1.1-.45-2.1-1.17-2.83-.73-.73-1.18-1.73-1.18-2.84 0-2.2 1.8-4 4-4h3.7C36.8 30.3 44 23.1 44 14.3 44 8.35 34.8 4 24 4z"/>
+  <circle fill="#F44336" cx="13" cy="21" r="3.2"/>
+  <circle fill="#00BCD4" cx="18" cy="12.5" r="3.2"/>
+  <circle fill="#4CAF50" cx="29" cy="12.5" r="3.2"/>
+  <circle fill="#9C27B0" cx="37" cy="19.5" r="3.2"/>
+  <circle fill="#FFFFFF" cx="17.5" cy="32" r="2.8"/>`
   };
 
   var NAVS = [
@@ -49,7 +55,7 @@
     '/':         {title: 'ETF 量化交易系统', sub: 'ETF QUANT BACKTEST · 本地引擎', icon: 'ic-kline'},
     '/bull':     {title: '牛市雷达', sub: 'BULL RADAR · 260 日线靠近扫描', icon: 'ic-radar'},
     '/report':   {title: 'ETF 区间涨跌报告', sub: 'ETF QUANT INTERVAL REPORT · 自动生成', icon: 'ic-report'},
-    '/settings': {title: '设置', sub: 'SETTINGS · 微信推送与定时任务', icon: 'ic-settings'}
+    '/settings': {title: '设置', sub: 'SETTINGS · 微信推送、定时任务与主题', icon: 'ic-settings'}
   };
 
   function esc(s) {
@@ -75,7 +81,9 @@
   var navHtml = NAVS.map(function (n) {
     return '<a class="nav' + (n.href === path ? ' on' : '') + '" href="' + n.href + '">'
       + use(n.icon, 'ico') + esc(n.label) + '</a>';
-  }).join('');
+  }).join('')
+    + '<button class="theme-btn" id="themeBtn" type="button" title="切换主题" aria-label="切换主题">'
+    + use('ic-palette', 'ico') + '</button>';
 
   var html =
     '<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">\n'
@@ -90,4 +98,14 @@
     + '    </div>\n  </div>\n</header>';
 
   document.body.insertAdjacentHTML('afterbegin', html);
+  // 实时发布标题栏高度，供各页吸顶元素对齐（响应式换行时自动跟随）
+  var hdr = document.querySelector('header');
+  function syncHeaderHeight() {
+    if (!hdr) return;
+    document.documentElement.style.setProperty('--hd-h', Math.round(hdr.getBoundingClientRect().height) + 'px');
+  }
+  syncHeaderHeight();
+  if (window.ResizeObserver) new ResizeObserver(syncHeaderHeight).observe(hdr);
+  window.addEventListener('resize', syncHeaderHeight);
+  if (window.QuantTheme && window.QuantTheme.initSwitcher) window.QuantTheme.initSwitcher();
 })();

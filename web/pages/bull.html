@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>牛市雷达 · 260 日线靠近扫描</title>
 <meta name="theme-color" content="#070b12">
+<link rel="stylesheet" href="/theme.css">
+<script src="/theme.js"></script>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/header.css">
 <link rel="icon" href="/icons/icon-192.png">
@@ -17,7 +19,9 @@
 <script>
 if (typeof echarts !== 'undefined') {
   echarts.registerTheme('quantV5', {
-    color: ['#38bdf8','#91cc75','#fac858','#ee6666','#73c0de','#3ba272','#fc8452','#9a60b4','#ea7ccc']
+    color: QuantTheme.get().preset === 'dark'
+      ? ['#38bdf8','#91cc75','#fac858','#ee6666','#73c0de','#3ba272','#fc8452','#9a60b4','#ea7ccc']
+      : [QT.accent2, QT.accent, QT.up, QT.down, QT.upSoft, QT.downSoft, '#a78bfa', '#2dd4bf']
   });
 }
 </script>
@@ -32,10 +36,10 @@ if (typeof echarts !== 'undefined') {
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.55;font-size:14px;
-  background-image:radial-gradient(circle at 12% 0%,rgba(56,189,248,.06),transparent 42%),
-                   radial-gradient(circle at 88% 2%,rgba(245,185,66,.05),transparent 38%)}
+  background-image:radial-gradient(circle at 12% 0%,color-mix(in srgb,var(--accent2) 6%,transparent),transparent 42%),
+                   radial-gradient(circle at 88% 2%,color-mix(in srgb,var(--accent) 5%,transparent),transparent 38%)}
 /* 顶部标题栏样式与图标已抽至 /header.css、/header.js */
-.wrap{max-width:1480px;margin:0 auto;padding:18px 24px 50px}
+.wrap{max-width:1480px;margin:0 auto;padding:18px 20px 50px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
 .card h2{font-size:15px;margin:0 0 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .muted{color:var(--muted);font-size:12px}
@@ -43,8 +47,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
 .ctrl{display:flex;flex-direction:column;gap:5px;min-width:0}
 .ctrl label{font-size:12px;color:var(--muted);white-space:nowrap}
 .ctrl select,.ctrl input{height:34px;padding:0 10px;border:1px solid var(--line2);border-radius:7px;font-size:13px;background:var(--card2);color:var(--ink);min-width:140px}
-.btn{height:34px;padding:0 16px;border:none;border-radius:7px;background:var(--accent);color:#0b1220;font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
-.btn:hover{background:#ffca5f}
+.btn{height:34px;padding:0 16px;border:none;border-radius:7px;background:var(--accent);color:var(--onAccent);font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.btn:hover{background:var(--accent);filter:brightness(1.1)}
 .btn:disabled{opacity:.55;cursor:not-allowed}
 .btn.ghost{background:var(--card2);color:var(--accent2);border:1px solid var(--line2)}
 .btn.ghost:hover{border-color:var(--accent2)}
@@ -57,11 +61,11 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
 .kpi .sub{font-size:11px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .up{color:var(--up)}.down{color:var(--down)}
 .banner{padding:10px 14px;border-radius:8px;margin-bottom:14px;font-size:12px}
-.banner.info{background:rgba(56,189,248,.08);border:1px solid rgba(56,189,248,.3);color:#7dd3fc}
-.banner.warn{background:rgba(245,185,66,.08);border:1px solid rgba(245,185,66,.35);color:#f2c464}
+.banner.info{background:color-mix(in srgb,var(--accent2) 8%,transparent);border:1px solid color-mix(in srgb,var(--accent2) 30%,transparent);color:var(--accent2)}
+.banner.warn{background:color-mix(in srgb,var(--accent) 8%,transparent);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);color:var(--accent)}
 .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
 .tab{padding:6px 12px;border:1px solid var(--line2);border-radius:7px;cursor:pointer;font-size:12px;background:var(--card2);color:var(--muted)}
-.tab.on{background:rgba(56,189,248,.14);color:var(--accent2);border-color:var(--accent2)}
+.tab.on{background:color-mix(in srgb,var(--accent2) 14%,transparent);color:var(--accent2);border-color:var(--accent2)}
 .table-wrap{max-height:72vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
 .data-table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px}
 .data-table th,.data-table td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
@@ -69,15 +73,15 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
 .data-table tbody tr:last-child td{border-bottom:none}
 .data-table td:first-child,.data-table th:first-child,.data-table td:nth-child(2),.data-table th:nth-child(2){text-align:left}
 .data-table tbody tr{cursor:pointer}
-.data-table tbody tr:hover td{background:rgba(56,189,248,.06)}
-.data-table tr.sel td{background:rgba(56,189,248,.12)}
+.data-table tbody tr:hover td{background:color-mix(in srgb,var(--accent2) 6%,transparent)}
+.data-table tr.sel td{background:color-mix(in srgb,var(--accent2) 12%,transparent)}
 .code{font-family:var(--mono);color:var(--muted);font-size:11px}
 .name{font-weight:600}
 .pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
-.pill.hot{background:rgba(255,77,94,.14);color:var(--up)}
-.pill.warm{background:rgba(245,185,66,.14);color:var(--accent)}
-.pill.neutral{background:rgba(56,189,248,.12);color:var(--accent2)}
-.pill.cool{background:rgba(20,195,142,.14);color:var(--down)}
+.pill.hot{background:color-mix(in srgb,var(--up) 14%,transparent);color:var(--up)}
+.pill.warm{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
+.pill.neutral{background:color-mix(in srgb,var(--accent2) 12%,transparent);color:var(--accent2)}
+.pill.cool{background:color-mix(in srgb,var(--down) 14%,transparent);color:var(--down)}
 .spark{width:150px;height:36px;display:block}
 /* 详情涨跌与主力资金流面板 */
 .flow-panel{margin:12px 0 14px;padding:14px;border:1px solid var(--line2);border-radius:10px;background:var(--card2)}
@@ -86,18 +90,18 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
 .fp-title .fp-dot{width:6px;height:6px;border-radius:50%;background:var(--accent2);box-shadow:0 0 8px var(--accent2)}
 .fp-src{font-size:11px;color:var(--dim);font-family:var(--mono)}
 .fp-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}
-.fp-item{background:rgba(7,11,18,.55);border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-width:0}
+.fp-item{background:color-mix(in srgb,var(--bg) 55%,transparent);border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-width:0}
 .fp-item .k{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fp-item .v{font-size:17px;font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fp-item .s{font-size:10px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fp-divider{height:1px;background:linear-gradient(90deg,var(--line2),transparent);margin:12px 0 10px}
 .fp-money{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
 .fp-lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:9px}
-.fp-lane{background:rgba(7,11,18,.55);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+.fp-lane{background:color-mix(in srgb,var(--bg) 55%,transparent);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
 .fp-lane .k{font-size:11px;color:var(--muted)}
 .fp-lane .v{font-size:13px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
 .fp-lane .pct{font-size:10px;color:var(--dim);float:right;font-weight:400}
-.fp-bar{height:5px;border-radius:3px;background:rgba(147,164,189,.12);margin-top:6px;overflow:hidden}
+.fp-bar{height:5px;border-radius:3px;background:color-mix(in srgb,var(--muted) 12%,transparent);margin-top:6px;overflow:hidden}
 .fp-bar i{display:block;height:100%;border-radius:3px}
 .fp-bar i.up{background:var(--up)}
 .fp-bar i.down{background:var(--down)}
@@ -108,18 +112,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
 .note-list{margin:0;padding-left:18px;font-size:12px;color:var(--muted);line-height:1.9}
 .note-list b{color:var(--ink)}
 .note-list code{font-family:var(--mono);color:var(--accent2);background:var(--card2);border:1px solid var(--line2);border-radius:3px;padding:1px 5px;font-size:11px}
-.spinner{display:inline-block;width:14px;height:14px;border:2px solid #0b1220;border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:6px}
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid var(--onAccent);border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(max-width:1200px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:900px){.wrap{padding:12px}.card{padding:14px}}
+@media(max-width:900px){.card{padding:14px}}
 @media(max-width:640px){
-  .hd{flex-wrap:wrap;padding:8px 12px;gap:8px}
-  .brand h1{font-size:14px}
-  .brand .sub{display:none}
-  .hd-right{width:100%;justify-content:space-between}
-  .nav-group{gap:5px}
-  a.nav{height:26px;padding:0 8px;font-size:11px}
-  .hd-pill{height:26px;padding:0 7px;font-size:10px}
+  .wrap{padding:12px 12px 40px}
   .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .ctrl{flex:1 1 140px}
   .ctrl select,.ctrl input{width:100%;min-width:0}
@@ -291,9 +289,9 @@ function sparkSvg(item){
   }
   var pc = [], pm = [];
   for(var i=0;i<c.length;i++){ pc.push(xy(c[i], i)); if(m[i] !== null && m[i] !== undefined){ pm.push(xy(m[i], i)); } }
-  var col = item.bias >= 0 ? '#ff4d5e' : '#14c38e';
+  var col = item.bias >= 0 ? QT.up : QT.down;
   return '<svg class="spark" viewBox="0 0 '+W+' '+H+'">'+
-    '<polyline fill="none" stroke="#9aa4b2" stroke-width="1.1" stroke-dasharray="3,2" points="'+pm.join(' ')+'"/>'+
+    '<polyline fill="none" stroke="QT.muted" stroke-width="1.1" stroke-dasharray="3,2" points="'+pm.join(' ')+'"/>'+
     '<polyline fill="none" stroke="'+col+'" stroke-width="1.5" points="'+pc.join(' ')+'"/>'+
     '<circle cx="'+pc[pc.length-1].split(',')[0]+'" cy="'+pc[pc.length-1].split(',')[1]+'" r="2.2" fill="'+col+'"/>'+
     '</svg>';
@@ -421,7 +419,7 @@ function klineTooltip(ps, k){
   var m20 = k.ma20[i];
   var vs = k.volume ? k.volume[i] : null;
   var dif = k.dif ? k.dif[i] : null, dea = k.dea ? k.dea[i] : null, macd = k.macd ? k.macd[i] : null;
-  return '<b>'+k.dates[i]+'</b> <span style="color:#86909c">('+k.period_label+')</span><br/>'+
+  return '<b>'+k.dates[i]+'</b> <span style="color:'+QT.muted+'">('+k.period_label+')</span><br/>'+
     '开盘 '+fmtNum(o)+'　最高 '+fmtNum(h)+'<br/>'+
     '最低 '+fmtNum(l)+'　收盘 <b>'+fmtNum(c)+'</b><br/>'+
     '涨跌幅 <b class="'+pCls+'">'+fmtPct(pct)+'</b>'+
@@ -505,8 +503,8 @@ function enableDetailTrackpadPan(){
 function renderDetailKline(k, item){
   if(!DETAIL_CHART){ DETAIL_CHART = echarts.init(document.getElementById('detailChart'), 'quantV5'); }
   var ohlc = k.dates.map(function(_, i){ return [k.open[i], k.close[i], k.low[i], k.high[i]]; });
-  var up = '#ff4d5e', down = '#14c38e';
-  var axisColor = '#86909c', lineColor = '#2a3a54', splitColor = '#1e2b40';
+  var up = QT.up, down = QT.down;
+  var axisColor = QT.muted, lineColor = QT.line2, splitColor = QT.line;
   var volData = (k.volume || []).map(function(v, i){
     return { value: v, itemStyle: { color: k.close[i] >= k.open[i] ? up : down } };
   });
@@ -558,14 +556,14 @@ function renderDetailKline(k, item){
     animation: false,
     axisPointer: {
       link: [{ xAxisIndex: 'all' }],
-      label: { backgroundColor: '#2a3a54' }
+      label: { backgroundColor: QT.line2 }
     },
     tooltip: {
       trigger: 'axis',
-      axisPointer: { type: 'cross', lineStyle: { color: '#9aa4b2', type: 'dashed' } },
+      axisPointer: { type: 'cross', lineStyle: { color: QT.muted, type: 'dashed' } },
       formatter: function(ps){ return klineTooltip(ps, k); }
     },
-    legend: { data: ['K线', 'MA260', 'MA20'], top: 0, textStyle: { color: '#93a4bd' } },
+    legend: { data: ['K线', 'MA260', 'MA20'], top: 0, textStyle: { color: QT.muted } },
     grid: grids,
     xAxis: xAxis,
     yAxis: yAxis,
@@ -573,8 +571,8 @@ function renderDetailKline(k, item){
       { type: 'inside', xAxisIndex: [0, 1, 2], start: 0, end: 100, minValueSpan: 10,
         zoomOnMouseWheel: false, moveOnMouseWheel: false },
       { type: 'slider', xAxisIndex: [0, 1, 2], height: 18, bottom: 10, start: 0, end: 100,
-        borderColor: '#2a3a54', fillerColor: 'rgba(56,189,248,.14)',
-        handleStyle: { color: '#38bdf8' }, textStyle: { color: '#93a4bd', fontSize: 10 } }
+        borderColor: QT.line2, fillerColor: 'color-mix(in srgb,var(--accent2) 14%,transparent)',
+        handleStyle: { color: QT.accent2 }, textStyle: { color: QT.muted, fontSize: 10 } }
     ],
     series: [
       {
@@ -583,13 +581,13 @@ function renderDetailKline(k, item){
       },
       {
         name: 'MA260', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: k.ma260, showSymbol: false,
-        lineStyle: { width: 1.6, type: 'dashed', color: '#38bdf8' },
-        itemStyle: { color: '#38bdf8' }
+        lineStyle: { width: 1.6, type: 'dashed', color: QT.accent2 },
+        itemStyle: { color: QT.accent2 }
       },
       {
         name: 'MA20', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: k.ma20, showSymbol: false,
-        lineStyle: { width: 1.2, color: '#f5b942' },
-        itemStyle: { color: '#f5b942' }
+        lineStyle: { width: 1.2, color: QT.accent },
+        itemStyle: { color: QT.accent }
       },
       {
         name: '成交量', type: 'bar', xAxisIndex: 1, yAxisIndex: 1, data: volData,
@@ -597,17 +595,17 @@ function renderDetailKline(k, item){
       },
       {
         name: 'DIF', type: 'line', xAxisIndex: 2, yAxisIndex: 2, data: k.dif || [], showSymbol: false,
-        lineStyle: { width: 1.1, color: '#f5b942' }, itemStyle: { color: '#f5b942' }
+        lineStyle: { width: 1.1, color: QT.accent }, itemStyle: { color: QT.accent }
       },
       {
         name: 'DEA', type: 'line', xAxisIndex: 2, yAxisIndex: 2, data: k.dea || [], showSymbol: false,
-        lineStyle: { width: 1.1, color: '#38bdf8' }, itemStyle: { color: '#38bdf8' }
+        lineStyle: { width: 1.1, color: QT.accent2 }, itemStyle: { color: QT.accent2 }
       },
       {
         name: 'MACD', type: 'bar', xAxisIndex: 2, yAxisIndex: 2, data: macdData,
         barMaxWidth: 8,
         markLine: { silent: true, symbol: 'none', label: { show: false },
-          lineStyle: { color: '#2a3a54', width: 1, type: 'solid' }, data: [{ yAxis: 0 }] }
+          lineStyle: { color: QT.line2, width: 1, type: 'solid' }, data: [{ yAxis: 0 }] }
       }
     ]
   }, true);
@@ -764,7 +762,7 @@ function showDetail(code){
       : '该标的近全历史未检测到份额折算/合并或现金分红除息缺口。';
   }
   if(item.dividends_skipped && item.dividends_skipped.length){
-    adjHtml += '<br/><span style="color:#f2c464">⚠ 另有 '+item.dividends_skipped.length+' 条分红记录与除息日价格不符（当日未出现对应除权缺口，按行情不做扣减，避免制造假跳空）：'+
+    adjHtml += '<br/><span style="color:'+QT.accent+'">⚠ 另有 '+item.dividends_skipped.length+' 条分红记录与除息日价格不符（当日未出现对应除权缺口，按行情不做扣减，避免制造假跳空）：'+
       item.dividends_skipped.map(function(d){ return d.date+' 每份 '+d.per_share+' 元'; }).join('、')+'。</span>';
   }
   document.getElementById('detailSplits').innerHTML = adjHtml;
@@ -867,6 +865,11 @@ document.getElementById('periodTabs').addEventListener('click', function(e){
   loadDetailKline(SEL_CODE, CUR_PERIOD);
 });
 window.addEventListener('resize', function(){ if(DETAIL_CHART){ DETAIL_CHART.resize(); } });
+// 主题切换后按新配色重绘详情 K 线
+window.addEventListener('themechange', function(){
+  if(DETAIL_CHART){ DETAIL_CHART.dispose(); DETAIL_CHART = null; }
+  if(SEL_CODE && DATA) showDetail(SEL_CODE);
+});
 enableDetailTrackpadPan();
 loadData(false);
 

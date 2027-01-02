@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>设置 · ETF 量化交易系统</title>
 <meta name="theme-color" content="#070b12">
+<link rel="stylesheet" href="/theme.css">
+<script src="/theme.js"></script>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/header.css">
 <link rel="icon" href="/icons/icon-192.png">
@@ -23,14 +25,14 @@
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.55;font-size:14px;
-  background-image:radial-gradient(circle at 12% 0%,rgba(56,189,248,.06),transparent 42%),
-                   radial-gradient(circle at 88% 2%,rgba(245,185,66,.05),transparent 38%)}
+  background-image:radial-gradient(circle at 12% 0%,color-mix(in srgb,var(--accent2) 6%,transparent),transparent 42%),
+                   radial-gradient(circle at 88% 2%,color-mix(in srgb,var(--accent) 5%,transparent),transparent 38%)}
 /* 顶部标题栏样式与图标已抽至 /header.css、/header.js */
 
-.wrap{max-width:1480px;margin:0 auto;padding:20px 24px 60px}
+.wrap{max-width:1480px;margin:0 auto;padding:20px 20px 60px}
 /* 左右两栏布局：左栏总览 + tab 导航，右栏内容 */
 .layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:18px;align-items:start}
-.side{position:sticky;top:76px}
+.side{position:sticky;top:calc(var(--hd-h,56px) + 20px)}
 .main{min-width:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:16px}
 .ov-list{display:grid;gap:9px}
@@ -41,7 +43,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
 .side-tabs{display:grid;gap:8px;margin:14px 0}
 .side-tab{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border:1px solid var(--line2);border-radius:10px;background:var(--card);color:var(--muted);font-size:14px;font-weight:700;cursor:pointer;text-align:left;transition:border-color .15s,background .15s,color .15s}
 .side-tab:hover{border-color:var(--accent2);color:var(--ink)}
-.side-tab.on{border-color:var(--accent);background:linear-gradient(135deg,rgba(245,185,66,.14),rgba(245,185,66,.04));color:var(--accent)}
+.side-tab.on{border-color:var(--accent);background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 14%,transparent),color-mix(in srgb,var(--accent) 4%,transparent));color:var(--accent)}
 .side-tab .st-ico{width:20px;height:20px;flex:none}
 .side-tab .st-name{flex:1 1 auto;white-space:nowrap}
 .side-tab .badge{font-size:10px;padding:1px 7px}
@@ -56,8 +58,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
 code{font-family:var(--mono);font-size:11px;padding:1px 5px;border-radius:4px;background:var(--card2);color:var(--accent2)}
 a.link{color:var(--accent2);text-decoration:none}
 a.link:hover{text-decoration:underline}
-.btn{padding:8px 15px;border:1px solid transparent;border-radius:7px;background:var(--accent);color:#0b1220;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
-.btn:hover{background:#ffca5f}
+.btn{padding:8px 15px;border:1px solid transparent;border-radius:7px;background:var(--accent);color:var(--onAccent);font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--accent);filter:brightness(1.1)}
 .btn:disabled{opacity:.55;cursor:not-allowed}
 .btn.ghost{background:var(--card2);color:var(--accent2);border-color:var(--line2);font-weight:600}
 .btn.ghost:hover{border-color:var(--accent2)}
@@ -79,14 +81,14 @@ a.link:hover{text-decoration:underline}
 .ov .v{font-size:15px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
 .ov .v.small{font-size:12px;font-family:var(--mono);font-weight:600}
 .banner{padding:10px 13px;border-radius:8px;margin:10px 0 0;font-size:12px}
-.banner.warn{background:rgba(245,185,66,.08);border:1px solid rgba(245,185,66,.35);color:#f2c464}
-.banner.ok{background:rgba(20,195,142,.08);border:1px solid rgba(20,195,142,.35);color:#4ee0b2}
-.banner.info{background:rgba(56,189,248,.08);border:1px solid rgba(56,189,248,.3);color:#7dd3fc}
+.banner.warn{background:color-mix(in srgb,var(--accent) 8%,transparent);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);color:var(--accent)}
+.banner.ok{background:color-mix(in srgb,var(--down) 8%,transparent);border:1px solid color-mix(in srgb,var(--down) 35%,transparent);color:var(--downSoft)}
+.banner.info{background:color-mix(in srgb,var(--accent2) 8%,transparent);border:1px solid color-mix(in srgb,var(--accent2) 30%,transparent);color:var(--accent2)}
 .hd-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .badge{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:10px;font-size:11px;font-weight:600;border:1px solid var(--line2);background:var(--card2);color:var(--muted)}
-.badge.on{background:rgba(20,195,142,.12);border-color:rgba(20,195,142,.35);color:#4ee0b2}
-.badge.off{background:rgba(98,116,143,.12);color:var(--muted)}
-.badge.warn{background:rgba(245,185,66,.12);border-color:rgba(245,185,66,.35);color:#f2c464}
+.badge.on{background:color-mix(in srgb,var(--down) 12%,transparent);border-color:color-mix(in srgb,var(--down) 35%,transparent);color:var(--downSoft)}
+.badge.off{background:color-mix(in srgb,var(--dim) 12%,transparent);color:var(--muted)}
+.badge.warn{background:color-mix(in srgb,var(--accent) 12%,transparent);border-color:color-mix(in srgb,var(--accent) 35%,transparent);color:var(--accent)}
 
 /* 任务卡片 */
 .task{position:relative;overflow:hidden}
@@ -107,7 +109,7 @@ a.link:hover{text-decoration:underline}
 .history{margin-top:10px;border-top:1px dashed var(--line2);padding-top:8px}
 .history .ht{font-size:11px;font-weight:600;color:var(--muted);margin-bottom:4px}
 .history .row{font-size:12px;line-height:1.7;color:var(--muted);word-break:break-word}
-.history .row .ok{color:#4ee0b2}
+.history .row .ok{color:var(--downSoft)}
 .history .row .err{color:var(--up)}
 .note{margin-top:10px;font-size:12px;color:var(--muted);line-height:1.65}
 .files{margin-top:10px}
@@ -120,20 +122,13 @@ a.link:hover{text-decoration:underline}
 @media(max-width:1080px){.layout{grid-template-columns:1fr}.side{position:static}.side-tabs{grid-template-columns:1fr 1fr}.ov-list{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:900px){.task-body{grid-template-columns:1fr}.info{grid-template-columns:1fr}}
 @media(max-width:640px){
-  .hd{flex-wrap:wrap;padding:8px 12px;gap:8px}
-  .brand h1{font-size:14px}
-  .brand .sub{display:none}
-  .hd-right{width:100%;justify-content:space-between}
-  .nav-group{gap:5px}
-  a.nav{height:26px;padding:0 8px;font-size:11px}
-  .hd-pill{height:26px;padding:0 7px;font-size:10px}
   .wrap{padding:12px 12px 40px}
   .card{padding:14px}
 }
 </style>
 </head>
 <body>
-<script>window.HEADER={title:'设置',sub:'SETTINGS · 微信推送与定时任务',icon:'ic-settings',pill:'<span class="hd-pill"><i class="dot" id="headDot"></i>调度器 <b id="headStatus">加载中…</b></span>'};</script>
+<script>window.HEADER={title:'设置',sub:'SETTINGS · 微信推送、定时任务与主题',icon:'ic-settings',pill:'<span class="hd-pill"><i class="dot" id="headDot"></i>调度器 <b id="headStatus">加载中…</b></span>'};</script>
 <script src="/header.js"></script>
 
 <div class="wrap">
@@ -165,6 +160,10 @@ a.link:hover{text-decoration:underline}
         <button class="side-tab" type="button" role="tab" aria-selected="false" data-tab="tasks">
           <svg class="st-ico" viewBox="0 0 48 48"><use href="#ic-clock"/></svg>
           <span class="st-name">定时任务</span><span class="badge" id="tabTaskBadge">—</span>
+        </button>
+        <button class="side-tab" type="button" role="tab" aria-selected="false" data-tab="theme">
+          <svg class="st-ico" viewBox="0 0 48 48"><use href="#ic-palette"/></svg>
+          <span class="st-name">主题外观</span><span class="badge" id="tabThemeBadge">—</span>
         </button>
       </nav>
       <div class="card side-note">
@@ -336,6 +335,35 @@ a.link:hover{text-decoration:underline}
       <li><b>微信通道</b>：信号推送与牛市雷达日报共用「微信配置」中的通道，日报存档不需要微信通道。</li>
     </ul>
   </div>
+      </section>
+
+      <section class="tab-panel" id="panel-theme" role="tabpanel">
+        <div class="card">
+          <div class="task-head">
+            <h2>🎨 主题外观 <span class="badge" id="themeCurBadge">—</span></h2>
+            <span class="muted">预设一键切换，或自定义配色</span>
+          </div>
+          <div class="theme-presets" id="themePresets"></div>
+          <div class="note" style="margin:0 0 10px">自定义配色（调整任意颜色后自动启用「自定义」主题，实时生效）</div>
+          <div class="theme-custom-grid" id="themeCustom"></div>
+          <div class="theme-preview" id="themePreview">
+            <div class="tpv-row">
+              <b>实时预览</b>
+              <span class="tpv-tag tpv-up">▲ 上涨 +2.35%</span>
+              <span class="tpv-tag tpv-down">▼ 下跌 -1.08%</span>
+              <span class="tpv-tag tpv-accent">主强调</span>
+              <span class="tpv-tag tpv-accent2">辅助强调</span>
+            </div>
+            <div class="tpv-bar"></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+            <button class="btn ghost" id="themeResetBtn" type="button">↺ 恢复默认深空科技</button>
+          </div>
+          <div class="note" style="margin-top:10px">
+            主题配置保存在当前浏览器本地（<code>localStorage</code>），<strong>无需服务端保存</strong>；四个页面与顶部标题栏同步生效，跨标签页实时同步。
+            分享海报与每日离线日报存档仍使用统一的深空配色，保证转发和打印效果一致。
+          </div>
+        </div>
       </section>
     </main>
   </div>
@@ -531,7 +559,7 @@ function renderOverview(){
   var nexts = enabled.map(function(k){ return taskState(k).next_run_at; }).filter(Boolean).sort();
   byId('ovNext').textContent = nexts.length ? nexts[0] : '未启用';
   byId('ovNotify').textContent = c.notify_ready ? '● 已配置并启用' : '○ 未就绪（信号/雷达推送会失败）';
-  byId('ovNotify').style.color = c.notify_ready ? '#4ee0b2' : '#f2c464';
+  byId('ovNotify').style.color = c.notify_ready ? QT.downSoft : QT.accent;
 
   var wxb = byId('tabWxBadge');
   wxb.className = 'badge ' + (c.notify_ready ? 'on' : 'warn');
@@ -648,8 +676,9 @@ Object.keys(TASK_META).forEach(function(key){
   byId(p+'Save').addEventListener('click', function(){ saveTask(key); });
   byId(p+'Run').addEventListener('click', function(){ runTask(key); });
 });
+var TABS = ['wechat', 'tasks', 'theme'];
 function switchTab(name, updateHash){
-  var target = name === 'tasks' ? 'tasks' : 'wechat';
+  var target = TABS.indexOf(name) >= 0 ? name : 'wechat';
   document.querySelectorAll('.side-tab').forEach(function(b){
     var on = b.getAttribute('data-tab') === target;
     b.classList.toggle('on', on);
@@ -671,16 +700,55 @@ function initTabs(){
     if(a){ e.preventDefault(); switchTab(a.getAttribute('data-tab-link'), true); }
   });
   function fromHash(){
-    var h = location.hash;
-    if(h === '#tasks') switchTab('tasks', false);
-    else if(h === '#wechat' || h === '#wechatCard') switchTab('wechat', false);
+    var h = location.hash.replace(/^#/, '');
+    if(h === 'wechatCard') h = 'wechat';
+    switchTab(h, false);
   }
   window.addEventListener('hashchange', fromHash);
   fromHash();
 }
+
+// ---------------- 主题外观 ----------------
+function renderThemePanel(){
+  var cur = QuantTheme.get();
+  var presets = QuantTheme.presets;
+  byId('themePresets').innerHTML = Object.keys(presets).map(function(k){
+    var p = presets[k];
+    var sw = '<div class="tpc-sw" style="background:linear-gradient(135deg,'+p.bg+' 55%,'+p.card+' 55%)">'
+      + '<b style="background:'+p.accent+'"></b>'
+      + '<div><i style="background:'+p.accent2+'"></i><i style="background:'+p.up+'"></i><i style="background:'+p.down+'"></i></div></div>';
+    return '<button type="button" class="theme-preset-card'+(cur.preset===k?' on':'')+'" data-preset="'+k+'">'
+      + sw + '<span class="tpc-name">'+esc(p.name)+'</span></button>';
+  }).join('');
+  byId('themeCustom').innerHTML = QuantTheme.baseKeys.map(function(k){
+    var val = cur.custom[k] || presets.dark[k];
+    return '<label class="theme-custom-item"><span>'+esc(QuantTheme.baseLabels[k])+'</span>'
+      + '<input type="color" data-key="'+k+'" value="'+esc(val)+'">'
+      + '<code>'+esc(String(val).toUpperCase())+'</code></label>';
+  }).join('');
+  var name = (presets[cur.preset] || presets.dark).name;
+  byId('themeCurBadge').textContent = name;
+  byId('tabThemeBadge').textContent = name;
+}
+function initThemePanel(){
+  byId('themePresets').addEventListener('click', function(e){
+    var b = e.target.closest('[data-preset]');
+    if(b) QuantTheme.setPreset(b.getAttribute('data-preset'));
+  });
+  byId('themeCustom').addEventListener('input', function(e){
+    var inp = e.target;
+    if(inp && inp.matches('input[type=color][data-key]')){
+      QuantTheme.setCustom(inp.getAttribute('data-key'), inp.value);
+    }
+  });
+  byId('themeResetBtn').addEventListener('click', function(){ QuantTheme.reset(); });
+  window.addEventListener('themechange', function(){ renderThemePanel(); renderOverview(); });
+  renderThemePanel();
+}
 byId('saveAllBtn').addEventListener('click', saveAll);
 byId('refreshBtn').addEventListener('click', function(){ loadConfig(); loadWechatConfig(); loadArchiveFiles(); });
 initTabs();
+initThemePanel();
 initWechatEvents();
 loadWechatConfig();
 loadConfig();

@@ -59,10 +59,15 @@ def build_offline_html(d: dict, period: str = "daily") -> str:
     src = src.replace("</style>", extra_css + "\n</style>", 1)
     src = re.sub(r'<link rel="manifest"[^>]*>\s*', "", src, count=1)
     src = re.sub(r'<link rel="apple-touch-icon"[^>]*>\s*', "", src, count=1)
-    # 离线存档不显示顶栏，移除公共头部的外链与初始化脚本，保持单文件自包含
-    src = re.sub(r'<link rel="stylesheet" href="/header\.css">\s*', "", src, count=1)
-    src = re.sub(r'<script>window\.HEADER=[\s\S]*?;</script>\s*', "", src, count=1)
-    src = re.sub(r'<script src="/header\.js"></script>\s*', "", src, count=1)
+    # 离线存档不显示顶栏，移除公共头部与主题的外链/初始化脚本，保持单文件自包含
+    for pat in (
+        r'<link rel="stylesheet" href="/header\.css">\s*',
+        r'<link rel="stylesheet" href="/theme\.css">\s*',
+        r'<script>window\.HEADER=[\s\S]*?;</script>\s*',
+        r'<script src="/header\.js"></script>\s*',
+        r'<script src="/theme\.js"></script>\s*',
+    ):
+        src = re.sub(pat, "", src, count=1)
     src = src.replace(
         "<title>ETF量化 · 区间涨跌报告</title>",
         "<title>" + html.escape(title) + "</title>",

@@ -4,9 +4,13 @@
  *  - 静态资源（echarts.min.js、图标、manifest）cache-first + 后台更新（stale-while-revalidate）
  * 缓存版本升级时旧缓存自动清理。
  */
-var CACHE_NAME = 'quant-pwa-v10';
+var CACHE_NAME = 'quant-pwa-v11';
 var PRECACHE = [
   '/echarts.min.js',
+  '/header.css',
+  '/header.js',
+  '/theme.css',
+  '/theme.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
@@ -45,6 +49,10 @@ self.addEventListener('fetch', function (e) {
   // 静态资源：先读缓存，后台静默更新
   if (url.pathname.startsWith('/icons/') ||
       url.pathname === '/echarts.min.js' ||
+      url.pathname === '/header.css' ||
+      url.pathname === '/header.js' ||
+      url.pathname === '/theme.css' ||
+      url.pathname === '/theme.js' ||
       url.pathname === '/manifest.webmanifest') {
     e.respondWith(
       caches.open(CACHE_NAME).then(function (cache) {

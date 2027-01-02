@@ -145,6 +145,10 @@ python3 web.py --port 9000
 - 配置保存在 `data/scheduler_config.json`（Docker 下位于 `/app/config/scheduler_config.json`，可用 `SCHEDULER_CONFIG_PATH` 覆盖）；默认值在 `scheduler.py` 的 `DEFAULT_CONFIG`，页面时间输入框默认值与之一致。
 - 页面或接口可改时间、运行状态查询与手动执行：`GET/POST /api/scheduler`、`POST /api/scheduler/run`（`{"task":"signal"|"bull"}`）。
 
+### 主题外观
+
+四页共享 `web/js/theme.js` 主题系统：顶栏右侧调色板按钮可快速切换 5 套预设主题（深空科技 / 深海蓝 / 星云紫 / 松林绿 / 清朗浅色）并自定义 7 项基础配色；设置页「主题外观」tab 提供预设卡片、取色器与实时预览。配置保存在浏览器 `localStorage`，跨页面与跨标签同步；ECharts 图表随主题重绘，分享海报与离线日报存档仍固定使用深空配色。
+
 ### 手机安装（PWA）
 
 页面提供 `/manifest.webmanifest`、`/sw.js` 与应用图标；Service Worker 只缓存静态资源，页面与 `/api/*` 始终直连网络。安装需要 HTTPS 或 localhost。
@@ -347,10 +351,13 @@ quant/                        # 仓库根目录即工作目录，web.py / cli.py
 │   │   ├── index.html        # 回测页
 │   │   ├── report.html       # 区间报告页（终端风格，适配手机）
 │   │   ├── bull.html         # 牛市雷达页
-│   │   └── settings.html     # 设置页（微信推送与定时任务）
-│   ├── css/header.css        # 公共顶部标题栏样式
+│   │   └── settings.html     # 设置页（微信推送、定时任务与主题外观）
+│   ├── css/
+│   │   ├── header.css        # 公共顶部标题栏样式
+│   │   └── theme.css         # 公共主题外观样式
 │   ├── js/
 │   │   ├── header.js         # 公共顶部标题栏与彩色图标
+│   │   ├── theme.js          # 主题切换与自定义配色（localStorage 持久化）
 │   │   └── echarts.min.js    # 本地 ECharts（离线可用）
 │   ├── pwa/
 │   │   ├── manifest.webmanifest  # PWA 清单

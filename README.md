@@ -403,21 +403,28 @@ quant/                        # 仓库根目录即工作目录，web.py / cli.py
 
 ## Docker 部署
 
-镜像基于 `python:3.13-slim`，pip 默认使用清华 TUNA 源，内置本地 ECharts 与缓存，离线也可回测默认区间。
+镜像基于 `python:3.13-slim`，pip 默认使用清华 TUNA 源，内置本地 ECharts，无需外网 CDN。`data/cache/` 被 `.gitignore` 忽略、不入库，因此从 Git 克隆构建的镜像不含行情缓存，首次回测与牛市雷达需联网抓取；若在本机直接构建，则会将本地 `data/cache` 一并打包进镜像。
 
 ```bash
 docker compose up -d --build        # 启动后访问 http://localhost:9000
 docker compose --profile tailscale up -d --build   # 同时启用 Tailscale HTTPS（需设置 TS_AUTHKEY）
 docker compose logs -f
 docker compose restart
-docker compose down                 # 保留命名卷（配置与缓存不丢）
-docker compose down -v              # 同时删除命名卷（清除配置与缓存，慎用）
+docker compose down                 # 保留命名卷（配置、缓存与日报存档不丢）
+docker compose down -v              # 同时删除命名卷（清除配置、缓存与存档，慎用）
 ```
 
-- 命名卷：`wechat_config:/app/config`（微信配置与 `scheduler_config.json`）、`quant_cache:/app/data/cache`、`quant_output:/app/output`。
-- 首次挂载空的 `quant_cache` 卷时，Docker 会把镜像内置缓存复制进卷。
-- 环境变量：`PORT`（容器内固定 9000，可通过端口映射调整）、`TZ`（默认 `Asia/Shanghai`）、`WECHAT_CONFIG_PATH`、`SCHEDULER_CONFIG_PATH`。
-- 手动构建：`docker build -t quant-etf .`；不通过 Compose 运行时请同时挂载 `/app/config`、`/app/data/cache`、`/app/output`。
+**升级已有部署**：务必使用仓库最新的 `docker-compose.yml`（新增 `quant_reports` 卷与 `REPORT_ARCHIVE_DIR`），执行 `git pull && docker compose up -d --build` 即可，不要执行 `down -v`。旧版 `wechat_config.json` 与 `scheduler_config.json` 自动沿用，新增的日报存档任务默认 18:20 开启；雷达缓存版本升级后会自动重抓 200 只 ETF 日线 / 分红 / 折算，首次进入牛市雷达会偏慢。
+
+- 命名卷（4 个）：
+  - `wechat_config:/app/config` — 微信推送配置与 `scheduler_config.json`（三项定时任务）
+  - `quant_cache:/app/data/cache` — 行情与雷达独立缓存
+  - `quant_output:/app/output` — 回测报告与模拟盘状态
+  - `quant_reports:/app/reports` — 每日自动存档的离线日报 HTML，可在主页「每日日报自动存档」卡片查看与下载
+- 首次挂载空的 `quant_cache` 卷时，Docker 会把镜像内置缓存复制进卷；后续升级不会覆盖已有卷，缓存按版本号自动失效重抓。
+- 环境变量：`PORT`（容器内固定 9000，宿主机端口可由 `.env` 的 `PORT` 调整）、`TZ`（默认 `Asia/Shanghai`）、`WECHAT_CONFIG_PATH`、`SCHEDULER_CONFIG_PATH`（默认与微信配置同目录）、`REPORT_ARCHIVE_DIR`（默认 `/app/reports`）。
+- 手动构建：`docker build -t quant-etf .`；不通过 Compose 运行时请同时挂载 `/app/config`、`/app/data/cache`、`/app/output`、`/app/reports`，并设置 `REPORT_ARCHIVE_DIR=/app/reports`。
+- 升级后自检：`docker compose ps` 查看健康状态，`docker compose exec quant-etf python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:9000/api/health').read().decode())"`；在设置页确认三项任务与微信配置，手动执行一次 `report` 任务验证 `/app/reports` 中生成当天日报。
 
 ## 许可
 

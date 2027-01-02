@@ -286,8 +286,8 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .tabs{gap:6px;flex-wrap:wrap}
   .tabs-sp{display:none}
   .tab{max-width:none;flex:1 1 28%;padding:7px 0;font-size:12px}
-  .tabs .share-btn{margin-left:0;flex:1 1 30%;height:32px;min-height:0;padding:0 8px;font-size:11.5px;justify-content:center}
-  .tabs .share-btn svg{width:16px;height:16px}
+  .tabs .act-btn{margin-left:0;flex:1 1 30%;height:32px;min-height:0;padding:0 8px;font-size:11.5px;justify-content:center}
+  .tabs .act-btn svg{width:16px;height:16px}
   .tab small{display:none}
   .mini-table{font-size:10px}
   .mini-table th,.mini-table td{padding:6px 4px}
@@ -296,17 +296,17 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .kv{font-size:11.5px}
 }
 /* 分享弹窗与海报 */
-.share-btn{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border:1px solid var(--gold);border-radius:6px;background:color-mix(in srgb,var(--gold) 12%,transparent);color:var(--gold);font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:.15s;font-family:var(--sans)}
-.share-btn:hover{background:color-mix(in srgb,var(--gold) 22%,transparent)}
-.share-btn:disabled{opacity:.6;cursor:progress}
-.share-btn svg{width:16px;height:16px;flex:none}
-.tabs .share-btn{margin-left:0;height:auto;align-self:stretch;padding:0 16px;font-size:13px}
-.tabs .share-btn svg{width:18px;height:18px}
+.act-btn{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border:1px solid var(--gold);border-radius:6px;background:color-mix(in srgb,var(--gold) 12%,transparent);color:var(--gold);font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:.15s;font-family:var(--sans)}
+.act-btn:hover{background:color-mix(in srgb,var(--gold) 22%,transparent)}
+.act-btn:disabled{opacity:.6;cursor:progress}
+.act-btn svg{width:16px;height:16px;flex:none}
+.tabs .act-btn{margin-left:0;height:auto;align-self:stretch;padding:0 16px;font-size:13px}
+.tabs .act-btn svg{width:18px;height:18px}
 .tabs-sp{flex:1 1 auto}
-.share-btn.save-btn{border-color:var(--border2);background:var(--panel);color:var(--muted)}
-.share-btn.save-btn:hover{border-color:var(--cyan);background:color-mix(in srgb,var(--cyan) 12%,transparent);color:var(--cyan)}
-.share-btn.compare-btn{border-color:var(--cyan);background:color-mix(in srgb,var(--cyan) 10%,transparent);color:var(--cyan);text-decoration:none}
-.share-btn.compare-btn:hover{background:color-mix(in srgb,var(--cyan) 20%,transparent)}
+.act-btn.save-btn{border-color:var(--border2);background:var(--panel);color:var(--muted)}
+.act-btn.save-btn:hover{border-color:var(--cyan);background:color-mix(in srgb,var(--cyan) 12%,transparent);color:var(--cyan)}
+.act-btn.compare-btn{border-color:var(--cyan);background:color-mix(in srgb,var(--cyan) 10%,transparent);color:var(--cyan);text-decoration:none}
+.act-btn.compare-btn:hover{background:color-mix(in srgb,var(--cyan) 20%,transparent)}
 .save-toast{position:fixed;right:18px;bottom:18px;z-index:90;max-width:min(420px,90vw);padding:10px 14px;border:1px solid var(--gold);border-radius:8px;background:var(--panel);color:var(--txt);font-size:12px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
 .save-toast[hidden]{display:none}
 .share-mask{position:fixed;inset:0;z-index:60;background:rgba(3,6,12,.78);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px}
@@ -347,7 +347,7 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
 @media(max-width:680px){
   .share-body{grid-template-columns:1fr}
   .share-poster{max-width:320px;margin:0 auto}
-  .share-btn{padding:0 9px;font-size:11.5px;height:34px}
+  .act-btn{padding:0 9px;font-size:11.5px;height:34px}
   .share-mods{grid-template-columns:repeat(2,1fr);padding:10px 12px 0}
   .share-mods .mod{padding:7px 9px}
   .share-mods .mod:last-child{grid-column:1/-1}
@@ -363,13 +363,13 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
     <div class="tab" data-period="weekly">周报<small>近 5 个交易日</small></div>
     <div class="tab" data-period="monthly">月报<small>近 20 个交易日</small></div>
     <span class="tabs-sp"></span>
-    <a class="share-btn compare-btn" href="/compare" title="并排查看每天自动保存的日报，同步滚动比较">
+    <a class="act-btn compare-btn" href="/compare" title="并排查看每天自动保存的日报，同步滚动比较">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="8" height="16" rx="1.4" fill="color-mix(in srgb,var(--cyan) 25%,transparent)" stroke="var(--cyan)" stroke-width="1.3"/><path d="M5 8h3M5 11h3M5 14h2" stroke="var(--cyan)" stroke-width="1.2" stroke-linecap="round"/><rect x="13.5" y="4" width="8" height="16" rx="1.4" fill="color-mix(in srgb,var(--gold) 25%,transparent)" stroke="var(--gold)" stroke-width="1.3"/><path d="M16 8h3M16 11h3M16 14h2" stroke="var(--gold)" stroke-width="1.2" stroke-linecap="round"/><circle cx="12" cy="12" r="2.7" fill="var(--down)"/></svg><span>日报对比</span>
     </a>
-    <button class="share-btn save-btn" id="saveHtmlBtn" title="将当前完整报告保存为 HTML 文件">
+    <button class="act-btn save-btn" id="saveHtmlBtn" title="将当前完整报告保存为 HTML 文件">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5z" fill="color-mix(in srgb,var(--cyan) 16%,transparent)" stroke="var(--cyan)" stroke-width="1.6" stroke-linejoin="round"/><path d="M16 3v4h4" fill="none" stroke="var(--cyan)" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 11h8M8 15h8M8 19h5" stroke="var(--cyan)" stroke-width="1.7" stroke-linecap="round"/></svg><span>保存</span>
     </button>
-    <button class="share-btn" id="shareBtn" title="生成分享海报，分享到微信、抖音等">
+    <button class="act-btn" id="shareBtn" title="生成分享海报，分享到微信、抖音等">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3" fill="var(--gold)"/><circle cx="6" cy="12" r="3" fill="var(--cyan)"/><circle cx="18" cy="19" r="3" fill="var(--down)"/><path d="M8.6 10.6l6.8-4.2M8.6 13.4l6.8 4.2" stroke="var(--muted)" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>分享
     </button>
   </div>

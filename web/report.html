@@ -27,21 +27,26 @@ body{background:var(--bg);color:var(--txt);font-family:var(--sans);font-size:13p
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--muted)}
 .wrap{max-width:1480px;margin:0 auto;padding:0 20px 48px}
-header{position:sticky;top:0;z-index:30;background:rgba(7,11,18,.94);backdrop-filter:blur(10px);
-  border-bottom:1px solid var(--border);padding:10px 0 0}
-.hd{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:11px}
-.logo{width:32px;height:32px;border:1px solid var(--gold);border-radius:6px;display:grid;place-items:center;
-  color:var(--gold);font-family:var(--mono);font-weight:700;font-size:13px;background:rgba(245,185,66,.08)}
-.brand h1{font-size:16px;font-weight:700;letter-spacing:.5px}
-.brand .sub{font-size:11px;color:var(--dim);letter-spacing:1.2px;font-family:var(--mono)}
+/* 顶部固定标题栏（三页统一） */
+header{position:sticky;top:0;z-index:30;background:rgba(7,11,18,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+.hd{max-width:1480px;margin:0 auto;padding:10px 20px;min-height:56px;display:flex;align-items:center;justify-content:space-between;gap:12px 16px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{width:34px;height:34px;border:1px solid rgba(120,155,200,.32);border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,rgba(30,45,68,.8),rgba(14,22,38,.92));box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 0 12px rgba(56,189,248,.06);flex:none}
+.logo svg{width:22px;height:22px;display:block}
+.ico{width:17px;height:17px;flex:none;display:block}
+.brand h1{font-size:16px;font-weight:700;letter-spacing:.5px;margin:0;white-space:nowrap}
+.brand .sub{font-size:11px;color:var(--dim);letter-spacing:1.2px;font-family:var(--mono);margin-top:1px}
 .hd-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--border2);
-  border-radius:4px;background:var(--panel);font-size:11px;color:var(--muted)}
-.pill b{color:var(--txt);font-family:var(--mono);font-weight:600}
-.pill a{color:var(--cyan);text-decoration:none}
+.hd-pill{display:inline-block;height:28px;line-height:26px;max-width:280px;overflow:hidden;text-overflow:ellipsis;padding:0 10px;border:1px solid var(--border2);border-radius:6px;background:var(--panel);font-size:11px;color:var(--muted);white-space:nowrap;vertical-align:middle}
+.hd-pill .dot{display:inline-block;margin-right:5px;vertical-align:-1px}
+.hd-pill b{color:var(--txt);font-family:var(--mono);font-weight:600}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--dim)}
-.hd-tabs{padding:0 20px 10px}
+a.nav{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border:1px solid var(--border2);border-radius:6px;background:var(--panel);color:var(--cyan);font-size:12px;text-decoration:none;white-space:nowrap}
+a.nav:hover{border-color:var(--cyan)}
+a.nav.on{border-color:var(--gold);background:rgba(245,185,66,.12);color:var(--gold)}
+.nav-group{display:flex;align-items:center;gap:8px}
+.hd-tabs{position:sticky;top:56px;z-index:25;background:rgba(7,11,18,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);padding:10px 20px}
+.hd-tabs .tabs{max-width:1480px;margin:0 auto}
 .tabs{display:flex;gap:8px}
 .tab{flex:1;max-width:200px;text-align:center;border:1px solid var(--border2);background:var(--panel);
   color:var(--muted);border-radius:6px;padding:7px 0;font-size:13px;cursor:pointer;transition:.15s;user-select:none}
@@ -257,13 +262,14 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
 }
 @media(max-width:640px){
   .wrap{padding:0 12px 40px}
-  header{padding:8px 0 0}
-  .hd{flex-wrap:nowrap}
+  .hd{flex-wrap:wrap;padding:8px 12px;gap:8px}
   .hide-sm{display:none}
-  .hd-right{gap:5px}
-  .pill{padding:3px 6px;font-size:10px}
+  .hd-right{width:100%;justify-content:space-between;gap:5px}
+  .nav-group{gap:5px}
+  a.nav{height:26px;padding:0 8px;font-size:11px}
+  .hd-pill{height:26px;padding:0 7px;font-size:10px}
   .brand h1{font-size:14px}
-  .hd-tabs{padding:0 12px 8px}
+  .hd-tabs{top:84px;padding:8px 12px}
   .idx-grid{grid-template-columns:repeat(2,1fr)}
   .mkt-grid{grid-template-columns:repeat(2,1fr)}
   .mkt-grid .idx .val{font-size:16px}
@@ -304,26 +310,46 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
 </style>
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+<!-- Icons8 Flat Color Icons (MIT License, https://icons8.com/icons/set/flat-color) -->
+<symbol id="ic-kline" viewBox="0 0 48 48">
+  <path fill="#546E7A" d="M38 4h2v20h-2zM15 7h2v17h-2zM8 27h2v17H8zm20-8h2v22h-2z"/>
+  <path fill="#4CAF50" d="M36 7h6c1.1 0 2 .9 2 2v10c0 1.1-.9 2-2 2h-6c-1.1 0-2-.9-2-2V9c0-1.1.9-2 2-2m-23 3h6c1.1 0 2 .9 2 2v7c0 1.1-.9 2-2 2h-6c-1.1 0-2-.9-2-2v-7c0-1.1.9-2 2-2"/>
+  <path fill="#F44336" d="M6 30h6c1.1 0 2 .9 2 2v7c0 1.1-.9 2-2 2H6c-1.1 0-2-.9-2-2v-7c0-1.1.9-2 2-2m20-8h6c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2h-6c-1.1 0-2-.9-2-2V24c0-1.1.9-2 2-2"/>
+</symbol>
+<symbol id="ic-radar" viewBox="0 0 48 48">
+  <path fill="#CFD8DC" d="M38.4 13L24.1 6.4L4.6 12.1l8.8 13.2l-2.2 15.1h22.7l6.6-13.3zm-6.3 24.5H14.7l1.8-12.9l-7.1-10.7l14.5-4.3L35.6 15l1.8 11.7z"/>
+  <g fill="#00BCD4"><circle cx="24" cy="8" r="4"/><circle cx="37" cy="14" r="4"/><circle cx="39" cy="27" r="4"/><circle cx="7" cy="13" r="4"/><circle cx="13" cy="39" r="4"/><circle cx="15" cy="25" r="4"/><circle cx="33" cy="39" r="4"/></g>
+</symbol>
+<symbol id="ic-report" viewBox="0 0 48 48">
+  <path fill="#00BCD4" d="M37 18h6v24h-6zm-8 8h6v16h-6zm-8-4h6v20h-6zm-8 10h6v10h-6zm-8-4h6v14H5z"/>
+  <g fill="#3F51B5"><circle cx="8" cy="16" r="3"/><circle cx="16" cy="18" r="3"/><circle cx="24" cy="11" r="3"/><circle cx="32" cy="13" r="3"/><circle cx="40" cy="9" r="3"/><path d="m39.1 7.2l-7.3 3.7l-8.3-2.1l-8 7l-7-1.7l-1 3.8l9 2.3l8-7l7.7 1.9l8.7-4.3z"/></g>
+</symbol>
+</svg>
 <header>
-  <div class="wrap hd">
+  <div class="hd">
     <div class="brand">
-      <div class="logo">R</div>
+      <div class="logo"><svg viewBox="0 0 24 24"><use href="#ic-report"/></svg></div>
       <div><h1>ETF 区间涨跌报告</h1><div class="sub">ETF QUANT INTERVAL REPORT · 自动生成</div></div>
     </div>
     <div class="hd-right">
-      <span class="pill"><i class="dot"></i>数据截至 <b id="asOf">—</b></span>
-      <span class="pill hide-sm">生成 <b id="genAt">—</b></span>
-      <span class="pill"><a href="/bull">📡 牛市雷达</a>&nbsp;<a href="/">← 回测系统</a></span>
-    </div>
-  </div>
-  <div class="hd-tabs">
-    <div class="tabs">
-      <div class="tab" data-period="daily">日报<small>近 1 个交易日</small></div>
-      <div class="tab" data-period="weekly">周报<small>近 5 个交易日</small></div>
-      <div class="tab" data-period="monthly">月报<small>近 20 个交易日</small></div>
+      <span class="hd-pill"><i class="dot"></i>数据截至 <b id="asOf">—</b></span>
+      <span class="hd-pill hide-sm">生成 <b id="genAt">—</b></span>
+      <div class="nav-group">
+        <a class="nav" href="/"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-kline"/></svg>回测系统</a>
+        <a class="nav" href="/bull"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-radar"/></svg>牛市雷达</a>
+        <a class="nav on" href="/report"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-report"/></svg>区间报告</a>
+      </div>
     </div>
   </div>
 </header>
+<div class="hd-tabs">
+  <div class="tabs">
+    <div class="tab" data-period="daily">日报<small>近 1 个交易日</small></div>
+    <div class="tab" data-period="weekly">周报<small>近 5 个交易日</small></div>
+    <div class="tab" data-period="monthly">月报<small>近 20 个交易日</small></div>
+  </div>
+</div>
 
 <div class="wrap">
   <div id="status">加载中…</div>

@@ -516,6 +516,12 @@ def echarts_js():
     return send_from_directory(WEB_DIR, "echarts.min.js")
 
 
+@app.route("/qrcode.min.js")
+def qrcode_js():
+    """本地二维码库（qrcodejs，MIT），供区间报告分享海报离线生成二维码。"""
+    return send_from_directory(WEB_DIR, "qrcode.min.js")
+
+
 @app.route("/bull")
 def bull_page():
     return send_from_directory(WEB_DIR, "bull.html")

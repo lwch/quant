@@ -10,6 +10,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <title>ETF量化 · 区间涨跌报告</title>
+<script src="/qrcode.min.js"></script>
 <style>
 :root{
   --bg:#070b12; --panel:#0e1522; --panel2:#131c2c; --panel3:#182338;
@@ -307,6 +308,39 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .brand .sub{display:none}
   .kv{font-size:11.5px}
 }
+/* 分享弹窗与海报 */
+.share-btn{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border:1px solid var(--gold);border-radius:6px;background:rgba(245,185,66,.12);color:var(--gold);font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:.15s;font-family:var(--sans)}
+.share-btn:hover{background:rgba(245,185,66,.22)}
+.share-btn svg{width:16px;height:16px;flex:none}
+.share-mask{position:fixed;inset:0;z-index:60;background:rgba(3,6,12,.78);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px}
+.share-mask[hidden]{display:none}
+.share-modal{width:min(880px,100%);max-height:92vh;overflow:auto;background:var(--panel);border:1px solid var(--border2);border-radius:12px}
+.share-hd{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border);font-size:14px;font-weight:700;color:var(--gold)}
+.share-x{border:none;background:transparent;color:var(--muted);font-size:18px;cursor:pointer;line-height:1;padding:2px 6px}
+.share-body{display:grid;grid-template-columns:minmax(0,290px) minmax(0,1fr);gap:18px;padding:16px}
+.share-poster{width:100%;height:auto;border-radius:8px;border:1px solid var(--border);display:block}
+.share-side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.share-row{display:flex;gap:8px;flex-wrap:wrap}
+.share-plat{flex:1;min-width:130px;display:flex;align-items:center;justify-content:center;gap:6px;height:38px;border:1px solid var(--border2);border-radius:7px;background:var(--panel2);color:var(--txt);font-size:12.5px;font-weight:600;cursor:pointer;font-family:var(--sans)}
+.share-plat:hover{border-color:var(--gold);color:var(--gold)}
+.share-plat.wx{border-color:rgba(20,195,142,.45);color:#4ee0b2}
+.share-plat.dy{border-color:rgba(255,77,94,.45);color:#ff8592}
+.share-tip{font-size:11px;color:var(--muted);line-height:1.75;background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:9px 12px}
+.share-tip b{color:var(--gold)}
+.share-qr{display:flex;align-items:center;gap:12px;background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:10px 12px}
+.share-qr-box{width:104px;height:104px;background:#fff;border-radius:6px;padding:4px;flex:none;display:grid;place-items:center}
+.share-qr-box img{width:96px;height:96px;display:block}
+.share-qr-box canvas{width:96px;height:96px}
+.share-url{flex:1;min-width:0}
+.share-url input{width:100%;background:var(--bg);border:1px solid var(--border2);border-radius:5px;color:var(--txt);font-size:11px;padding:6px 8px;font-family:var(--mono)}
+.share-url .btn{margin-top:6px}
+.share-msg{font-size:11.5px;color:var(--gold);min-height:18px}
+@media(max-width:680px){
+  .share-body{grid-template-columns:1fr}
+  .share-poster{max-width:320px;margin:0 auto}
+  .share-btn{padding:0 9px;font-size:11.5px;height:34px}
+  .share-qr{flex-wrap:wrap}
+}
 </style>
 </head>
 <body>
@@ -348,12 +382,45 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
     <div class="tab" data-period="daily">日报<small>近 1 个交易日</small></div>
     <div class="tab" data-period="weekly">周报<small>近 5 个交易日</small></div>
     <div class="tab" data-period="monthly">月报<small>近 20 个交易日</small></div>
+    <button class="share-btn" id="shareBtn" title="生成分享海报，分享到微信、抖音等">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3" fill="#f5b942"/><circle cx="6" cy="12" r="3" fill="#38bdf8"/><circle cx="18" cy="19" r="3" fill="#14c38e"/><path d="M8.6 10.6l6.8-4.2M8.6 13.4l6.8 4.2" stroke="#93a4bd" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>分享
+    </button>
   </div>
 </div>
 
 <div class="wrap">
   <div id="status">加载中…</div>
   <div id="content" style="display:none"></div>
+</div>
+
+<div class="share-mask" id="shareMask" hidden>
+  <div class="share-modal" role="dialog" aria-label="分享区间报告">
+    <div class="share-hd"><span id="shareTitle">分享区间报告</span><button class="share-x" id="shareClose" aria-label="关闭">✕</button></div>
+    <div class="share-body">
+      <canvas class="share-poster" id="posterCanvas" width="750" height="1120"></canvas>
+      <div class="share-side">
+        <div class="share-row">
+          <button class="share-plat wx" id="shareWechat">微信分享</button>
+          <button class="share-plat dy" id="shareDouyin">分享到抖音</button>
+          <button class="share-plat" id="shareSystem">系统分享</button>
+        </div>
+        <div class="share-row">
+          <button class="btn" id="shareSave" style="flex:1;height:34px">保存海报图片</button>
+          <button class="btn" id="shareCopy" style="flex:1;height:34px">复制报告链接</button>
+        </div>
+        <div class="share-msg" id="shareMsg"></div>
+        <div class="share-tip" id="shareGuide"></div>
+        <div class="share-qr">
+          <div class="share-qr-box" id="shareQr"></div>
+          <div class="share-url">
+            <div style="font-size:11px;color:var(--muted);margin-bottom:6px">扫码访问地址 / 公网地址（本地 127.0.0.1 手机无法打开）</div>
+            <input id="shareUrlInput" type="url" placeholder="https://your-domain.com/report">
+            <button class="btn" id="shareUrlApply">应用地址并刷新二维码</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -987,6 +1054,228 @@ function renderStyle(d){
       + sPct(st.large_small.b_mid) + '）。';
   }
 }
+
+/* ---------- 分享：竖版海报 + 微信 / 抖音 / 系统分享 ---------- */
+var SHARE_BASE_KEY = "quant_share_base_url";
+var SHARE_QR_IMG = null;
+
+function shareLink(){
+  var base = "";
+  try { base = (localStorage.getItem(SHARE_BASE_KEY) || "").trim().replace(/\/+$/, ""); } catch(e){}
+  return (base || location.origin) + "/report?period=" + encodeURIComponent(state.period);
+}
+function shareSummary(d){
+  var k = d.kpi || {}, f = d.flows || {};
+  var lines = ["【ETF区间涨跌报告 · " + (PERIOD_TEXT[d.period] || "") + "】" + (d.as_of || "")];
+  lines.push("平均涨跌幅 " + pctT(k.mean) + " · 上涨占比 " + (k.up_ratio != null ? (k.up_ratio * 100).toFixed(1) + "%" : "—")
+    + "（涨" + k.up + "/跌" + k.down + "）");
+  if(f.pool_main_yi != null) lines.push((f.main_label || "主力") + "主力净流入 " + (f.pool_main_yi >= 0 ? "+" : "") + f.pool_main_yi.toFixed(1) + "亿");
+  if(d.indices && d.indices.length) lines.push(d.indices.slice(0,3).map(function(i){ return i.name + " " + pctT(i.ret); }).join(" · "));
+  lines.push("完整报告：" + shareLink());
+  return lines.join("\n");
+}
+function shareMsg(t){ document.getElementById("shareMsg").textContent = t || ""; }
+function shareGuide(){
+  var base = "", local = false;
+  try { base = localStorage.getItem(SHARE_BASE_KEY) || ""; } catch(e){}
+  local = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && !base;
+  document.getElementById("shareGuide").innerHTML =
+    "<b>微信</b>：手机端点「微信分享」可唤起系统分享面板选微信；电脑端可保存海报，或用微信扫码后点右上角「···」分享给好友/朋友圈。<br>"
+    + "<b>抖音</b>：网页无法直接调用抖音私有分享接口，点「分享到抖音」会保存竖版海报，在抖音发布图文时选用即可；手机端支持系统分享时可直接选抖音。<br>"
+    + (local ? "<b>提示</b>：当前为本地地址 127.0.0.1，手机扫码无法访问；在下方填入公网地址后二维码即可正常跳转。" : "");
+}
+function roundRect(ctx, x, y, w, h, r){
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function drawPoster(d, qrImg){
+  var cv = document.getElementById("posterCanvas"), ctx = cv.getContext("2d");
+  var W = cv.width, H = cv.height;
+  var S = '-apple-system,"PingFang SC","Microsoft YaHei",sans-serif', M = 'Menlo,Consolas,monospace';
+  var col = function(v){ return v == null ? "#93a4bd" : (v > 0 ? "#ff4d5e" : (v < 0 ? "#14c38e" : "#93a4bd")); };
+  ctx.fillStyle = "#070b12"; ctx.fillRect(0, 0, W, H);
+  var g1 = ctx.createRadialGradient(110, 50, 10, 110, 50, 420);
+  g1.addColorStop(0, "rgba(56,189,248,.16)"); g1.addColorStop(1, "rgba(56,189,248,0)");
+  ctx.fillStyle = g1; ctx.fillRect(0, 0, W, H);
+  var g2 = ctx.createRadialGradient(660, 110, 10, 660, 110, 390);
+  g2.addColorStop(0, "rgba(245,185,66,.14)"); g2.addColorStop(1, "rgba(245,185,66,0)");
+  ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = "#f5b942"; ctx.fillRect(44, 48, 5, 48);
+  ctx.fillStyle = "#e7eef9"; ctx.font = "700 34px " + S; ctx.fillText("ETF 区间涨跌报告", 64, 84);
+  var badge = (PERIOD_TEXT[d.period] || "") + " · " + (d.days_text || "");
+  ctx.font = "600 17px " + S;
+  var bw = ctx.measureText(badge).width + 30;
+  roundRect(ctx, 44, 116, bw, 34, 6); ctx.fillStyle = "rgba(245,185,66,.14)"; ctx.fill();
+  ctx.strokeStyle = "rgba(245,185,66,.45)"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = "#f5b942"; ctx.fillText(badge, 59, 139);
+  ctx.fillStyle = "#93a4bd"; ctx.font = "16px " + M;
+  ctx.textAlign = "right"; ctx.fillText("截至 " + (d.as_of || "—"), W - 44, 139); ctx.textAlign = "left";
+
+  var k = d.kpi || {}, f = d.flows || {};
+  var cards = [
+    ["平均涨跌幅", pctT(k.mean), "中位数 " + pctT(k.median), k.mean],
+    ["上涨占比", k.up_ratio != null ? (k.up_ratio * 100).toFixed(1) + "%" : "—", "涨 " + k.up + " / 跌 " + k.down + " · " + k.valid + " 只有效", k.up_ratio],
+    ["创新高 / 新低", k.new_high + " / " + k.new_low, "创 " + d.days + " 日极值", null],
+    [(f.main_label || "主力") + "净流入", f.pool_main_yi != null ? (f.pool_main_yi >= 0 ? "+" : "") + f.pool_main_yi.toFixed(1) + "亿" : "—", "观察池合计 · " + (f.source === "sina" ? "新浪财经" : "东方财富"), f.pool_main_yi]
+  ];
+  var y0 = 176, cw = 322, ch = 142, gap = 18;
+  cards.forEach(function(c, i){
+    var x = 44 + (i % 2) * (cw + gap), y = y0 + Math.floor(i / 2) * (ch + gap);
+    roundRect(ctx, x, y, cw, ch, 10); ctx.fillStyle = "#0e1522"; ctx.fill();
+    ctx.strokeStyle = "#1e2b40"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = "#93a4bd"; ctx.font = "16px " + S; ctx.fillText(c[0], x + 20, y + 34);
+    ctx.fillStyle = col(c[3]); ctx.font = "700 40px " + M; ctx.fillText(c[1], x + 20, y + 88);
+    ctx.fillStyle = "#62748f"; ctx.font = "14px " + S; ctx.fillText(c[2], x + 20, y + 120);
+  });
+
+  y0 = 176 + 2 * ch + gap + 28;
+  ctx.fillStyle = "#f5b942"; ctx.fillRect(44, y0 - 18, 4, 18);
+  ctx.fillStyle = "#e7eef9"; ctx.font = "700 20px " + S; ctx.fillText("主要指数", 58, y0);
+  var ix = (d.indices || []).slice(0, 5);
+  ix.forEach(function(o, i){
+    var yy = y0 + 26 + i * 44;
+    roundRect(ctx, 44, yy, W - 88, 38, 6); ctx.fillStyle = "#0e1522"; ctx.fill();
+    ctx.fillStyle = "#e7eef9"; ctx.font = "16px " + S; ctx.fillText(o.name, 62, yy + 25);
+    ctx.fillStyle = "#93a4bd"; ctx.font = "15px " + M;
+    ctx.textAlign = "right"; ctx.fillText(o.close != null ? o.close.toFixed(2) : "—", W - 185, yy + 25);
+    ctx.fillStyle = col(o.ret); ctx.font = "700 17px " + M;
+    ctx.fillText(pctT(o.ret), W - 62, yy + 25); ctx.textAlign = "left";
+  });
+
+  y0 = y0 + 26 + ix.length * 44 + 24;
+  if(d.groups && d.groups.length){
+    ctx.fillStyle = "#f5b942"; ctx.fillRect(44, y0 - 18, 4, 18);
+    ctx.fillStyle = "#e7eef9"; ctx.font = "700 20px " + S; ctx.fillText("板块涨跌幅前三", 58, y0);
+    var gs = d.groups.slice(0, 3), gx = 44, gy = y0 + 20;
+    gs.forEach(function(g){
+      var txt = g.group + "  " + pctT(g.mean);
+      ctx.font = "600 16px " + S; var tw = ctx.measureText(txt).width + 28;
+      if(gx + tw > W - 44){ gx = 44; gy += 42; }
+      roundRect(ctx, gx, gy, tw, 34, 6); ctx.fillStyle = "#0e1522"; ctx.fill();
+      ctx.strokeStyle = "#2a3a54"; ctx.stroke();
+      ctx.fillStyle = col(g.mean); ctx.fillText(txt, gx + 14, gy + 23);
+      gx += tw + 12;
+    });
+  }
+
+  var qy = H - 214;
+  roundRect(ctx, 44, qy, W - 88, 170, 10); ctx.fillStyle = "#111b2b"; ctx.fill();
+  ctx.strokeStyle = "#2a3a54"; ctx.lineWidth = 1; ctx.stroke();
+  if(qrImg){
+    ctx.fillStyle = "#ffffff"; roundRect(ctx, 66, qy + 21, 128, 128, 6); ctx.fill();
+    try { ctx.drawImage(qrImg, 70, qy + 25, 120, 120); } catch(e){}
+  }
+  ctx.fillStyle = "#e7eef9"; ctx.font = "700 20px " + S; ctx.fillText("扫码查看完整区间报告", 220, qy + 58);
+  ctx.fillStyle = "#93a4bd"; ctx.font = "15px " + S; ctx.fillText("涨跌家数 · 资金流向 · 板块热力 · 市场研判", 220, qy + 90);
+  ctx.fillStyle = "#62748f"; ctx.font = "14px " + M; ctx.fillText("ETF量化 · 数据截至 " + (d.as_of || "—"), 220, qy + 126);
+}
+function renderQr(url){
+  var box = document.getElementById("shareQr");
+  box.innerHTML = ""; SHARE_QR_IMG = null;
+  try{
+    if(typeof QRCode === "undefined") return;
+    new QRCode(box, {text: url, width: 96, height: 96, colorDark: "#070b12", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M});
+    SHARE_QR_IMG = box.querySelector("img") || box.querySelector("canvas");
+  }catch(e){}
+}
+function refreshShare(){
+  if(!state.data) return;
+  var url = shareLink();
+  document.getElementById("shareTitle").textContent = "分享" + (PERIOD_TEXT[state.period] || "") + "（数据截至 " + (state.data.as_of || "—") + "）";
+  document.getElementById("shareUrlInput").value = url;
+  renderQr(url);
+  drawPoster(state.data, SHARE_QR_IMG);
+  shareGuide(); shareMsg("");
+}
+function openShare(){
+  if(!state.data){ shareMsg("报告尚未加载完成，请稍候"); return; }
+  document.getElementById("shareMask").hidden = false;
+  refreshShare();
+}
+function closeShare(){ document.getElementById("shareMask").hidden = true; }
+function posterBlob(){
+  return new Promise(function(resolve){
+    document.getElementById("posterCanvas").toBlob(function(b){ resolve(b); }, "image/png");
+  });
+}
+function savePoster(){
+  var cv = document.getElementById("posterCanvas"), d = state.data || {};
+  var name = "ETF区间报告-" + (d.period || "") + "-" + (d.as_of || "") + ".png";
+  if(cv.toBlob){
+    cv.toBlob(function(blob){
+      if(!blob) return;
+      var u = URL.createObjectURL(blob), a = document.createElement("a");
+      a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(u); }, 3000);
+    }, "image/png");
+  } else {
+    var a2 = document.createElement("a"); a2.href = cv.toDataURL("image/png"); a2.download = name; a2.click();
+  }
+  shareMsg("海报已保存；手机浏览器可长按左侧海报图片保存。");
+}
+function nativeShare(blob){
+  if(!navigator.share) return Promise.resolve(false);
+  var d = state.data || {}, title = "ETF区间涨跌报告 · " + (PERIOD_TEXT[d.period] || ""), text = shareSummary(d);
+  if(blob && navigator.canShare){
+    try{
+      var file = new File([blob], "ETF区间报告.png", {type: "image/png"});
+      if(navigator.canShare({files: [file]})) return navigator.share({files: [file], title: title, text: text}).then(function(){ return true; });
+    }catch(e){}
+  }
+  return navigator.share({title: title, text: text, url: shareLink()}).then(function(){ return true; });
+}
+function bindShare(){
+  document.getElementById("shareBtn").addEventListener("click", openShare);
+  document.getElementById("shareClose").addEventListener("click", closeShare);
+  document.getElementById("shareMask").addEventListener("click", function(e){ if(e.target === this) closeShare(); });
+  document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeShare(); });
+  document.getElementById("shareSave").addEventListener("click", savePoster);
+  document.getElementById("shareCopy").addEventListener("click", function(){
+    var url = shareLink();
+    var ok = function(){ shareMsg("报告链接已复制：" + url); };
+    if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(url).then(ok).catch(function(){ fallback(); }); }
+    else fallback();
+    function fallback(){
+      var inp = document.getElementById("shareUrlInput"); inp.select();
+      try { document.execCommand("copy"); ok(); } catch(e){ shareMsg("请手动复制上方地址栏链接"); }
+    }
+  });
+  document.getElementById("shareSystem").addEventListener("click", function(){
+    posterBlob().then(function(b){
+      return nativeShare(b).then(function(ok){
+        if(!ok) shareMsg("当前浏览器不支持系统分享，请使用「保存海报图片」或「复制报告链接」");
+      });
+    }).catch(function(){ shareMsg("分享调用失败，请改用保存海报或复制链接"); });
+  });
+  document.getElementById("shareWechat").addEventListener("click", function(){
+    if(navigator.share){
+      posterBlob().then(function(b){
+        return nativeShare(b).then(function(ok){ if(!ok) shareMsg("请保存海报后，在微信中发送给好友或发朋友圈"); });
+      }).catch(function(){ shareMsg("请保存海报后，在微信中发送给好友或发朋友圈"); });
+    } else {
+      shareMsg("电脑端请用微信扫描右下角二维码打开后分享，或保存海报发到微信");
+    }
+  });
+  document.getElementById("shareDouyin").addEventListener("click", function(){
+    if(navigator.share){
+      posterBlob().then(function(b){
+        return nativeShare(b).then(function(ok){ if(!ok) savePoster(); });
+      }).catch(function(){ savePoster(); });
+    } else {
+      savePoster();
+      shareMsg("海报已保存：打开抖音 → 发布 → 选择该海报即可生成图文作品");
+    }
+  });
+  document.getElementById("shareUrlApply").addEventListener("click", function(){
+    var v = document.getElementById("shareUrlInput").value.trim().replace(/\/+$/, "");
+    try { localStorage.setItem(SHARE_BASE_KEY, v); } catch(e){}
+    refreshShare();
+    shareMsg(v ? "已应用公网地址，二维码与海报已更新" : "已恢复本机地址");
+  });
+}
+bindShare();
 
 document.querySelectorAll(".tab").forEach(function(t){
   t.addEventListener("click", function(){ load(t.dataset.period); });

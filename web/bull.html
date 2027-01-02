@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>牛市雷达 · 260 日线靠近扫描</title>
-<meta name="theme-color" content="#0f2b46">
+<meta name="theme-color" content="#070b12">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -16,20 +16,29 @@
 <script>
 if (typeof echarts !== 'undefined') {
   echarts.registerTheme('quantV5', {
-    color: ['#5470c6','#91cc75','#fac858','#ee6666','#73c0de','#3ba272','#fc8452','#9a60b4','#ea7ccc']
+    color: ['#38bdf8','#91cc75','#fac858','#ee6666','#73c0de','#3ba272','#fc8452','#9a60b4','#ea7ccc']
   });
 }
 </script>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2129;--muted:#86909c;--line:#e5e6eb;--up:#c0392b;--down:#1e8e5a;--accent:#2c5282;--accent2:#3b82f6}
+:root{
+  --bg:#070b12; --card:#0e1522; --card2:#131c2c; --panel3:#182338;
+  --ink:#e7eef9; --muted:#93a4bd; --dim:#62748f;
+  --line:#1e2b40; --line2:#2a3a54;
+  --up:#ff4d5e; --down:#14c38e;
+  --accent:#f5b942; --accent2:#38bdf8;
+  --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,"Liberation Mono",monospace;
+}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.55;font-size:14px}
-header{background:#fff;border-bottom:1px solid var(--line);padding:14px 24px;display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;position:sticky;top:0;z-index:20}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.55;font-size:14px;
+  background-image:radial-gradient(circle at 12% 0%,rgba(56,189,248,.06),transparent 42%),
+                   radial-gradient(circle at 88% 2%,rgba(245,185,66,.05),transparent 38%)}
+header{background:rgba(7,11,18,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:14px 24px;display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;position:sticky;top:0;z-index:20}
 .brand{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
-header h1{font-size:18px;margin:0;white-space:nowrap}
-header .tag{font-size:12px;color:var(--muted)}
+header h1{font-size:18px;margin:0;white-space:nowrap;letter-spacing:.5px}
+header .tag{font-size:12px;color:var(--muted);font-family:var(--mono);letter-spacing:.4px}
 .header-right{display:flex;align-items:center;gap:10px;flex-shrink:0}
-a.nav{font-size:12px;color:var(--accent2);text-decoration:none;padding:6px 12px;border:1px solid var(--line);border-radius:7px;background:#fff;white-space:nowrap}
+a.nav{font-size:12px;color:var(--accent2);text-decoration:none;padding:6px 12px;border:1px solid var(--line2);border-radius:7px;background:var(--card);white-space:nowrap}
 a.nav:hover{border-color:var(--accent2)}
 .wrap{max-width:1480px;margin:0 auto;padding:18px 24px 50px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
@@ -38,13 +47,14 @@ a.nav:hover{border-color:var(--accent2)}
 .controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 14px}
 .ctrl{display:flex;flex-direction:column;gap:5px;min-width:0}
 .ctrl label{font-size:12px;color:var(--muted);white-space:nowrap}
-.ctrl select,.ctrl input{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:7px;font-size:13px;background:#fff;color:var(--ink);min-width:140px}
-.btn{height:34px;padding:0 16px;border:none;border-radius:7px;background:var(--accent);color:#fff;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
-.btn:hover{background:#1f3f66}
+.ctrl select,.ctrl input{height:34px;padding:0 10px;border:1px solid var(--line2);border-radius:7px;font-size:13px;background:var(--card2);color:var(--ink);min-width:140px}
+.btn{height:34px;padding:0 16px;border:none;border-radius:7px;background:var(--accent);color:#0b1220;font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.btn:hover{background:#ffca5f}
 .btn:disabled{opacity:.55;cursor:not-allowed}
-.btn.ghost{background:#fff;color:var(--accent);border:1px solid var(--accent)}
+.btn.ghost{background:var(--card2);color:var(--accent2);border:1px solid var(--line2)}
+.btn.ghost:hover{border-color:var(--accent2)}
 .kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:16px}
-.kpi{background:#fafbfc;border:1px solid var(--line);border-radius:9px;padding:12px 14px;min-width:0}
+.kpi{background:var(--card2);border:1px solid var(--line);border-radius:9px;padding:12px 14px;min-width:0}
 .kpi .label{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kpi .value{font-size:24px;font-weight:700;margin-top:4px;line-height:1.2;font-variant-numeric:tabular-nums}
 .kpi .value .unit{font-size:12px;font-weight:400;color:var(--muted);margin-left:4px}
@@ -52,34 +62,36 @@ a.nav:hover{border-color:var(--accent2)}
 .kpi .sub{font-size:11px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .up{color:var(--up)}.down{color:var(--down)}
 .banner{padding:10px 14px;border-radius:8px;margin-bottom:14px;font-size:12px}
-.banner.info{background:#eef4ff;border:1px solid #c7d9f5;color:#2c5282}
-.banner.warn{background:#fff4e5;border:1px solid #ffd8a8;color:#a35a00}
+.banner.info{background:rgba(56,189,248,.08);border:1px solid rgba(56,189,248,.3);color:#7dd3fc}
+.banner.warn{background:rgba(245,185,66,.08);border:1px solid rgba(245,185,66,.35);color:#f2c464}
 .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
-.tab{padding:6px 12px;border:1px solid var(--line);border-radius:7px;cursor:pointer;font-size:12px;background:#fff}
-.tab.on{background:var(--accent2);color:#fff;border-color:var(--accent2)}
+.tab{padding:6px 12px;border:1px solid var(--line2);border-radius:7px;cursor:pointer;font-size:12px;background:var(--card2);color:var(--muted)}
+.tab.on{background:rgba(56,189,248,.14);color:var(--accent2);border-color:var(--accent2)}
 .table-wrap{max-height:72vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
 .data-table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px}
 .data-table th,.data-table td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
-.data-table th{background:#f2f3f5;color:#4e5969;font-weight:600;position:sticky;top:0;z-index:1;box-shadow:0 1px 0 var(--line)}
+.data-table th{background:var(--card2);color:var(--muted);font-weight:600;position:sticky;top:0;z-index:1;box-shadow:0 1px 0 var(--line)}
 .data-table tbody tr:last-child td{border-bottom:none}
 .data-table td:first-child,.data-table th:first-child,.data-table td:nth-child(2),.data-table th:nth-child(2){text-align:left}
 .data-table tbody tr{cursor:pointer}
-.data-table tbody tr:hover td{background:#f0f6ff}
-.data-table tr.sel td{background:#e8f1ff}
-.code{font-family:monospace;color:var(--muted);font-size:11px}
+.data-table tbody tr:hover td{background:rgba(56,189,248,.06)}
+.data-table tr.sel td{background:rgba(56,189,248,.12)}
+.code{font-family:var(--mono);color:var(--muted);font-size:11px}
 .name{font-weight:600}
 .pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
-.pill.hot{background:#fdecec;color:var(--up)}
-.pill.warm{background:#fff2e0;color:#c26a00}
-.pill.neutral{background:#eef4ff;color:#2c5282}
-.pill.cool{background:#e8f6ee;color:var(--down)}
+.pill.hot{background:rgba(255,77,94,.14);color:var(--up)}
+.pill.warm{background:rgba(245,185,66,.14);color:var(--accent)}
+.pill.neutral{background:rgba(56,189,248,.12);color:var(--accent2)}
+.pill.cool{background:rgba(20,195,142,.14);color:var(--down)}
 .spark{width:150px;height:36px;display:block}
 #detailChart{width:100%;height:560px;margin-top:4px}
 .period-tabs{display:flex;gap:6px;margin:12px 0 2px;flex-wrap:wrap;align-items:center}
 .period-tabs .tab{padding:4px 12px}
 .empty{text-align:center;color:var(--muted);padding:36px 20px}
-.note-list{margin:0;padding-left:18px;font-size:12px;color:#4e5969;line-height:1.9}
-.spinner{display:inline-block;width:14px;height:14px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:6px}
+.note-list{margin:0;padding-left:18px;font-size:12px;color:var(--muted);line-height:1.9}
+.note-list b{color:var(--ink)}
+.note-list code{font-family:var(--mono);color:var(--accent2);background:var(--card2);border:1px solid var(--line2);border-radius:3px;padding:1px 5px;font-size:11px}
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid #0b1220;border-top-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(max-width:1200px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:900px){.wrap{padding:12px}.card{padding:14px}}
@@ -287,7 +299,7 @@ function sparkSvg(item){
   }
   var pc = [], pm = [];
   for(var i=0;i<c.length;i++){ pc.push(xy(c[i], i)); if(m[i] !== null && m[i] !== undefined){ pm.push(xy(m[i], i)); } }
-  var col = item.bias >= 0 ? '#c0392b' : '#1e8e5a';
+  var col = item.bias >= 0 ? '#ff4d5e' : '#14c38e';
   return '<svg class="spark" viewBox="0 0 '+W+' '+H+'">'+
     '<polyline fill="none" stroke="#9aa4b2" stroke-width="1.1" stroke-dasharray="3,2" points="'+pm.join(' ')+'"/>'+
     '<polyline fill="none" stroke="'+col+'" stroke-width="1.5" points="'+pc.join(' ')+'"/>'+
@@ -304,7 +316,7 @@ function kpis(){
           '<span class="unit">/ '+d.universe_size+'</span></div><div class="sub">阈值 ±'+(d.threshold*100).toFixed(1)+'%</div></div>';
   h += '<div class="kpi"><div class="label">即将上穿</div><div class="value up">'+cnt('below_approaching')+
        '</div><div class="sub">年线下方且向上靠近</div></div>';
-  h += '<div class="kpi"><div class="label">刚站上年线</div><div class="value" style="color:#c26a00">'+cnt('just_above')+
+  h += '<div class="kpi"><div class="label">刚站上年线</div><div class="value" style="color:var(--accent)">'+cnt('just_above')+
        '</div><div class="sub">近 20 日上穿或刚贴近</div></div>';
   h += '<div class="kpi"><div class="label">已站上年线（偏离超阈值）</div><div class="value">'+cnt('confirmed_bull')+
        '</div><div class="sub">偏强但已不在附近</div></div>';
@@ -418,8 +430,8 @@ function klineTooltip(ps, k){
       : '');
 }
 
-// 触摸板手势完整接管：双指滑动（横向或纵向，取主导轴）平移 K 线时间窗口，捏合（ctrlKey wheel）缩放。
-// 监听挂在图表父容器的捕获阶段并 preventDefault，确保事件不会到达 ECharts 被误判为缩放；
+// 手势统一接管：鼠标滚轮 / 触摸板捏合缩放（以指针位置为锚点），触摸板双指左右滑平移 K 线时间窗口。
+// 监听挂在图表父容器的捕获阶段并 preventDefault，确保事件不会到达 ECharts 被重复处理；
 // inside dataZoom 同时关闭 zoomOnMouseWheel/moveOnMouseWheel 兜底。
 // 已全量显示（start=0,end=100）且是平移手势时不拦截，留给页面默认滚动。
 var DETAIL_PAN_BOUND = false;
@@ -442,20 +454,37 @@ function enableDetailTrackpadPan(){
     var dy = (e.deltaY || 0) * unit;
     var minSpan = inside.minValueSpan || 10;
 
-    // 捏合缩放：保持窗口中心不变，按 deltaY 缩放跨度
+    function zoomBy(delta, anchorRatio){
+      if(Math.abs(delta) < 0.5) return;
+      var factor = delta > 0 ? 1.12 : 0.89;  // 向下滚缩小（跨度变大），向上滚放大
+      var nspan = Math.max(minSpan, Math.min(100, span * factor));
+      var anchor = s + span * anchorRatio;
+      var ns = Math.max(0, Math.min(100 - nspan, anchor - nspan * anchorRatio));
+      DETAIL_CHART.dispatchAction({type:'dataZoom', start:ns, end:ns + nspan});
+    }
+    function pointerRatio(){
+      var rect = el.getBoundingClientRect();
+      return Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(rect.width, 1)));
+    }
+
+    // 捏合缩放（ctrlKey wheel）：保持指针位置不变
     if(e.ctrlKey || e.metaKey){
       if(Math.abs(dy) < 0.5 && Math.abs(dx) < 0.5) return;
       e.preventDefault();
       e.stopPropagation();
-      var factor = dy > 0 ? 1.12 : 0.89;
-      var nspan = Math.max(minSpan, Math.min(100, span * factor));
-      var center = (s + en) / 2;
-      var ns = Math.max(0, Math.min(100 - nspan, center - nspan / 2));
-      DETAIL_CHART.dispatchAction({type:'dataZoom', start:ns, end:ns + nspan});
+      zoomBy(dy, pointerRatio());
       return;
     }
 
-    // 平移：取主导轴的位移，按手指移动距离等比换算窗口百分比
+    // 鼠标滚轮缩放：纵向为主且无横向位移时缩放
+    if(Math.abs(dy) > Math.abs(dx) && Math.abs(dy) >= 1){
+      e.preventDefault();
+      e.stopPropagation();
+      zoomBy(dy, pointerRatio());
+      return;
+    }
+
+    // 平移：横向主导（触摸板双指左右滑），按手指移动距离等比换算窗口百分比
     var delta = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
     if(Math.abs(delta) < 1) return;
     if(span >= 99.999) return; // 已全量显示，留给页面默认滚动
@@ -471,8 +500,8 @@ function enableDetailTrackpadPan(){
 function renderDetailKline(k, item){
   if(!DETAIL_CHART){ DETAIL_CHART = echarts.init(document.getElementById('detailChart'), 'quantV5'); }
   var ohlc = k.dates.map(function(_, i){ return [k.open[i], k.close[i], k.low[i], k.high[i]]; });
-  var up = '#c0392b', down = '#1e8e5a';
-  var axisColor = '#86909c', lineColor = '#e5e6eb', splitColor = '#f0f1f2';
+  var up = '#ff4d5e', down = '#14c38e';
+  var axisColor = '#86909c', lineColor = '#2a3a54', splitColor = '#1e2b40';
   var volData = (k.volume || []).map(function(v, i){
     return { value: v, itemStyle: { color: k.close[i] >= k.open[i] ? up : down } };
   });
@@ -524,14 +553,14 @@ function renderDetailKline(k, item){
     animation: false,
     axisPointer: {
       link: [{ xAxisIndex: 'all' }],
-      label: { backgroundColor: '#6e7079' }
+      label: { backgroundColor: '#2a3a54' }
     },
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'cross', lineStyle: { color: '#9aa4b2', type: 'dashed' } },
       formatter: function(ps){ return klineTooltip(ps, k); }
     },
-    legend: { data: ['K线', 'MA260', 'MA20'], top: 0, textStyle: { color: '#4e5969' } },
+    legend: { data: ['K线', 'MA260', 'MA20'], top: 0, textStyle: { color: '#93a4bd' } },
     grid: grids,
     xAxis: xAxis,
     yAxis: yAxis,
@@ -539,8 +568,8 @@ function renderDetailKline(k, item){
       { type: 'inside', xAxisIndex: [0, 1, 2], start: 0, end: 100, minValueSpan: 10,
         zoomOnMouseWheel: false, moveOnMouseWheel: false },
       { type: 'slider', xAxisIndex: [0, 1, 2], height: 18, bottom: 10, start: 0, end: 100,
-        borderColor: '#e5e6eb', fillerColor: 'rgba(59,130,246,.14)',
-        handleStyle: { color: '#3b82f6' }, textStyle: { color: '#86909c', fontSize: 10 } }
+        borderColor: '#2a3a54', fillerColor: 'rgba(56,189,248,.14)',
+        handleStyle: { color: '#38bdf8' }, textStyle: { color: '#93a4bd', fontSize: 10 } }
     ],
     series: [
       {
@@ -549,13 +578,13 @@ function renderDetailKline(k, item){
       },
       {
         name: 'MA260', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: k.ma260, showSymbol: false,
-        lineStyle: { width: 1.6, type: 'dashed', color: '#5470c6' },
-        itemStyle: { color: '#5470c6' }
+        lineStyle: { width: 1.6, type: 'dashed', color: '#38bdf8' },
+        itemStyle: { color: '#38bdf8' }
       },
       {
         name: 'MA20', type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: k.ma20, showSymbol: false,
-        lineStyle: { width: 1.2, color: '#e6a23c' },
-        itemStyle: { color: '#e6a23c' }
+        lineStyle: { width: 1.2, color: '#f5b942' },
+        itemStyle: { color: '#f5b942' }
       },
       {
         name: '成交量', type: 'bar', xAxisIndex: 1, yAxisIndex: 1, data: volData,
@@ -563,17 +592,17 @@ function renderDetailKline(k, item){
       },
       {
         name: 'DIF', type: 'line', xAxisIndex: 2, yAxisIndex: 2, data: k.dif || [], showSymbol: false,
-        lineStyle: { width: 1.1, color: '#1d2129' }, itemStyle: { color: '#1d2129' }
+        lineStyle: { width: 1.1, color: '#f5b942' }, itemStyle: { color: '#f5b942' }
       },
       {
         name: 'DEA', type: 'line', xAxisIndex: 2, yAxisIndex: 2, data: k.dea || [], showSymbol: false,
-        lineStyle: { width: 1.1, color: '#d97706' }, itemStyle: { color: '#d97706' }
+        lineStyle: { width: 1.1, color: '#38bdf8' }, itemStyle: { color: '#38bdf8' }
       },
       {
         name: 'MACD', type: 'bar', xAxisIndex: 2, yAxisIndex: 2, data: macdData,
         barMaxWidth: 8,
         markLine: { silent: true, symbol: 'none', label: { show: false },
-          lineStyle: { color: '#d9dde3', width: 1, type: 'solid' }, data: [{ yAxis: 0 }] }
+          lineStyle: { color: '#2a3a54', width: 1, type: 'solid' }, data: [{ yAxis: 0 }] }
       }
     ]
   }, true);
@@ -641,7 +670,7 @@ function showDetail(code){
       : '该标的近全历史未检测到份额折算/合并或现金分红除息缺口。';
   }
   if(item.dividends_skipped && item.dividends_skipped.length){
-    adjHtml += '<br/><span style="color:#a35a00">⚠ 另有 '+item.dividends_skipped.length+' 条分红记录与除息日价格不符（当日未出现对应除权缺口，按行情不做扣减，避免制造假跳空）：'+
+    adjHtml += '<br/><span style="color:#f2c464">⚠ 另有 '+item.dividends_skipped.length+' 条分红记录与除息日价格不符（当日未出现对应除权缺口，按行情不做扣减，避免制造假跳空）：'+
       item.dividends_skipped.map(function(d){ return d.date+' 每份 '+d.per_share+' 元'; }).join('、')+'。</span>';
   }
   document.getElementById('detailSplits').innerHTML = adjHtml;

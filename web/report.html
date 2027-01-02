@@ -390,7 +390,7 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   <div class="share-modal" role="dialog" aria-label="分享区间报告">
     <div class="share-hd"><span id="shareTitle">分享区间报告</span><button class="share-x" id="shareClose" aria-label="关闭">✕</button></div>
     <div class="share-body">
-      <canvas class="share-poster" id="posterCanvas" width="750" height="1120"></canvas>
+      <canvas class="share-poster" id="posterCanvas" width="750" height="2420"></canvas>
       <div class="share-side">
         <div class="share-row">
           <button class="share-plat wx" id="shareWechat">微信分享</button>
@@ -1064,11 +1064,52 @@ function roundRect(ctx, x, y, w, h, r){
   ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r);
   ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
+function posterPlain(s){
+  return String(s == null ? "" : s).replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ").replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+}
+function posterFit(ctx, s, maxW, font){
+  ctx.font = font; s = String(s == null ? "" : s);
+  var out = s;
+  while(ctx.measureText(out).width > maxW && out.length > 1) out = out.slice(0, -1);
+  return out === s ? out : out.slice(0, -1) + "…";
+}
+function posterWrap(ctx, s, maxW, font, maxLines){
+  ctx.font = font; s = posterPlain(s);
+  var lines = [], cur = "";
+  for(var i = 0; i < s.length; i++){
+    var t = cur + s[i];
+    if(ctx.measureText(t).width > maxW && cur){
+      if(lines.length === maxLines - 1){
+        lines.push(posterFit(ctx, t.slice(0, -1) + "…", maxW, font));
+        return lines;
+      }
+      lines.push(cur); cur = s[i];
+    } else cur = t;
+  }
+  if(cur) lines.push(cur);
+  return lines.slice(0, maxLines);
+}
 function drawPoster(d){
   var cv = document.getElementById("posterCanvas"), ctx = cv.getContext("2d");
   var W = cv.width, H = cv.height;
   var S = '-apple-system,"PingFang SC","Microsoft YaHei",sans-serif', M = 'Menlo,Consolas,monospace';
   var col = function(v){ return v == null ? "#93a4bd" : (v > 0 ? "#ff4d5e" : (v < 0 ? "#14c38e" : "#93a4bd")); };
+  var yi = function(v){ return v == null ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(1) + "亿"; };
+  var box = function(x, y, w, h, bg){
+    roundRect(ctx, x, y, w, h, 7); ctx.fillStyle = bg || "#0e1522"; ctx.fill();
+    ctx.strokeStyle = "#1e2b40"; ctx.lineWidth = 1; ctx.stroke();
+  };
+  var sec = function(y, title, note){
+    ctx.fillStyle = "#f5b942"; ctx.fillRect(44, y - 16, 4, 18);
+    ctx.fillStyle = "#e7eef9"; ctx.font = "700 19px " + S; ctx.fillText(title, 58, y);
+    if(note){
+      ctx.font = "12px " + S; ctx.textAlign = "right";
+      ctx.fillStyle = "#62748f"; ctx.fillText(posterFit(ctx, note, 340, "12px " + S), W - 44, y);
+      ctx.textAlign = "left";
+    }
+    return y + 18;
+  };
   ctx.fillStyle = "#070b12"; ctx.fillRect(0, 0, W, H);
   var g1 = ctx.createRadialGradient(110, 50, 10, 110, 50, 420);
   g1.addColorStop(0, "rgba(56,189,248,.16)"); g1.addColorStop(1, "rgba(56,189,248,0)");
@@ -1088,64 +1129,190 @@ function drawPoster(d){
   ctx.fillStyle = "#93a4bd"; ctx.font = "16px " + M;
   ctx.textAlign = "right"; ctx.fillText("截至 " + (d.as_of || "—"), W - 44, 139); ctx.textAlign = "left";
 
-  var k = d.kpi || {}, f = d.flows || {};
+  var k = d.kpi || {}, f = d.flows || {}, fl = f.main_label || "主力";
   var cards = [
     ["平均涨跌幅", pctT(k.mean), "中位数 " + pctT(k.median), k.mean],
     ["上涨占比", k.up_ratio != null ? (k.up_ratio * 100).toFixed(1) + "%" : "—", "涨 " + k.up + " / 跌 " + k.down + " · " + k.valid + " 只有效", k.up_ratio],
-    ["创新高 / 新低", k.new_high + " / " + k.new_low, "创 " + d.days + " 日极值", null],
-    [(f.main_label || "主力") + "净流入", f.pool_main_yi != null ? (f.pool_main_yi >= 0 ? "+" : "") + f.pool_main_yi.toFixed(1) + "亿" : "—", "观察池合计 · " + (f.source === "sina" ? "新浪财经" : "东方财富"), f.pool_main_yi]
+    ["创新高 / 新低", k.new_high + " / " + k.new_low, "年线上方 " + k.above_ma260 + " / " + k.valid + " · 命中 " + (d.hits || []).length, null],
+    [fl + "净流入", yi(f.pool_main_yi), "观察池合计 · " + (f.source === "sina" ? "新浪财经" : "东方财富"), f.pool_main_yi]
   ];
-  var y0 = 176, cw = 322, ch = 142, gap = 18;
+  var cw = 322, ch = 134, gap = 18, y = 168;
   cards.forEach(function(c, i){
-    var x = 44 + (i % 2) * (cw + gap), y = y0 + Math.floor(i / 2) * (ch + gap);
-    roundRect(ctx, x, y, cw, ch, 10); ctx.fillStyle = "#0e1522"; ctx.fill();
-    ctx.strokeStyle = "#1e2b40"; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = "#93a4bd"; ctx.font = "16px " + S; ctx.fillText(c[0], x + 20, y + 34);
-    ctx.fillStyle = col(c[3]); ctx.font = "700 40px " + M; ctx.fillText(c[1], x + 20, y + 88);
-    ctx.fillStyle = "#62748f"; ctx.font = "14px " + S; ctx.fillText(c[2], x + 20, y + 120);
+    var x = 44 + (i % 2) * (cw + gap), yy = y + Math.floor(i / 2) * (ch + gap);
+    box(x, yy, cw, ch);
+    ctx.fillStyle = "#93a4bd"; ctx.font = "15px " + S; ctx.fillText(c[0], x + 20, yy + 32);
+    ctx.fillStyle = col(c[3]); ctx.font = "700 38px " + M; ctx.fillText(c[1], x + 20, yy + 84);
+    ctx.fillStyle = "#62748f"; ctx.font = "13px " + S;
+    ctx.fillText(posterFit(ctx, c[2], cw - 40, "13px " + S), x + 20, yy + 114);
   });
+  y += 2 * ch + gap + 32;
 
-  y0 = 176 + 2 * ch + gap + 28;
-  ctx.fillStyle = "#f5b942"; ctx.fillRect(44, y0 - 18, 4, 18);
-  ctx.fillStyle = "#e7eef9"; ctx.font = "700 20px " + S; ctx.fillText("主要指数", 58, y0);
-  var ix = (d.indices || []).slice(0, 5);
-  ix.forEach(function(o, i){
-    var yy = y0 + 26 + i * 44;
-    roundRect(ctx, 44, yy, W - 88, 38, 6); ctx.fillStyle = "#0e1522"; ctx.fill();
-    ctx.fillStyle = "#e7eef9"; ctx.font = "16px " + S; ctx.fillText(o.name, 62, yy + 25);
-    ctx.fillStyle = "#93a4bd"; ctx.font = "15px " + M;
-    ctx.textAlign = "right"; ctx.fillText(o.close != null ? o.close.toFixed(2) : "—", W - 185, yy + 25);
-    ctx.fillStyle = col(o.ret); ctx.font = "700 17px " + M;
-    ctx.fillText(pctT(o.ret), W - 62, yy + 25); ctx.textAlign = "left";
+  // 市场研判
+  var mj = d.market_judge || {}, hj = d.heat_judge || {}, ins = d.insight || {};
+  y = sec(y, "市场研判", mj.regime || hj.regime || "");
+  box(44, y, W - 88, 132, "#111b2b");
+  var lines = posterWrap(ctx, mj.verdict || hj.verdict || "", W - 132, "14.5px " + S, 3);
+  lines.forEach(function(ln, i){
+    ctx.fillStyle = "#c9d6e8"; ctx.font = "14.5px " + S; ctx.fillText(ln, 62, y + 30 + i * 24);
   });
+  if(ins.mainline){
+    var ml = posterWrap(ctx, "主线：" + ins.mainline, W - 132, "13px " + S, 1);
+    ctx.fillStyle = "#f5b942"; ctx.font = "13px " + S; ctx.fillText(ml[0] || "", 62, y + 112);
+  }
+  y += 150;
 
-  y0 = y0 + 26 + ix.length * 44 + 24;
-  if(d.groups && d.groups.length){
-    ctx.fillStyle = "#f5b942"; ctx.fillRect(44, y0 - 18, 4, 18);
-    ctx.fillStyle = "#e7eef9"; ctx.font = "700 20px " + S; ctx.fillText("板块涨跌幅前三", 58, y0);
-    var gs = d.groups.slice(0, 3), gx = 44, gy = y0 + 20;
-    gs.forEach(function(g){
-      var txt = g.group + "  " + pctT(g.mean);
-      ctx.font = "600 16px " + S; var tw = ctx.measureText(txt).width + 28;
-      if(gx + tw > W - 44){ gx = 44; gy += 42; }
-      roundRect(ctx, gx, gy, tw, 34, 6); ctx.fillStyle = "#0e1522"; ctx.fill();
-      ctx.strokeStyle = "#2a3a54"; ctx.stroke();
-      ctx.fillStyle = col(g.mean); ctx.fillText(txt, gx + 14, gy + 23);
-      gx += tw + 12;
+  // 主要指数
+  var ix = d.indices || [];
+  if(ix.length){
+    y = sec(y, "主要指数", (ix.length) + " 个 · 两市成交 " + (d.turnover_total_yi != null ? d.turnover_total_yi.toFixed(0) + " 亿" : "—"));
+    ix.slice(0, 8).forEach(function(o, i){
+      var yy = y + i * 35;
+      box(44, yy, W - 88, 31);
+      ctx.fillStyle = "#e7eef9"; ctx.font = "14px " + S;
+      ctx.fillText(posterFit(ctx, o.name, 190, "14px " + S), 60, yy + 21);
+      ctx.fillStyle = "#93a4bd"; ctx.font = "13px " + M; ctx.textAlign = "right";
+      ctx.fillText(o.close != null ? o.close.toFixed(2) : "—", W - 165, yy + 21);
+      ctx.fillStyle = col(o.ret); ctx.font = "700 15px " + M;
+      ctx.fillText(pctT(o.ret), W - 60, yy + 21); ctx.textAlign = "left";
     });
+    y += ix.slice(0, 8).length * 35 + 22;
   }
 
-  var qy = H - 214;
-  roundRect(ctx, 44, qy, W - 88, 170, 10); ctx.fillStyle = "#111b2b"; ctx.fill();
+  // 板块表现
+  var gs = d.groups || [];
+  if(gs.length){
+    y = sec(y, "板块涨跌幅与" + fl + "资金", "均值 / 净流入");
+    var sorted = gs.slice().sort(function(a, b){ return (b.mean == null ? -9 : b.mean) - (a.mean == null ? -9 : a.mean); });
+    sorted.forEach(function(g, i){
+      var yy = y + i * 30;
+      box(44, yy, W - 88, 26);
+      ctx.fillStyle = "#e7eef9"; ctx.font = "13.5px " + S; ctx.fillText(g.group, 60, yy + 18);
+      ctx.fillStyle = "#62748f"; ctx.font = "12px " + S; ctx.fillText(g.up + "涨/" + g.down + "跌", 152, yy + 18);
+      ctx.fillStyle = col(g.mean); ctx.font = "700 14px " + M; ctx.textAlign = "right";
+      ctx.fillText(pctT(g.mean), W - 205, yy + 18);
+      ctx.fillStyle = col(g.flow_main_yi); ctx.font = "13px " + M;
+      ctx.fillText(yi(g.flow_main_yi), W - 60, yy + 18); ctx.textAlign = "left";
+    });
+    y += sorted.length * 30 + 22;
+  }
+
+  // 双列：资金流入/流出 TOP5
+  var colW = 324, colGap = 14, x2 = 44 + colW + colGap;
+  y = sec(y, fl + "资金动向", "净流入 / 净流出前 5");
+  [["净流入 TOP5", f.top_in || []], ["净流出 TOP5", (f.top_out || []).slice().reverse()]].forEach(function(pair, ci){
+    var xx = ci ? x2 : 44;
+    box(xx, y, colW, 26, "#162234");
+    ctx.fillStyle = "#f5b942"; ctx.font = "700 13px " + S; ctx.fillText(pair[0], xx + 12, y + 18);
+    pair[1].slice(0, 5).forEach(function(o, i){
+      var yy = y + 30 + i * 30;
+      box(xx, yy, colW, 26);
+      ctx.fillStyle = "#e7eef9"; ctx.font = "13px " + S;
+      ctx.fillText(posterFit(ctx, o.name, 178, "13px " + S), xx + 12, yy + 18);
+      ctx.fillStyle = col(o.main_yi); ctx.font = "700 13px " + M; ctx.textAlign = "right";
+      ctx.fillText(yi(o.main_yi), xx + colW - 12, yy + 18); ctx.textAlign = "left";
+    });
+  });
+  y += 30 + 5 * 30 + 22;
+
+  // 双列：ETF 涨幅榜 / 跌幅榜
+  var tiles = (d.tiles || []).filter(function(t){ return t.ret != null; });
+  var upTop = tiles.slice().sort(function(a, b){ return b.ret - a.ret; }).slice(0, 5);
+  var dnTop = tiles.slice().sort(function(a, b){ return a.ret - b.ret; }).slice(0, 5);
+  y = sec(y, "ETF 涨跌榜", "观察池极值");
+  [["涨幅 TOP5", upTop], ["跌幅 TOP5", dnTop]].forEach(function(pair, ci){
+    var xx = ci ? x2 : 44;
+    box(xx, y, colW, 26, "#162234");
+    ctx.fillStyle = ci ? "#4ee0b2" : "#ff8592"; ctx.font = "700 13px " + S;
+    ctx.fillText(pair[0], xx + 12, y + 18);
+    pair[1].forEach(function(o, i){
+      var yy = y + 30 + i * 30;
+      box(xx, yy, colW, 26);
+      ctx.fillStyle = "#e7eef9"; ctx.font = "13px " + S;
+      ctx.fillText(posterFit(ctx, o.name, 178, "13px " + S), xx + 12, yy + 18);
+      ctx.fillStyle = col(o.ret); ctx.font = "700 13px " + M; ctx.textAlign = "right";
+      ctx.fillText(pctT(o.ret), xx + colW - 12, yy + 18); ctx.textAlign = "left";
+    });
+  });
+  y += 30 + 5 * 30 + 22;
+
+  // 成交额 TOP5
+  var at = d.amount_top || [];
+  if(at.length){
+    y = sec(y, "成交额 TOP5", d.amount_metric || "");
+    at.slice(0, 5).forEach(function(o, i){
+      var yy = y + i * 30;
+      box(44, yy, W - 88, 26);
+      ctx.fillStyle = "#62748f"; ctx.font = "12px " + M; ctx.fillText(String(i + 1).padStart(2, "0"), 60, yy + 18);
+      ctx.fillStyle = "#e7eef9"; ctx.font = "13px " + S;
+      ctx.fillText(posterFit(ctx, o.name, 230, "13px " + S), 92, yy + 18);
+      ctx.fillStyle = "#93a4bd"; ctx.font = "13px " + M; ctx.textAlign = "right";
+      ctx.fillText((o.amount / 1e8).toFixed(1) + "亿", W - 175, yy + 18);
+      ctx.fillStyle = col(o.ret); ctx.font = "700 13px " + M;
+      ctx.fillText(pctT(o.ret), W - 60, yy + 18); ctx.textAlign = "left";
+    });
+    y += 5 * 30 + 22;
+  }
+
+  // 广度走势 + 风格轮动
+  var bt = d.breadth_trend || {}, st = d.style || {};
+  y = sec(y, "市场广度与风格", "近 " + (bt.dates || []).length + " 日上涨占比");
+  box(44, y, W - 88, 146, "#111b2b");
+  var dates = bt.dates || [], vals = bt.up_ratio || [];
+  if(dates.length > 1){
+    var x0 = 64, x1 = W - 64, y0 = y + 16, y1 = y + 104;
+    var px = function(i){ return x0 + (x1 - x0) * i / (dates.length - 1); };
+    var py = function(v){ return y1 - (y1 - y0) * Math.max(0, Math.min(1, (v - 0.1) / 0.8)); };
+    [0.3, 0.5, 0.7].forEach(function(g){
+      ctx.strokeStyle = "#223049"; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(x0, py(g)); ctx.lineTo(x1, py(g)); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = "#62748f"; ctx.font = "10px " + M;
+      ctx.fillText((g * 100) + "%", 44, py(g) + 3);
+    });
+    var pts = vals.map(function(v, i){ return px(i) + "," + py(v); }).join(" ");
+    ctx.strokeStyle = "#f5b942"; ctx.lineWidth = 2;
+    ctx.beginPath(); vals.forEach(function(v, i){ if(i === 0) ctx.moveTo(px(i), py(v)); else ctx.lineTo(px(i), py(v)); }); ctx.stroke();
+    vals.forEach(function(v, i){
+      ctx.fillStyle = v >= 0.5 ? "#ff4d5e" : "#14c38e";
+      ctx.beginPath(); ctx.arc(px(i), py(v), 3, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.fillStyle = "#62748f"; ctx.font = "10px " + M;
+    ctx.fillText(dates[0].slice(5), x0, y + 122);
+    ctx.textAlign = "right"; ctx.fillText(dates[dates.length - 1].slice(5), x1, y + 122); ctx.textAlign = "left";
+  }
+  var vg = st.val_growth || {}, ls = st.large_small || {};
+  var styleTxt = "风格：" + (vg.cur_tone || "—") + " ｜ 中期：" + (vg.mid_tone || "—")
+    + (ls.cur_tone ? " ｜ " + ls.cur_tone : "");
+  ctx.fillStyle = "#93a4bd"; ctx.font = "12px " + S;
+  ctx.fillText(posterFit(ctx, styleTxt, W - 124, "12px " + S), 62, y + 138);
+  y += 164;
+
+  // 年线信号命中
+  var hits = d.hits || [];
+  if(hits.length){
+    y = sec(y, "年线信号命中", hits.length + " 只 ETF");
+    hits.slice(0, 6).forEach(function(o, i){
+      var ci = i % 2, yy = y + Math.floor(i / 2) * 30;
+      var xx = ci ? x2 : 44;
+      box(xx, yy, colW, 26);
+      ctx.fillStyle = "#e7eef9"; ctx.font = "12.5px " + S;
+      ctx.fillText(posterFit(ctx, o.name, 166, "12.5px " + S), xx + 12, yy + 18);
+      ctx.fillStyle = "#f5b942"; ctx.font = "11.5px " + S; ctx.textAlign = "right";
+      ctx.fillText(posterFit(ctx, o.status_label, 100, "11.5px " + S), xx + colW - 12, yy + 18); ctx.textAlign = "left";
+    });
+    y += Math.ceil(Math.min(6, hits.length) / 2) * 30 + 20;
+  }
+
+  var qy = Math.max(y, H - 160);
+  roundRect(ctx, 44, qy, W - 88, 124, 10); ctx.fillStyle = "#111b2b"; ctx.fill();
   ctx.strokeStyle = "#2a3a54"; ctx.lineWidth = 1; ctx.stroke();
-  ctx.fillStyle = "#f5b942"; ctx.fillRect(66, qy + 24, 4, 24);
-  ctx.fillStyle = "#e7eef9"; ctx.font = "700 20px " + S; ctx.fillText("ETF量化 · 区间涨跌报告", 82, qy + 44);
-  ctx.fillStyle = "#93a4bd"; ctx.font = "15px " + S;
-  ctx.fillText("涨跌家数 · 资金流向 · 板块热力 · 市场研判", 66, qy + 84);
-  ctx.fillStyle = "#62748f"; ctx.font = "14px " + M;
-  ctx.fillText("数据截至 " + (d.as_of || "—"), 66, qy + 112);
-  ctx.fillStyle = "#38bdf8"; ctx.font = "14px " + S;
-  ctx.fillText("离线图片 · 无需联网即可查看", 66, qy + 142);
+  ctx.fillStyle = "#f5b942"; ctx.fillRect(66, qy + 20, 4, 24);
+  ctx.fillStyle = "#e7eef9"; ctx.font = "700 19px " + S; ctx.fillText("ETF量化 · 区间涨跌报告", 82, qy + 40);
+  ctx.fillStyle = "#93a4bd"; ctx.font = "14px " + S;
+  ctx.fillText("涨跌家数 · 资金流向 · 板块热力 · 市场研判", 66, qy + 74);
+  ctx.fillStyle = "#62748f"; ctx.font = "13px " + M;
+  ctx.fillText("数据截至 " + (d.as_of || "—"), 66, qy + 100);
+  ctx.fillStyle = "#38bdf8"; ctx.font = "13px " + S; ctx.textAlign = "right";
+  ctx.fillText("离线图片 · 无需联网即可查看", W - 66, qy + 100); ctx.textAlign = "left";
 }
 function refreshShare(){
   if(!state.data) return;

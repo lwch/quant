@@ -340,7 +340,7 @@ def generate_report(results: dict, meta: dict, signals: dict | None = None,
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ETF 量化交易系统 · 回测报告</title>
-<script src="../web/echarts.min.js"></script>
+<script src="../web/js/echarts.min.js"></script>
 <script>if(typeof echarts==='undefined'){document.write('<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"><\\/script>');}</script>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1d2129;--muted:#86909c;--line:#e5e6eb;--up:#c0392b;--down:#1e8e5a;--accent:#2c5282}

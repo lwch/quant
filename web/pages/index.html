@@ -6,6 +6,7 @@
 <title>ETF 量化交易系统 · Web 回测</title>
 <meta name="theme-color" content="#070b12">
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/header.css">
 <link rel="icon" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -34,24 +35,7 @@ if (typeof echarts !== 'undefined') {
 body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.55;font-size:14px;
   background-image:radial-gradient(circle at 12% 0%,rgba(56,189,248,.06),transparent 42%),
                    radial-gradient(circle at 88% 2%,rgba(245,185,66,.05),transparent 38%)}
-/* 顶部固定标题栏（三页统一） */
-header{position:sticky;top:0;z-index:30;background:rgba(7,11,18,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-.hd{max-width:1480px;margin:0 auto;padding:10px 20px;min-height:56px;display:flex;align-items:center;justify-content:space-between;gap:12px 16px}
-.brand{display:flex;align-items:center;gap:10px;min-width:0}
-.logo{width:34px;height:34px;border:1px solid rgba(120,155,200,.32);border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,rgba(30,45,68,.8),rgba(14,22,38,.92));box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 0 12px rgba(56,189,248,.06);flex:none}
-.logo svg{width:22px;height:22px;display:block}
-.ico{width:17px;height:17px;flex:none;display:block}
-.brand h1{font-size:16px;font-weight:700;margin:0;letter-spacing:.5px;white-space:nowrap}
-.brand .sub{font-size:11px;color:var(--dim);letter-spacing:1.2px;font-family:var(--mono);margin-top:1px}
-.hd-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.hd-pill{display:inline-block;height:28px;line-height:26px;max-width:280px;overflow:hidden;text-overflow:ellipsis;padding:0 10px;border:1px solid var(--line2);border-radius:6px;background:var(--card);font-size:11px;color:var(--muted);white-space:nowrap;vertical-align:middle}
-.hd-pill .dot{display:inline-block;margin-right:5px;vertical-align:-1px}
-.hd-pill b{color:var(--ink);font-family:var(--mono);font-weight:600}
-a.nav{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border:1px solid var(--line2);border-radius:6px;background:var(--card);color:var(--accent2);font-size:12px;text-decoration:none;white-space:nowrap}
-a.nav:hover{border-color:var(--accent2)}
-a.nav.on{border-color:var(--accent);background:rgba(245,185,66,.12);color:var(--accent)}
-.nav-group{display:flex;align-items:center;gap:8px}
-.dot{width:7px;height:7px;border-radius:50%;background:var(--dim)}
+/* 顶部标题栏样式与图标已抽至 /header.css、/header.js */
 .layout{display:grid;grid-template-columns:330px 1fr;gap:18px;padding:18px 24px 50px;max-width:1600px;margin:0 auto}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;position:sticky;top:74px;align-self:start;max-height:calc(100vh - 92px);overflow:auto}
 .panel h2{font-size:15px;margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid var(--line)}
@@ -147,38 +131,8 @@ a.nav.on{border-color:var(--accent);background:rgba(245,185,66,.12);color:var(--
 </style>
 </head>
 <body>
-<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
-<!-- Icons8 Flat Color Icons (MIT License, https://icons8.com/icons/set/flat-color) -->
-<symbol id="ic-kline" viewBox="0 0 48 48">
-  <path fill="#546E7A" d="M38 4h2v20h-2zM15 7h2v17h-2zM8 27h2v17H8zm20-8h2v22h-2z"/>
-  <path fill="#4CAF50" d="M36 7h6c1.1 0 2 .9 2 2v10c0 1.1-.9 2-2 2h-6c-1.1 0-2-.9-2-2V9c0-1.1.9-2 2-2m-23 3h6c1.1 0 2 .9 2 2v7c0 1.1-.9 2-2 2h-6c-1.1 0-2-.9-2-2v-7c0-1.1.9-2 2-2"/>
-  <path fill="#F44336" d="M6 30h6c1.1 0 2 .9 2 2v7c0 1.1-.9 2-2 2H6c-1.1 0-2-.9-2-2v-7c0-1.1.9-2 2-2m20-8h6c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2h-6c-1.1 0-2-.9-2-2V24c0-1.1.9-2 2-2"/>
-</symbol>
-<symbol id="ic-radar" viewBox="0 0 48 48">
-  <path fill="#CFD8DC" d="M38.4 13L24.1 6.4L4.6 12.1l8.8 13.2l-2.2 15.1h22.7l6.6-13.3zm-6.3 24.5H14.7l1.8-12.9l-7.1-10.7l14.5-4.3L35.6 15l1.8 11.7z"/>
-  <g fill="#00BCD4"><circle cx="24" cy="8" r="4"/><circle cx="37" cy="14" r="4"/><circle cx="39" cy="27" r="4"/><circle cx="7" cy="13" r="4"/><circle cx="13" cy="39" r="4"/><circle cx="15" cy="25" r="4"/><circle cx="33" cy="39" r="4"/></g>
-</symbol>
-<symbol id="ic-report" viewBox="0 0 48 48">
-  <path fill="#00BCD4" d="M37 18h6v24h-6zm-8 8h6v16h-6zm-8-4h6v20h-6zm-8 10h6v10h-6zm-8-4h6v14H5z"/>
-  <g fill="#3F51B5"><circle cx="8" cy="16" r="3"/><circle cx="16" cy="18" r="3"/><circle cx="24" cy="11" r="3"/><circle cx="32" cy="13" r="3"/><circle cx="40" cy="9" r="3"/><path d="m39.1 7.2l-7.3 3.7l-8.3-2.1l-8 7l-7-1.7l-1 3.8l9 2.3l8-7l7.7 1.9l8.7-4.3z"/></g>
-</symbol>
-</svg>
-<header>
-  <div class="hd">
-    <div class="brand">
-      <div class="logo"><svg viewBox="0 0 24 24"><use href="#ic-kline"/></svg></div>
-      <div><h1>ETF 量化交易系统</h1><div class="sub">ETF QUANT BACKTEST · 本地引擎</div></div>
-    </div>
-    <div class="hd-right">
-      <span class="hd-pill" id="headerTag">行业 ETF 轮动</span>
-      <div class="nav-group">
-        <a class="nav on" href="/"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-kline"/></svg>回测系统</a>
-        <a class="nav" href="/bull"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-radar"/></svg>牛市雷达</a>
-        <a class="nav" href="/report"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-report"/></svg>区间报告</a>
-      </div>
-    </div>
-  </div>
-</header>
+<script>window.HEADER={title:'ETF 量化交易系统',sub:'ETF QUANT BACKTEST · 本地引擎',icon:'ic-kline',pill:'<span class="hd-pill" id="headerTag">行业 ETF 轮动</span>'};</script>
+<script src="/header.js"></script>
 
 <div class="layout">
   <!-- 配置面板 -->
@@ -251,76 +205,6 @@ a.nav.on{border-color:var(--accent);background:rgba(245,185,66,.12);color:var(--
       </h2>
       <div id="chartCompare" class="chart" style="height:440px"></div>
       <div class="muted" id="compareFoot" style="margin-top:6px"></div>
-    </div>
-    <div class="card" id="wechatCard">
-      <h2>📱 微信推送配置 <span id="wechatStatus" class="muted"></span></h2>
-      <div class="two-col" style="grid-template-columns:220px 1fr;align-items:end">
-        <div class="field" style="margin-bottom:0">
-          <label>推送通道</label>
-          <select id="wxChannel">
-            <option value="wecom_bot">企业微信群机器人</option>
-            <option value="serverchan">Server酱（个人微信）</option>
-            <option value="pushplus_direct">PushPlus（一对一/好友）</option>
-            <option value="pushplus">PushPlus（一对多/群组）</option>
-            <option value="custom">自定义 Webhook</option>
-          </select>
-        </div>
-        <div class="field" style="margin-bottom:0">
-          <label id="wxTargetLabel">Webhook 地址</label>
-          <input type="password" id="wxTarget" autocomplete="off" spellcheck="false">
-        </div>
-      </div>
-      <div class="field" id="wxExtraRow" style="margin-top:10px;margin-bottom:0;display:none">
-        <label id="wxExtraLabel">群组编码（一对多）</label>
-        <input type="text" id="wxExtra" autocomplete="off" spellcheck="false">
-      </div>
-      <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:12px 0 6px">
-        <input type="checkbox" id="wxEnabled"> 启用微信推送（允许向所选通道发送消息）
-      </label>
-      <div class="muted" id="wxHint" style="margin-bottom:10px"></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn" id="wxSave" style="width:auto;padding:8px 16px;margin:0">💾 保存配置</button>
-        <button class="btn ghost" id="wxTest" style="width:auto;padding:8px 16px;margin:0">发送测试消息</button>
-        <button class="btn ghost" id="wxSend" style="width:auto;padding:8px 16px;margin:0">立即推送今日信号</button>
-        <button class="btn ghost" id="wxClear" style="width:auto;padding:8px 16px;margin:0;border-color:var(--muted);color:var(--muted)">清除凭据</button>
-      </div>
-      <div id="wxResult" class="muted" style="margin-top:10px"></div>
-      <div class="muted" style="margin-top:8px;line-height:1.6">
-        凭据仅保存在本机 <code id="wxConfigFile">data/wechat_config.json</code>（权限 0600，不入 Git；Docker 部署时保存在持久化卷中），页面只显示脱敏值；留空保存即保持原凭据不变。
-        每日发送时间由下方「⏰ 每日定时推送」卡片控制，由本 Web 服务内置调度器执行。
-      </div>
-    </div>
-    <div class="card" id="schedCard">
-      <h2>⏰ 每日定时推送 <span id="schedStatus" class="muted"></span></h2>
-      <div class="two-col" style="grid-template-columns:220px 1fr;align-items:end">
-        <div class="field" style="margin-bottom:0">
-          <label>每日发送时间</label>
-          <input type="time" id="schedTime" value="18:00">
-        </div>
-        <div class="field" style="margin-bottom:0">
-          <label>下次自动执行（服务本地时间）</label>
-          <div id="schedNext" class="muted" style="padding:9px 0">—</div>
-        </div>
-      </div>
-      <div style="display:flex;gap:16px;flex-wrap:wrap;margin:12px 0 6px;font-size:12px">
-        <label style="display:flex;align-items:center;gap:6px">
-          <input type="checkbox" id="schedEnabled"> 启用内置定时推送
-        </label>
-        <label style="display:flex;align-items:center;gap:6px">
-          <input type="checkbox" id="schedCatchUp"> 当天错过时补发一次（休眠/重启后）
-        </label>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn" id="schedSave" style="width:auto;padding:8px 16px;margin:0">💾 保存定时设置</button>
-        <button class="btn ghost" id="schedRun" style="width:auto;padding:8px 16px;margin:0">▶ 立即执行一次</button>
-      </div>
-      <div id="schedResult" class="muted" style="margin-top:10px"></div>
-      <div id="schedHistory" class="muted" style="margin-top:8px"></div>
-      <div class="muted" style="margin-top:8px;line-height:1.6">
-        由本 Web 服务内置后台线程按设定时间自动生成并推送模拟盘信号，<strong>不依赖 WorkBuddy 定时任务或系统 crontab</strong>；需保持 Web 服务运行（Docker 部署时容器常驻即可）。
-        每天最多自动发送一次；「立即执行一次」用于验证链路，不会影响当天自动触发。配置保存在 <code id="schedConfigFile">data/scheduler_config.json</code>（权限 0600，Docker 下与微信配置同卷持久化）。
-        若电脑休眠错过时间点，勾选「补发」后会在唤醒/重启时补发当天一次，不跨天补发。
-      </div>
     </div>
     <div class="card empty" id="emptyState">
       <div class="icon">📈</div>
@@ -484,209 +368,6 @@ function loadConfig(){
     initKlineTabs();
     if(KLINE_ACTIVE){ loadKline(KLINE_ACTIVE); }
   });
-}
-
-// ---------------- 微信推送配置 ----------------
-var WX_META = {
-  wecom_bot: {field:'webhook_url', label:'企业微信群机器人 Webhook 地址',
-    ph:'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxxxxxxx-xxxx-xxxx',
-    hint:'在群设置 → 群机器人 → 添加机器人后复制 Webhook 地址，可推送到企业微信/微信群。'},
-  serverchan: {field:'send_key', label:'Server酱 SendKey',
-    ph:'SCTxxxxxxxxxxxxxxxx',
-    hint:'在 sct.ftqq.com 登录获取 SendKey，绑定微信后可推送到个人微信服务号。'},
-  pushplus_direct: {field:'pushplus_token', label:'PushPlus 用户/消息 Token',
-    ph:'在 pushplus.plus 登录后查看 Token',
-    hint:'一对一：只填 Token 即可推送给自己；若想推送给指定好友，在下方填好友令牌（在 pushplus.plus「好友消息」中查看，多个用逗号分隔）。需完成实名认证；接口返回成功仅代表受理，最终送达可在 PushPlus 消息流水中查询。'},
-  pushplus: {field:'pushplus_token', label:'PushPlus 用户/消息 Token',
-    ph:'在 pushplus.plus 登录后查看 Token',
-    hint:'一对多：在 pushplus.plus 创建群组并让成员扫码加入，下方填群组编码即可群发；多个群组用逗号分隔逐个发送。需完成实名认证；接口返回成功仅代表受理，最终送达可在 PushPlus 消息流水中查询。'},
-  custom: {field:'custom_url', label:'自定义 Webhook URL',
-    ph:'https://your-webhook.example.com/push',
-    hint:'向该地址 POST JSON：{"title": "...", "content": "..."}，可对接自建微信推送服务。'}
-};
-var WX_CFG = null;
-var WX_DIRTY = false;
-
-function wxMeta(){ return WX_META[document.getElementById('wxChannel').value] || WX_META.wecom_bot; }
-function ppMode(){ return document.getElementById('wxChannel').value; }
-function wxIsPP(ch){ return ch === 'pushplus_direct' || ch === 'pushplus'; }
-function wxSameChannel(ch){
-  if(!WX_CFG || !WX_CFG.channel) return false;
-  return WX_CFG.channel === ch || (wxIsPP(ch) && wxIsPP(WX_CFG.channel));
-}
-function wxExtraField(){
-  var ch = ppMode();
-  return ch === 'pushplus_direct' ? 'pushplus_to' : (ch === 'pushplus' ? 'pushplus_topic' : '');
-}
-function wxRenderForm(){
-  var m = wxMeta();
-  var ch = ppMode();
-  var extraField = wxExtraField();
-  document.getElementById('wxTargetLabel').textContent = m.label;
-  var inp = document.getElementById('wxTarget');
-  var same = wxSameChannel(ch);
-  var configured = same && (wxIsPP(ch) ? WX_CFG.pushplus_configured : WX_CFG.configured);
-  var masked = wxIsPP(ch) ? WX_CFG.pushplus_token_masked : WX_CFG.masked_target;
-  inp.placeholder = configured ? ('已配置：'+masked+'，留空保持不变') : m.ph;
-  document.getElementById('wxExtraRow').style.display = extraField ? '' : 'none';
-  var savedExtra = (same && extraField) ? (WX_CFG[extraField] || '') : '';
-  if(extraField){
-    var isFriend = extraField === 'pushplus_to';
-    document.getElementById('wxExtraLabel').textContent = isFriend ? '好友令牌（可选，留空=发给自己）' : '群组编码（一对多）';
-    document.getElementById('wxExtra').placeholder = savedExtra
-      ? ('已配置'+(isFriend?'好友':'群组')+'：'+savedExtra+'（可修改，留空恢复一对一）')
-      : (isFriend ? '留空=一对一发给自己；填好友令牌可发给指定好友，多个用逗号分隔'
-                  : '填群组编码可群发，多个用逗号分隔逐个发送');
-  }
-  document.getElementById('wxHint').textContent = m.hint;
-  var st = document.getElementById('wechatStatus');
-  if(WX_CFG){
-    var mode = '';
-    if(configured && ch === 'pushplus_direct') mode = savedExtra ? ' · 好友消息' : ' · 一对一';
-    else if(configured && ch === 'pushplus') mode = savedExtra ? ' · 一对多' : ' · 一对一';
-    st.textContent = WX_CFG.enabled ? (configured ? '● 已启用'+mode : '● 已启用（未配置凭据）')
-      : (configured ? '○ 未启用（已配置凭据）'+mode : '○ 未配置');
-  }
-}
-function loadWechatConfig(){
-  fetch('/api/wechat',{cache:'no-store'}).then(function(r){return r.json();}).then(function(resp){
-    if(!resp.success) return;
-    WX_CFG = resp.data; WX_DIRTY = false;
-    if(WX_CFG.config_file){
-      document.getElementById('wxConfigFile').textContent = WX_CFG.config_file;
-    }
-    document.getElementById('wxChannel').value = WX_CFG.channel;
-    document.getElementById('wxEnabled').checked = WX_CFG.enabled;
-    document.getElementById('wxTarget').value = '';
-    document.getElementById('wxExtra').value = WX_CFG[wxExtraField()] || '';
-    wxRenderForm();
-    var last = WX_CFG.last_sent_at ? (' · 上次发送 '+WX_CFG.last_sent_at+'：'+WX_CFG.last_status) : '';
-    document.getElementById('wxResult').textContent = last;
-  });
-}
-function wxSaveConfig(cb){
-  var m = wxMeta();
-  var val = document.getElementById('wxTarget').value.trim();
-  var body = {enabled: document.getElementById('wxEnabled').checked, channel: document.getElementById('wxChannel').value};
-  if(val) body[m.field] = val;
-  var extraField = wxExtraField();
-  if(extraField) body[extraField] = document.getElementById('wxExtra').value.trim();
-  return fetch('/api/wechat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
-    .then(function(r){return r.json();}).then(function(resp){
-      if(resp.success){ WX_CFG = resp.data; WX_DIRTY = false; document.getElementById('wxTarget').value=''; wxRenderForm(); }
-      document.getElementById('wxResult').textContent = resp.success ? '配置已保存' : ('保存失败：'+(resp.error||'未知错误'));
-      if(cb) cb(resp.success);
-      return resp;
-    });
-}
-function wxAction(kind){
-  var out = document.getElementById('wxResult');
-  var btn = document.getElementById(kind==='test' ? 'wxTest' : 'wxSend');
-  btn.disabled = true; out.textContent = '处理中…';
-  wxSaveConfig(function(ok){
-    if(!ok){ btn.disabled=false; return; }
-    fetch('/api/wechat/'+(kind==='test'?'test':'send'),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
-      .then(function(r){return r.json();}).then(function(resp){
-        btn.disabled = false;
-        WX_CFG = resp.config || WX_CFG; wxRenderForm();
-        var msg = resp.success ? (resp.data&&resp.data.message||'发送成功') : (resp.error||(resp.data&&resp.data.message)||'发送失败');
-        out.textContent = (resp.success?'✅ ':'❌ ')+msg;
-        if(kind==='send' && resp.data && resp.data.content){ out.title = resp.data.title+'\n'+resp.data.content; }
-      }).catch(function(e){ btn.disabled=false; out.textContent='❌ 请求失败：'+e; });
-  }).catch(function(e){ btn.disabled=false; out.textContent='❌ 请求失败：'+e; });
-}
-function initWechatEvents(){
-  document.getElementById('wxChannel').addEventListener('change', function(){
-    var ch = document.getElementById('wxChannel').value;
-    document.getElementById('wxTarget').value = '';
-    var same = wxSameChannel(ch);
-    document.getElementById('wxExtra').value = (same && WX_CFG[wxExtraField()]) || '';
-    WX_DIRTY = !same;
-    wxRenderForm();
-  });
-  document.getElementById('wxSave').addEventListener('click', function(){ wxSaveConfig(); });
-  document.getElementById('wxTest').addEventListener('click', function(){ wxAction('test'); });
-  document.getElementById('wxSend').addEventListener('click', function(){ wxAction('send'); });
-  document.getElementById('wxClear').addEventListener('click', function(){
-    fetch('/api/wechat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clear_target:true})})
-      .then(function(r){return r.json();}).then(function(resp){
-        if(resp.success){ WX_CFG=resp.data; WX_DIRTY=false; document.getElementById('wxTarget').value=''; document.getElementById('wxExtra').value=''; wxRenderForm(); }
-        document.getElementById('wxResult').textContent = resp.success ? '凭据已清除，推送已关闭' : ('清除失败：'+(resp.error||'未知错误'));
-        loadSchedulerConfig();
-      });
-  });
-}
-
-// ---------------- Web 内置每日定时推送 ----------------
-var SCHED_CFG = null;
-function schedEsc(s){
-  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
-    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
-  });
-}
-function loadSchedulerConfig(){
-  return fetch('/api/scheduler',{cache:'no-store'}).then(function(r){return r.json();}).then(function(resp){
-    if(!resp.success) return;
-    SCHED_CFG = resp.data;
-    document.getElementById('schedTime').value = SCHED_CFG.time;
-    document.getElementById('schedEnabled').checked = SCHED_CFG.enabled;
-    document.getElementById('schedCatchUp').checked = SCHED_CFG.catch_up;
-    if(SCHED_CFG.config_file) document.getElementById('schedConfigFile').textContent = SCHED_CFG.config_file;
-    renderSchedulerStatus();
-  });
-}
-function renderSchedulerStatus(){
-  var c = SCHED_CFG; if(!c) return;
-  var st = document.getElementById('schedStatus');
-  st.textContent = c.running ? (c.enabled ? '● 运行中' : '○ 已关闭（线程常驻）') : '⚠ 调度线程未运行';
-  document.getElementById('schedNext').textContent = c.next_run_at
-    ? (c.next_run_at+'（当前 '+c.server_time+'）') : '未启用';
-  var out = document.getElementById('schedResult');
-  if(!c.enabled) out.textContent = '内置定时推送已关闭';
-  else if(!c.notify_ready) out.textContent = '⚠ 请先在上方「微信推送配置」中填好凭据并勾选启用，否则定时推送会失败';
-  else if(c.last_run_at) out.textContent = '上次执行 '+c.last_run_at+'：'+(c.last_success?'✅':'❌')+' '+(c.last_status||'');
-  else out.textContent = '';
-  var h = c.history || [];
-  var box = document.getElementById('schedHistory');
-  if(!h.length){ box.innerHTML = ''; return; }
-  box.innerHTML = '<div style="margin-top:8px;font-weight:600">最近执行记录</div>' + h.slice(0,5).map(function(r){
-    return '<div style="font-size:12px;line-height:1.7">'+(r.success?'✅':'❌')+' '+schedEsc(r.at)
-      +' ['+schedEsc(r.trigger)+'] '+schedEsc(r.status||'')+'</div>';
-  }).join('');
-}
-function schedSaveConfig(cb){
-  var parts = (document.getElementById('schedTime').value || '18:00').split(':');
-  var body = {
-    enabled: document.getElementById('schedEnabled').checked,
-    catch_up: document.getElementById('schedCatchUp').checked,
-    hour: parseInt(parts[0],10), minute: parseInt(parts[1],10)
-  };
-  return fetch('/api/scheduler',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
-    .then(function(r){return r.json();}).then(function(resp){
-      if(resp.success){ SCHED_CFG = resp.data; renderSchedulerStatus(); }
-      document.getElementById('schedResult').textContent = resp.success ? '定时设置已保存' : ('保存失败：'+(resp.error||'未知错误'));
-      if(cb) cb(resp.success);
-      return resp;
-    });
-}
-function schedRunNow(){
-  var btn = document.getElementById('schedRun');
-  var out = document.getElementById('schedResult');
-  btn.disabled = true; out.textContent = '执行中…';
-  schedSaveConfig(function(ok){
-    if(!ok){ btn.disabled=false; return; }
-    fetch('/api/scheduler/run',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
-      .then(function(r){return r.json();}).then(function(resp){
-        btn.disabled=false;
-        if(resp.scheduler){ SCHED_CFG = resp.scheduler; renderSchedulerStatus(); }
-        out.textContent = (resp.success?'✅ ':'❌ ')+((resp.data&&resp.data.message)||resp.error||'执行完成');
-        if(resp.success && resp.data && resp.data.content){ out.title = resp.data.title+'\n'+resp.data.content; }
-      }).catch(function(e){ btn.disabled=false; out.textContent='❌ 请求失败：'+e; });
-  }).catch(function(e){ btn.disabled=false; out.textContent='❌ 请求失败：'+e; });
-}
-function initSchedulerEvents(){
-  document.getElementById('schedSave').addEventListener('click', function(){ schedSaveConfig(); });
-  document.getElementById('schedRun').addEventListener('click', schedRunNow);
 }
 
 // 一键入场过滤：勾选写入推荐值，取消恢复关闭哨兵值
@@ -1593,11 +1274,6 @@ document.getElementById('klineRefresh').addEventListener('click', function(){
 
 loadConfig();
 document.getElementById('compareScale').addEventListener('change', renderCompare);
-initWechatEvents();
-loadWechatConfig();
-initSchedulerEvents();
-loadSchedulerConfig();
-setInterval(loadSchedulerConfig, 60000);
 // ?autorun=1 供演示/自检：配置加载后自动跑一次回测
 if(new URLSearchParams(location.search).get('autorun')==='1'){
   var _t=setInterval(function(){

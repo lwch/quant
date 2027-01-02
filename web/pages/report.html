@@ -8,6 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="ETF量化">
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/header.css">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <title>ETF量化 · 区间涨跌报告</title>
 <style>
@@ -27,24 +28,7 @@ body{background:var(--bg);color:var(--txt);font-family:var(--sans);font-size:13p
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--muted)}
 .wrap{max-width:1480px;margin:0 auto;padding:0 20px 48px}
-/* 顶部固定标题栏（三页统一） */
-header{position:sticky;top:0;z-index:30;background:rgba(7,11,18,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
-.hd{max-width:1480px;margin:0 auto;padding:10px 20px;min-height:56px;display:flex;align-items:center;justify-content:space-between;gap:12px 16px}
-.brand{display:flex;align-items:center;gap:10px;min-width:0}
-.logo{width:34px;height:34px;border:1px solid rgba(120,155,200,.32);border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,rgba(30,45,68,.8),rgba(14,22,38,.92));box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 0 12px rgba(56,189,248,.06);flex:none}
-.logo svg{width:22px;height:22px;display:block}
-.ico{width:17px;height:17px;flex:none;display:block}
-.brand h1{font-size:16px;font-weight:700;letter-spacing:.5px;margin:0;white-space:nowrap}
-.brand .sub{font-size:11px;color:var(--dim);letter-spacing:1.2px;font-family:var(--mono);margin-top:1px}
-.hd-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.hd-pill{display:inline-block;height:28px;line-height:26px;max-width:280px;overflow:hidden;text-overflow:ellipsis;padding:0 10px;border:1px solid var(--border2);border-radius:6px;background:var(--panel);font-size:11px;color:var(--muted);white-space:nowrap;vertical-align:middle}
-.hd-pill .dot{display:inline-block;margin-right:5px;vertical-align:-1px}
-.hd-pill b{color:var(--txt);font-family:var(--mono);font-weight:600}
-.dot{width:7px;height:7px;border-radius:50%;background:var(--dim)}
-a.nav{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border:1px solid var(--border2);border-radius:6px;background:var(--panel);color:var(--cyan);font-size:12px;text-decoration:none;white-space:nowrap}
-a.nav:hover{border-color:var(--cyan)}
-a.nav.on{border-color:var(--gold);background:rgba(245,185,66,.12);color:var(--gold)}
-.nav-group{display:flex;align-items:center;gap:8px}
+/* 顶部标题栏样式与图标已抽至 /header.css、/header.js */
 .hd-tabs{position:sticky;top:56px;z-index:25;background:rgba(7,11,18,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);padding:10px 20px}
 .hd-tabs .tabs{max-width:1480px;margin:0 auto}
 .tabs{display:flex;gap:8px}
@@ -155,17 +139,17 @@ section{margin-top:20px}
 .t-flow b.up{color:var(--up-soft)} .t-flow b.down{color:var(--down-soft)}
 .legend{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--dim);font-family:var(--mono);white-space:nowrap;flex:0 0 auto}
 .heat-actions{display:inline-flex;gap:6px;flex-wrap:nowrap;white-space:nowrap}
-.lg-bar{width:130px;height:7px;border-radius:4px;background:linear-gradient(90deg,#0e7c5b,#14c38e,#263247,#ff4d5e,#b31f32)}
+.lg-bar{width:130px;height:7px;border-radius:4px;background:linear-gradient(90deg,#0e7c5b,#14c38e,#263247,#ff4d5e,#b31f32);background-color:#263247}
 .flow-wrap{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .flow-list{display:flex;flex-direction:column;gap:3px}
 .frow{display:grid;grid-template-columns:64px 1fr 152px;align-items:center;gap:8px;min-height:32px;height:auto;padding:2px 0;font-size:11.5px}
 .frow .fn{text-align:right;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ftrack{position:relative;height:14px;background:linear-gradient(90deg,rgba(20,195,142,.05),transparent 49.5%,rgba(255,77,94,.05));
+.ftrack{position:relative;height:14px;background:linear-gradient(90deg,rgba(20,195,142,.05),transparent 49.5%,rgba(255,77,94,.05));background-color:#0e1522;
   border-left:1px solid var(--border2);border-radius:2px}
 .ftrack::before{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--border2)}
 .fbar{position:absolute;top:2px;height:10px;border-radius:2px}
-.fbar.pos{left:50%;background:linear-gradient(90deg,rgba(255,77,94,.55),var(--up))}
-.fbar.neg{right:50%;background:linear-gradient(270deg,rgba(20,195,142,.55),var(--down))}
+.fbar.pos{left:50%;background:linear-gradient(90deg,rgba(255,77,94,.55),var(--up));background-color:var(--up)}
+.fbar.neg{right:50%;background:linear-gradient(270deg,rgba(20,195,142,.55),var(--down));background-color:var(--down)}
 .fval{text-align:right;font-family:var(--mono);font-size:11px;font-weight:600}
 .fsub{display:block;font-size:9px;color:var(--dim);font-family:var(--mono);text-align:right;
   white-space:nowrap;line-height:1.35}
@@ -298,8 +282,11 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .toolbar{justify-content:flex-start;gap:8px}
   .chart-legend{gap:8px}
   .idx .val{font-size:18px}
-  .tabs{gap:6px}
-  .tab{max-width:none;padding:7px 0;font-size:12px}
+  .tabs{gap:6px;flex-wrap:wrap}
+  .tabs-sp{display:none}
+  .tab{max-width:none;flex:1 1 28%;padding:7px 0;font-size:12px}
+  .tabs .share-btn{margin-left:0;flex:1 1 42%;height:32px;min-height:0;padding:0 10px;font-size:11.5px}
+  .tabs .share-btn svg{width:16px;height:16px}
   .tab small{display:none}
   .mini-table{font-size:10px}
   .mini-table th,.mini-table td{padding:6px 4px}
@@ -310,7 +297,15 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
 /* 分享弹窗与海报 */
 .share-btn{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border:1px solid var(--gold);border-radius:6px;background:rgba(245,185,66,.12);color:var(--gold);font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:.15s;font-family:var(--sans)}
 .share-btn:hover{background:rgba(245,185,66,.22)}
+.share-btn:disabled{opacity:.6;cursor:progress}
 .share-btn svg{width:16px;height:16px;flex:none}
+.tabs .share-btn{margin-left:0;height:auto;align-self:stretch;padding:0 16px;font-size:13px}
+.tabs .share-btn svg{width:18px;height:18px}
+.tabs-sp{flex:1 1 auto}
+.share-btn.save-btn{border-color:var(--border2);background:var(--panel);color:var(--muted)}
+.share-btn.save-btn:hover{border-color:var(--cyan);background:rgba(56,189,248,.12);color:var(--cyan)}
+.save-toast{position:fixed;right:18px;bottom:18px;z-index:90;max-width:min(420px,90vw);padding:10px 14px;border:1px solid var(--gold);border-radius:8px;background:var(--panel);color:var(--txt);font-size:12px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.save-toast[hidden]{display:none}
 .share-mask{position:fixed;inset:0;z-index:60;background:rgba(3,6,12,.78);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px}
 .share-mask[hidden]{display:none}
 .share-modal{width:min(880px,100%);max-height:92vh;overflow:auto;background:var(--panel);border:1px solid var(--border2);border-radius:12px}
@@ -357,44 +352,17 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
 </style>
 </head>
 <body>
-<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
-<!-- Icons8 Flat Color Icons (MIT License, https://icons8.com/icons/set/flat-color) -->
-<symbol id="ic-kline" viewBox="0 0 48 48">
-  <path fill="#546E7A" d="M38 4h2v20h-2zM15 7h2v17h-2zM8 27h2v17H8zm20-8h2v22h-2z"/>
-  <path fill="#4CAF50" d="M36 7h6c1.1 0 2 .9 2 2v10c0 1.1-.9 2-2 2h-6c-1.1 0-2-.9-2-2V9c0-1.1.9-2 2-2m-23 3h6c1.1 0 2 .9 2 2v7c0 1.1-.9 2-2 2h-6c-1.1 0-2-.9-2-2v-7c0-1.1.9-2 2-2"/>
-  <path fill="#F44336" d="M6 30h6c1.1 0 2 .9 2 2v7c0 1.1-.9 2-2 2H6c-1.1 0-2-.9-2-2v-7c0-1.1.9-2 2-2m20-8h6c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2h-6c-1.1 0-2-.9-2-2V24c0-1.1.9-2 2-2"/>
-</symbol>
-<symbol id="ic-radar" viewBox="0 0 48 48">
-  <path fill="#CFD8DC" d="M38.4 13L24.1 6.4L4.6 12.1l8.8 13.2l-2.2 15.1h22.7l6.6-13.3zm-6.3 24.5H14.7l1.8-12.9l-7.1-10.7l14.5-4.3L35.6 15l1.8 11.7z"/>
-  <g fill="#00BCD4"><circle cx="24" cy="8" r="4"/><circle cx="37" cy="14" r="4"/><circle cx="39" cy="27" r="4"/><circle cx="7" cy="13" r="4"/><circle cx="13" cy="39" r="4"/><circle cx="15" cy="25" r="4"/><circle cx="33" cy="39" r="4"/></g>
-</symbol>
-<symbol id="ic-report" viewBox="0 0 48 48">
-  <path fill="#00BCD4" d="M37 18h6v24h-6zm-8 8h6v16h-6zm-8-4h6v20h-6zm-8 10h6v10h-6zm-8-4h6v14H5z"/>
-  <g fill="#3F51B5"><circle cx="8" cy="16" r="3"/><circle cx="16" cy="18" r="3"/><circle cx="24" cy="11" r="3"/><circle cx="32" cy="13" r="3"/><circle cx="40" cy="9" r="3"/><path d="m39.1 7.2l-7.3 3.7l-8.3-2.1l-8 7l-7-1.7l-1 3.8l9 2.3l8-7l7.7 1.9l8.7-4.3z"/></g>
-</symbol>
-</svg>
-<header>
-  <div class="hd">
-    <div class="brand">
-      <div class="logo"><svg viewBox="0 0 24 24"><use href="#ic-report"/></svg></div>
-      <div><h1>ETF 区间涨跌报告</h1><div class="sub">ETF QUANT INTERVAL REPORT · 自动生成</div></div>
-    </div>
-    <div class="hd-right">
-      <span class="hd-pill"><i class="dot"></i>数据截至 <b id="asOf">—</b></span>
-      <span class="hd-pill hide-sm">生成 <b id="genAt">—</b></span>
-      <div class="nav-group">
-        <a class="nav" href="/"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-kline"/></svg>回测系统</a>
-        <a class="nav" href="/bull"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-radar"/></svg>牛市雷达</a>
-        <a class="nav on" href="/report"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-report"/></svg>区间报告</a>
-      </div>
-    </div>
-  </div>
-</header>
+<script>window.HEADER={title:'ETF 区间涨跌报告',sub:'ETF QUANT INTERVAL REPORT · 自动生成',icon:'ic-report',pill:'<span class="hd-pill"><i class="dot"></i>数据截至 <b id="asOf">—</b></span>\n      <span class="hd-pill hide-sm">生成 <b id="genAt">—</b></span>'};</script>
+<script src="/header.js"></script>
 <div class="hd-tabs">
   <div class="tabs">
     <div class="tab" data-period="daily">日报<small>近 1 个交易日</small></div>
     <div class="tab" data-period="weekly">周报<small>近 5 个交易日</small></div>
     <div class="tab" data-period="monthly">月报<small>近 20 个交易日</small></div>
+    <span class="tabs-sp"></span>
+    <button class="share-btn save-btn" id="saveHtmlBtn" title="将当前完整报告保存为 HTML 文件">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5z" fill="rgba(56,189,248,.16)" stroke="#38bdf8" stroke-width="1.6" stroke-linejoin="round"/><path d="M16 3v4h4" fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 11h8M8 15h8M8 19h5" stroke="#38bdf8" stroke-width="1.7" stroke-linecap="round"/></svg><span>保存</span>
+    </button>
     <button class="share-btn" id="shareBtn" title="生成分享海报，分享到微信、抖音等">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3" fill="#f5b942"/><circle cx="6" cy="12" r="3" fill="#38bdf8"/><circle cx="18" cy="19" r="3" fill="#14c38e"/><path d="M8.6 10.6l6.8-4.2M8.6 13.4l6.8 4.2" stroke="#93a4bd" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>分享
     </button>
@@ -451,6 +419,7 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   </div>
   <div class="poster-lb-stage" id="posterLbStage"><img id="posterLbImg" alt="分享海报放大预览"></div>
 </div>
+<div class="save-toast" id="saveToast" hidden></div>
 
 <script>
 var PERIOD_TEXT = {daily:"日报", weekly:"周报", monthly:"月报"};
@@ -770,8 +739,8 @@ function render(d, anchor){
       var pos = diff != null && diff >= 0;
       var half = diff == null ? 0 : Math.min(50, Math.abs(diff) / b.full_scale * 50);
       var fill = pos
-        ? 'left:50%;width:' + half.toFixed(1) + '%;background:linear-gradient(90deg,rgba(255,77,94,.45),var(--up))'
-        : 'left:' + (50 - half).toFixed(1) + '%;width:' + half.toFixed(1) + '%;background:linear-gradient(270deg,rgba(20,195,142,.45),var(--down))';
+        ? 'left:50%;width:' + half.toFixed(1) + '%;background:linear-gradient(90deg,rgba(255,77,94,.45),var(--up));background-color:var(--up)'
+        : 'left:' + (50 - half).toFixed(1) + '%;width:' + half.toFixed(1) + '%;background:linear-gradient(270deg,rgba(20,195,142,.45),var(--down));background-color:var(--down)';
       var lead = diff == null ? "—" : (pos ? b.a_label : b.b_label);
       var midLead = b.mid_diff == null ? "—" : (b.mid_diff >= 0 ? b.a_label : b.b_label);
       return '<div><div class="bal-t"><span>' + b.a_label + ' ↔ ' + b.b_label
@@ -2164,8 +2133,9 @@ function savePoster(){
   else { var a = document.createElement("a"); a.href = cv.toDataURL("image/png"); a.download = name; a.click(); }
   shareMsg(cfg.title + "海报已保存；手机浏览器可长按左侧海报图片保存。");
 }
-function offlineHtml(){
-  var d = state.data || {}, doc = document, cfg = shareMod();
+function offlineHtml(whole){
+  var d = state.data || {}, doc = document;
+  var cfg = whole ? {title:"ETF 区间涨跌报告", file:"ETF区间报告"} : shareMod();
   var css = doc.querySelector("style").textContent;
   var sprite = doc.querySelector("body > svg") ? doc.querySelector("body > svg").outerHTML : "";
   var hd = doc.querySelector("header").outerHTML
@@ -2173,9 +2143,10 @@ function offlineHtml(){
     .replace('<b id="asOf">—</b>', '<b>' + (d.as_of || "—") + '</b>')
     .replace('<b id="genAt">—</b>', '<b>' + (d.generated_at || "").replace(/^\d{4}-/, "") + '</b>')
     .replace(/<a class="nav[^"]*"[\s\S]*?<\/a>/g, "");
-  var extraCss = "\n#hTop,#hAll,#chartBtn,#tableBtn,.share-mask{display:none!important}";
+  var extraCss = "\n#hTop,#hAll,#chartBtn,#tableBtn,.share-mask,.poster-lb,#status{display:none!important}";
   var sections = Array.prototype.slice.call(doc.querySelectorAll("#content section"));
   var body = sections.filter(function(el){
+    if(whole) return true;
     var m = el.getAttribute("data-mod") || "";
     return m.split(/\s+/).indexOf(SHARE_MOD) >= 0;
   }).map(function(el){ return el.outerHTML; }).join("");
@@ -2184,7 +2155,7 @@ function offlineHtml(){
     + '<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">'
     + '<meta name="theme-color" content="#070b12"><title>' + title + '</title>'
     + '<style>' + css + extraCss + '</style></head><body>' + sprite + hd
-    + '<div class="wrap"><div class="offline-badge">离线快照 · ' + cfg.title + ' · ' + (PERIOD_TEXT[d.period] || "")
+    + '<div class="wrap"><div class="offline-badge">' + (whole ? "完整报告快照" : "离线快照") + ' · ' + cfg.title + ' · ' + (PERIOD_TEXT[d.period] || "")
     + ' · 无需联网或访问内网服务</div>' + body
     + '<div class="offline-foot">ETF量化 · 数据截至 ' + (d.as_of || "—") + ' · 生成于 ' + (d.generated_at || "—")
     + ' · 本页面为离线快照，可直接在微信或浏览器中打开查看</div></div></body></html>';
@@ -2192,8 +2163,22 @@ function offlineHtml(){
 function saveOffline(){
   var cfg = shareMod(), d = state.data || {};
   var name = cfg.file + "-" + (PERIOD_TEXT[d.period] || "") + "-" + (d.as_of || "") + ".html";
-  downloadBlob(new Blob(["\ufeff" + offlineHtml()], {type: "text/html;charset=utf-8"}), name);
+  downloadBlob(new Blob(["\ufeff" + offlineHtml(false)], {type: "text/html;charset=utf-8"}), name);
   shareMsg("「" + cfg.title + "」离线报告已下载：发给微信好友，点开即可查看，无需访问内网服务。");
+}
+function saveToast(msg, ms){
+  var el = document.getElementById("saveToast");
+  if(!el) return;
+  el.textContent = msg || "";
+  el.hidden = !msg;
+  if(msg && ms) setTimeout(function(){ if(el.textContent === msg) el.hidden = true; }, ms);
+}
+function saveReportHtml(){
+  var d = state.data || {};
+  if(!d || !d.as_of){ saveToast("报告尚未加载完成，请稍候", 4000); return; }
+  var name = "ETF区间报告-" + (PERIOD_TEXT[d.period] || "") + "-" + (d.as_of || "") + ".html";
+  downloadBlob(new Blob(["\ufeff" + offlineHtml(true)], {type: "text/html;charset=utf-8"}), name);
+  saveToast("已保存：" + name, 5000);
 }
 function nativeShare(blob){
   if(!navigator.share) return Promise.resolve(false);
@@ -2239,10 +2224,11 @@ function printPoster(){
     + '</head><body><img alt="' + cfg.title + '" src="' + cv.toDataURL("image/png") + '"></body></html>');
   w.document.close(); w.focus();
   setTimeout(function(){ try{ w.print(); }catch(e){} }, 400);
-  shareMsg("已打开「" + cfg.title + "」打印版长图（白底省墨），可分页打印或另存 PDF");
+  shareMsg("已打开「" + cfg.title + "」打印版长图（白底省墨），可分页打印或另存为文件");
 }
 function bindShare(){
   document.getElementById("shareBtn").addEventListener("click", openShare);
+  document.getElementById("saveHtmlBtn").addEventListener("click", saveReportHtml);
   document.getElementById("shareClose").addEventListener("click", closeShare);
   document.getElementById("shareMask").addEventListener("click", function(e){ if(e.target === this) closeShare(); });
   document.addEventListener("keydown", function(e){ if(e.key === "Escape"){ closePosterLb(); closeShare(); } });
@@ -2302,7 +2288,9 @@ bindShare();
 document.querySelectorAll(".tab").forEach(function(t){
   t.addEventListener("click", function(){ load(t.dataset.period); });
 });
-load("daily");
+var QP = new URLSearchParams(location.search);
+var INIT_PERIOD = QP.get("period");
+load(["daily", "weekly", "monthly"].indexOf(INIT_PERIOD) >= 0 ? INIT_PERIOD : "daily");
 if("serviceWorker" in navigator){ navigator.serviceWorker.register("/sw.js"); }
 </script>
 </body>

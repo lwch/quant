@@ -12,7 +12,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PORT=9000 \
-    WECHAT_CONFIG_PATH=/app/config/wechat_config.json
+    WECHAT_CONFIG_PATH=/app/config/wechat_config.json \
+    REPORT_ARCHIVE_DIR=/app/reports
 
 # 国内 pip 源（默认清华 TUNA，可构建时用 --build-arg 覆盖为阿里云等）
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
@@ -31,10 +32,11 @@ COPY . /app
 
 # 以非 root 用户运行，并赋予缓存、报告输出与配置目录写权限
 # WECHAT_CONFIG_PATH 与 SCHEDULER_CONFIG_PATH（默认同目录）指向 /app/config，
-# 配合 docker-compose.yml 的命名卷持久化微信凭据与每日定时设置
+# 配合 docker-compose.yml 的命名卷持久化微信凭据与每日定时设置；
+# /app/reports 保存每日自动存档的日报 HTML，由 quant_reports 卷持久化
 RUN groupadd --system quant && useradd --system --gid quant --home-dir /app quant \
-    && mkdir -p /app/data/cache /app/output /app/config \
-    && chown -R quant:quant /app/data /app/output /app/config
+    && mkdir -p /app/data/cache /app/output /app/config /app/reports \
+    && chown -R quant:quant /app/data /app/output /app/config /app/reports
 USER quant
 
 EXPOSE 9000

@@ -49,6 +49,17 @@
           "sizes": "192x192"
         }
       ]
+    },
+    {
+      "name": "设置",
+      "short_name": "设置",
+      "url": "/settings",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }

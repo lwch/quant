@@ -14,15 +14,18 @@ web.py - 本地 Web 回测界面后端
     POST /api/wechat       保存微信推送配置
     POST /api/wechat/test  发送微信测试消息
     POST /api/wechat/send  生成并推送当日模拟盘信号
-    GET  /api/scheduler    内置每日定时推送状态（含下次执行时间）
-    POST /api/scheduler    保存每日定时推送设置
-    POST /api/scheduler/run 立即执行一次定时任务（body {"task": "signal"|"bull"}，默认 signal）
+    GET  /api/scheduler    内置定时任务状态（含下次执行时间）
+    POST /api/scheduler    保存定时任务设置（单任务或 body {"tasks": {...}} 批量）
+    POST /api/scheduler/run 立即执行一次定时任务（body {"task": "signal"|"bull"|"report"}，默认 signal）
     GET  /bull             牛市雷达页面（筛选贴近 260 日线的 ETF）
     GET  /api/bull-radar   牛市雷达扫描结果（可调偏离度阈值）
     GET  /api/bull-radar/kline 牛市雷达详情 K 线（日/周/月/季线）
     GET  /api/bull-radar/detail 牛市雷达详情（涨跌情况与主力资金流）
     GET  /api/bull-radar/table-stats 牛市雷达表格批量统计（当日涨跌与主力净流入）
     GET  /report           区间涨跌报告页面（日报/周报/月报）
+    GET  /settings         设置页面（微信推送配置与三个内置定时任务）
+    GET  /header.css       公共顶部标题栏样式
+    GET  /header.js        公共顶部标题栏与彩色图标
     GET  /api/health       健康检查
 
 说明：本服务仅在本地运行，回测引擎与数据源完全复用项目内各模块；
@@ -43,17 +46,24 @@ import pandas as pd
 from flask import Flask, jsonify, request, send_from_directory
 
 from quant.core import analysis, benchmarks, config, data, dividends, engine, strategies
-from quant.reports import bull_radar, market_report
+from quant.reports import archive, bull_radar, market_report
 from quant.service import notify, scheduler
 
 app = Flask(__name__, static_folder=None)
 WEB_DIR = config.BASE_DIR / "web"
+PAGES_DIR = WEB_DIR / "pages"      # HTML 页面
+CSS_DIR = WEB_DIR / "css"          # 公共样式
+JS_DIR = WEB_DIR / "js"            # 公共脚本与本地 ECharts
+PWA_DIR = WEB_DIR / "pwa"          # PWA 清单与 Service Worker
+ICONS_DIR = WEB_DIR / "icons"      # PWA 图标
 
 
 @app.after_request
 def _disable_stale_cache(resp):
     """接口与页面均禁止浏览器缓存，避免复权规则/数据更新后仍显示旧 K 线。"""
-    if request.path.startswith("/api/") or request.path in ("/", "/bull"):
+    if request.path.startswith("/api/") or request.path in (
+        "/", "/bull", "/report", "/settings", "/header.css", "/header.js"
+    ):
         resp.headers["Cache-Control"] = "no-store, max-age=0"
     return resp
 
@@ -508,31 +518,43 @@ def _run_backtest(payload: dict) -> dict:
 # ---------------------------------------------------------------------------
 @app.route("/")
 def index():
-    return send_from_directory(WEB_DIR, "index.html")
+    return send_from_directory(PAGES_DIR, "index.html")
 
 
 @app.route("/echarts.min.js")
 def echarts_js():
     """本地 ECharts 静态文件，避免离线环境 CDN 不可达导致图表空白。"""
-    return send_from_directory(WEB_DIR, "echarts.min.js")
+    return send_from_directory(JS_DIR, "echarts.min.js")
+
+
+@app.route("/header.css")
+def header_css():
+    """公共顶部标题栏样式（新增页面引入即可复用统一视觉）。"""
+    return send_from_directory(CSS_DIR, "header.css")
+
+
+@app.route("/header.js")
+def header_js():
+    """公共顶部标题栏与彩色图标（按当前路径自动高亮导航）。"""
+    return send_from_directory(JS_DIR, "header.js", mimetype="application/javascript")
 
 
 @app.route("/bull")
 def bull_page():
-    return send_from_directory(WEB_DIR, "bull.html")
+    return send_from_directory(PAGES_DIR, "bull.html")
 
 
 @app.route("/manifest.webmanifest")
 def pwa_manifest():
     """PWA 应用清单。"""
-    return send_from_directory(WEB_DIR, "manifest.webmanifest",
+    return send_from_directory(PWA_DIR, "manifest.webmanifest",
                                mimetype="application/manifest+json")
 
 
 @app.route("/sw.js")
 def pwa_service_worker():
     """PWA Service Worker，允许接管整个 scope。"""
-    resp = send_from_directory(WEB_DIR, "sw.js", mimetype="application/javascript")
+    resp = send_from_directory(PWA_DIR, "sw.js", mimetype="application/javascript")
     resp.headers["Service-Worker-Allowed"] = "/"
     return resp
 
@@ -540,13 +562,19 @@ def pwa_service_worker():
 @app.route("/icons/<path:filename>")
 def pwa_icons(filename):
     """PWA 图标静态目录。"""
-    return send_from_directory(WEB_DIR / "icons", filename)
+    return send_from_directory(ICONS_DIR, filename)
 
 
 @app.route("/report")
 def report_page():
     """区间涨跌报告页（日报/周报/月报）。"""
-    return send_from_directory(WEB_DIR, "report.html")
+    return send_from_directory(PAGES_DIR, "report.html")
+
+
+@app.route("/settings")
+def settings_page():
+    """定时任务设置页（集中管理信号推送、牛市雷达日报、每日日报存档）。"""
+    return send_from_directory(PAGES_DIR, "settings.html")
 
 
 @app.route("/api/report")
@@ -559,6 +587,34 @@ def api_report():
         return jsonify({"success": True, "data": result})
     except Exception as exc:  # noqa: BLE001 - 统一返回错误信息给前端
         return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
+@app.route("/api/report/archive")
+def api_report_archive_list():
+    """列出已自动存档的每日日报 HTML 文件。"""
+    return jsonify({
+        "success": True,
+        "dir": str(archive.ARCHIVE_DIR),
+        "files": archive.list_archives(),
+    })
+
+
+@app.route("/api/report/archive/run", methods=["POST"])
+def api_report_archive_run():
+    """手动立即生成并保存当天的日报 HTML 存档。"""
+    try:
+        res = archive.save_daily_report(force=True)
+        return jsonify({"success": True, "data": res})
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
+@app.route("/api/report/archive/<filename>")
+def api_report_archive_file(filename):
+    """下载/查看指定的日报存档（仅允许存档目录内的 .html 文件）。"""
+    if not archive.get_archive_path(filename):
+        return jsonify({"success": False, "error": "存档文件不存在"}), 404
+    return send_from_directory(archive.ARCHIVE_DIR, filename, as_attachment=True)
 
 
 @app.route("/api/bull-radar")

@@ -5,7 +5,9 @@ scheduler.py - Web 服务内置的每日定时推送调度器
 每天固定时间执行两类任务：
   - signal（每日模拟信号）：调用 notify.send_daily_signal() 推送模拟盘信号（默认 18:00）
   - bull（牛市雷达日报）  ：调用 notify.send_bull_report() 刷新观察池与 200 只 ETF 日线，
-                            再按主页面微信配置推送牛市雷达日报（默认 18:10）
+                            再按设置页微信配置推送牛市雷达日报（默认 18:10）
+  - report（每日日报存档）：调用 archive.save_daily_report() 生成当天日报离线 HTML 并保存到
+                            output/reports（Docker 下 /app/reports，默认 18:20）
 
 配置保存在 data/scheduler_config.json（权限 0600，不入库）；
 默认与 WECHAT_CONFIG_PATH 位于同一目录，因此 Docker Compose 下自动落在
@@ -21,6 +23,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from quant.core import config
+from quant.reports import archive
 from quant.service import notify
 
 CONFIG_PATH = Path(
@@ -28,10 +31,11 @@ CONFIG_PATH = Path(
     or (notify.CONFIG_PATH.parent / "scheduler_config.json")
 )
 
-# 两个独立定时任务：signal 用无前缀字段（兼容旧配置），bull 用 bull_ 前缀字段
+# 三个独立定时任务：signal 用无前缀字段（兼容旧配置），bull / report 用各自前缀字段
 TASKS = {
     "signal": {"prefix": "", "label": "每日模拟信号推送"},
     "bull": {"prefix": "bull_", "label": "牛市雷达每日更新与日报"},
+    "report": {"prefix": "report_", "label": "每日日报自动存档（HTML）"},
 }
 
 DEFAULT_CONFIG = {
@@ -57,6 +61,17 @@ DEFAULT_CONFIG = {
     "bull_last_success": None,
     "bull_last_status": "",
     "bull_history": [],
+    # 任务三：每日日报自动存档为离线 HTML（与微信推送无关，无需配置推送通道）
+    "report_enabled": True,
+    "report_hour": 18,
+    "report_minute": 20,
+    "report_catch_up": True,
+    "report_last_run_at": None,
+    "report_last_run_date": None,
+    "report_last_error_at": None,
+    "report_last_success": None,
+    "report_last_status": "",
+    "report_history": [],
 }
 
 _CHECK_INTERVAL = 60  # 秒（任务按分钟设定，每分钟检查一次即可）
@@ -78,7 +93,7 @@ def _prefix(task: str) -> str:
 
 
 def _normalize(cfg: dict) -> None:
-    """校验并规整两个任务的开关与时间字段。"""
+    """校验并规整三个任务的开关与时间字段。"""
     for task, meta in TASKS.items():
         p = meta["prefix"]
         for key in ("hour", "minute"):
@@ -120,15 +135,10 @@ def _write_config(cfg: dict) -> None:
         pass
 
 
-def save_config(patch: dict, task: str | None = None) -> dict:
-    """更新定时设置并落盘（仅允许改 enabled/hour/minute/catch_up）。
-
-    task 指定任务（'signal' 默认 / 'bull'）；也可在 patch 里传 {"task": "bull"}。
-    """
-    cfg = load_config()
-    name = str(task or patch.get("task") or "signal")
-    if name not in TASKS:
-        name = "signal"
+def _apply_task_patch(cfg: dict, name: str, patch: dict) -> None:
+    """将单个任务的可写字段（enabled/hour/minute/catch_up）应用到配置。"""
+    if name not in TASKS or not isinstance(patch, dict):
+        return
     p = _prefix(name)
     if "enabled" in patch:
         cfg[p + "enabled"] = bool(patch["enabled"])
@@ -140,6 +150,21 @@ def save_config(patch: dict, task: str | None = None) -> dict:
                 cfg[p + key] = int(patch[key])
             except (TypeError, ValueError):
                 continue
+
+
+def save_config(patch: dict, task: str | None = None) -> dict:
+    """更新定时设置并落盘（仅允许改 enabled/hour/minute/catch_up）。
+
+    task 指定任务（'signal' 默认 / 'bull' / 'report'）；也可在 patch 里传 {"task": "report"}。
+    传 {"tasks": {"signal": {...}, "bull": {...}, "report": {...}}} 可一次批量保存多个任务。
+    """
+    cfg = load_config()
+    if isinstance(patch.get("tasks"), dict):
+        for name, item in patch["tasks"].items():
+            _apply_task_patch(cfg, str(name), item)
+    else:
+        name = str(task or patch.get("task") or "signal")
+        _apply_task_patch(cfg, name, patch)
     _normalize(cfg)
     _write_config(cfg)
     return cfg
@@ -200,6 +225,8 @@ def run_once(trigger: str = "manual", task: str = "signal") -> dict:
         try:
             if task == "bull":
                 res = notify.send_bull_report(force=(trigger == "manual"))
+            elif task == "report":
+                res = archive.save_daily_report(force=(trigger == "manual"))
             else:
                 res = notify.send_daily_signal()
             ok, msg = bool(res.get("success")), str(res.get("message") or "")
@@ -216,7 +243,7 @@ def run_once(trigger: str = "manual", task: str = "signal") -> dict:
                 # 行情已刷新但微信通道未配置/未启用：记为当日已执行，避免每 10 分钟反复刷新行情
                 cfg[p + "last_run_date"] = now.strftime("%Y-%m-%d")
                 cfg[p + "last_error_at"] = None
-                msg = f"{msg}（数据已更新，命中 {res.get('hit_count', '—')} 只；请到主页面配置并启用微信推送）"
+                msg = f"{msg}（数据已更新，命中 {res.get('hit_count', '—')} 只；请到定时任务设置页配置并启用微信推送）"
             else:
                 cfg[p + "last_error_at"] = stamp
         cfg[p + "last_run_at"] = stamp
@@ -285,7 +312,7 @@ def _public_task(cfg: dict, task: str, now: datetime) -> dict:
 
 
 def public_config() -> dict:
-    """返回给前端的调度器状态（含下次执行时间、运行标志、最近记录与两个任务状态）。"""
+    """返回给前端的调度器状态（含下次执行时间、运行标志、最近记录与三个任务状态）。"""
     cfg = load_config()
     now = _now()
     sig = _public_task(cfg, "signal", now)
@@ -308,5 +335,11 @@ def public_config() -> dict:
             str(CONFIG_PATH.relative_to(config.BASE_DIR))
             if CONFIG_PATH.is_relative_to(config.BASE_DIR) else str(CONFIG_PATH)
         ),
+        "signal": sig,
         "bull": _public_task(cfg, "bull", now),
+        "report": _public_task(cfg, "report", now),
+        "archive_dir": (
+            str(archive.ARCHIVE_DIR.relative_to(config.BASE_DIR))
+            if archive.ARCHIVE_DIR.is_relative_to(config.BASE_DIR) else str(archive.ARCHIVE_DIR)
+        ),
     }

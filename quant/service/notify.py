@@ -494,7 +494,7 @@ def build_test_html() -> tuple[str, str]:
 
 def send_bull_report(cfg: dict | None = None, threshold: float | None = None,
                      force: bool = False) -> dict:
-    """刷新牛市雷达数据并推送当日微信报告（沿用主页面微信配置）。
+    """刷新牛市雷达数据并推送当日微信报告（沿用设置页微信配置）。
 
     force=False 时复用当日已生成的雷达报告缓存（推送失败重试不会重复刷新行情）；
     force=True 强制重新拉取观察池与 200 只 ETF 日线后再推送。

@@ -336,18 +336,25 @@ quant/                        # 仓库根目录即工作目录，web.py / cli.py
 │   ├── reports/              # 报告层
 │   │   ├── report.py         # 回测 HTML 研报
 │   │   ├── market_report.py  # 区间报告数据层（日报 / 周报 / 月报）
-│   │   └── bull_radar.py     # 牛市雷达：观察池、年线偏离、复权还原、多周期 K 线、日报
+│   │   ├── bull_radar.py     # 牛市雷达：观察池、年线偏离、复权还原、多周期 K 线、日报
+│   │   └── archive.py        # 每日日报自动存档（自包含离线 HTML）
 │   └── service/              # 服务层
 │       ├── webapp.py         # Flask 后端与 REST API
 │       ├── notify.py         # 微信推送通道与消息发送
 │       └── scheduler.py      # 内置每日定时任务调度器
-├── web/
-│   ├── index.html            # 回测页
-│   ├── report.html           # 区间报告页（终端风格，适配手机）
-│   ├── bull.html             # 牛市雷达页
-│   ├── echarts.min.js        # 本地 ECharts（离线可用）
-│   ├── manifest.webmanifest  # PWA 清单
-│   ├── sw.js                 # Service Worker
+├── web/                      # 前端静态资源（对外 URL 保持不变）
+│   ├── pages/                # HTML 页面
+│   │   ├── index.html        # 回测页
+│   │   ├── report.html       # 区间报告页（终端风格，适配手机）
+│   │   ├── bull.html         # 牛市雷达页
+│   │   └── settings.html     # 设置页（微信推送与定时任务）
+│   ├── css/header.css        # 公共顶部标题栏样式
+│   ├── js/
+│   │   ├── header.js         # 公共顶部标题栏与彩色图标
+│   │   └── echarts.min.js    # 本地 ECharts（离线可用）
+│   ├── pwa/
+│   │   ├── manifest.webmanifest  # PWA 清单
+│   │   └── sw.js             # Service Worker
 │   └── icons/                # PWA 图标
 ├── docs/screenshots/         # README 项目截图
 ├── data/cache/               # 行情缓存（radar/ 为雷达独立缓存，不入库）

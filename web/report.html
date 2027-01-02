@@ -10,7 +10,6 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <title>ETF量化 · 区间涨跌报告</title>
-<script src="/qrcode.min.js"></script>
 <style>
 :root{
   --bg:#070b12; --panel:#0e1522; --panel2:#131c2c; --panel3:#182338;
@@ -327,19 +326,15 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
 .share-plat.dy{border-color:rgba(255,77,94,.45);color:#ff8592}
 .share-tip{font-size:11px;color:var(--muted);line-height:1.75;background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:9px 12px}
 .share-tip b{color:var(--gold)}
-.share-qr{display:flex;align-items:center;gap:12px;background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:10px 12px}
-.share-qr-box{width:104px;height:104px;background:#fff;border-radius:6px;padding:4px;flex:none;display:grid;place-items:center}
-.share-qr-box img{width:96px;height:96px;display:block}
-.share-qr-box canvas{width:96px;height:96px}
-.share-url{flex:1;min-width:0}
-.share-url input{width:100%;background:var(--bg);border:1px solid var(--border2);border-radius:5px;color:var(--txt);font-size:11px;padding:6px 8px;font-family:var(--mono)}
-.share-url .btn{margin-top:6px}
+.share-url-box{background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:10px 12px}
+.share-url-box .lbl{font-size:11px;color:var(--muted);margin-bottom:6px}
+.share-url-box input{width:100%;background:var(--bg);border:1px solid var(--border2);border-radius:5px;color:var(--txt);font-size:11px;padding:6px 8px;font-family:var(--mono)}
+.share-url-box .btn{margin-top:6px}
 .share-msg{font-size:11.5px;color:var(--gold);min-height:18px}
 @media(max-width:680px){
   .share-body{grid-template-columns:1fr}
   .share-poster{max-width:320px;margin:0 auto}
   .share-btn{padding:0 9px;font-size:11.5px;height:34px}
-  .share-qr{flex-wrap:wrap}
 }
 </style>
 </head>
@@ -406,17 +401,15 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
         </div>
         <div class="share-row">
           <button class="btn" id="shareSave" style="flex:1;height:34px">保存海报图片</button>
-          <button class="btn" id="shareCopy" style="flex:1;height:34px">复制报告链接</button>
+          <button class="btn" id="shareCopy" style="flex:1;height:34px">复制内网链接</button>
+          <button class="btn" id="shareCopyText" style="flex:1;height:34px">复制文字摘要</button>
         </div>
         <div class="share-msg" id="shareMsg"></div>
         <div class="share-tip" id="shareGuide"></div>
-        <div class="share-qr">
-          <div class="share-qr-box" id="shareQr"></div>
-          <div class="share-url">
-            <div style="font-size:11px;color:var(--muted);margin-bottom:6px">扫码访问地址 / 公网地址（本地 127.0.0.1 手机无法打开）</div>
-            <input id="shareUrlInput" type="url" placeholder="https://your-domain.com/report">
-            <button class="btn" id="shareUrlApply">应用地址并刷新二维码</button>
-          </div>
+        <div class="share-url-box">
+          <div class="lbl">内网报告地址（仅同一内网可访问，可直接发给内网同事）</div>
+          <input id="shareUrlInput" type="text" readonly>
+          <button class="btn" id="shareUrlApply">复制地址</button>
         </div>
       </div>
     </div>
@@ -1055,14 +1048,9 @@ function renderStyle(d){
   }
 }
 
-/* ---------- 分享：竖版海报 + 微信 / 抖音 / 系统分享 ---------- */
-var SHARE_BASE_KEY = "quant_share_base_url";
-var SHARE_QR_IMG = null;
-
+/* ---------- 分享：内网竖版海报 + 微信 / 抖音 / 系统分享（无二维码） ---------- */
 function shareLink(){
-  var base = "";
-  try { base = (localStorage.getItem(SHARE_BASE_KEY) || "").trim().replace(/\/+$/, ""); } catch(e){}
-  return (base || location.origin) + "/report?period=" + encodeURIComponent(state.period);
+  return location.origin + "/report?period=" + encodeURIComponent(state.period);
 }
 function shareSummary(d){
   var k = d.kpi || {}, f = d.flows || {};
@@ -1071,25 +1059,22 @@ function shareSummary(d){
     + "（涨" + k.up + "/跌" + k.down + "）");
   if(f.pool_main_yi != null) lines.push((f.main_label || "主力") + "主力净流入 " + (f.pool_main_yi >= 0 ? "+" : "") + f.pool_main_yi.toFixed(1) + "亿");
   if(d.indices && d.indices.length) lines.push(d.indices.slice(0,3).map(function(i){ return i.name + " " + pctT(i.ret); }).join(" · "));
-  lines.push("完整报告：" + shareLink());
+  lines.push("内网报告：" + shareLink());
   return lines.join("\n");
 }
 function shareMsg(t){ document.getElementById("shareMsg").textContent = t || ""; }
 function shareGuide(){
-  var base = "", local = false;
-  try { base = localStorage.getItem(SHARE_BASE_KEY) || ""; } catch(e){}
-  local = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && !base;
   document.getElementById("shareGuide").innerHTML =
-    "<b>微信</b>：手机端点「微信分享」可唤起系统分享面板选微信；电脑端可保存海报，或用微信扫码后点右上角「···」分享给好友/朋友圈。<br>"
-    + "<b>抖音</b>：网页无法直接调用抖音私有分享接口，点「分享到抖音」会保存竖版海报，在抖音发布图文时选用即可；手机端支持系统分享时可直接选抖音。<br>"
-    + (local ? "<b>提示</b>：当前为本地地址 127.0.0.1，手机扫码无法访问；在下方填入公网地址后二维码即可正常跳转。" : "");
+    "<b>内网说明</b>：本服务部署在内网，分享链接与海报中的地址仅同一内网可打开；外网/微信好友无法直接访问链接，对外分享请发送海报图片或文字摘要。<br>"
+    + "<b>微信</b>：手机端点「微信分享」可唤起系统分享面板选微信发送海报；电脑端可保存海报图片，或在微信中粘贴「文字摘要」发送给内网同事。<br>"
+    + "<b>抖音</b>：网页无法直接调用抖音私有分享接口，点「分享到抖音」会保存竖版海报，在抖音发布图文时选用即可；手机端支持系统分享时可直接选抖音。";
 }
 function roundRect(ctx, x, y, w, h, r){
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
   ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r);
   ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
-function drawPoster(d, qrImg){
+function drawPoster(d){
   var cv = document.getElementById("posterCanvas"), ctx = cv.getContext("2d");
   var W = cv.width, H = cv.height;
   var S = '-apple-system,"PingFang SC","Microsoft YaHei",sans-serif', M = 'Menlo,Consolas,monospace';
@@ -1163,30 +1148,23 @@ function drawPoster(d, qrImg){
   var qy = H - 214;
   roundRect(ctx, 44, qy, W - 88, 170, 10); ctx.fillStyle = "#111b2b"; ctx.fill();
   ctx.strokeStyle = "#2a3a54"; ctx.lineWidth = 1; ctx.stroke();
-  if(qrImg){
-    ctx.fillStyle = "#ffffff"; roundRect(ctx, 66, qy + 21, 128, 128, 6); ctx.fill();
-    try { ctx.drawImage(qrImg, 70, qy + 25, 120, 120); } catch(e){}
-  }
-  ctx.fillStyle = "#e7eef9"; ctx.font = "700 20px " + S; ctx.fillText("扫码查看完整区间报告", 220, qy + 58);
-  ctx.fillStyle = "#93a4bd"; ctx.font = "15px " + S; ctx.fillText("涨跌家数 · 资金流向 · 板块热力 · 市场研判", 220, qy + 90);
-  ctx.fillStyle = "#62748f"; ctx.font = "14px " + M; ctx.fillText("ETF量化 · 数据截至 " + (d.as_of || "—"), 220, qy + 126);
-}
-function renderQr(url){
-  var box = document.getElementById("shareQr");
-  box.innerHTML = ""; SHARE_QR_IMG = null;
-  try{
-    if(typeof QRCode === "undefined") return;
-    new QRCode(box, {text: url, width: 96, height: 96, colorDark: "#070b12", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M});
-    SHARE_QR_IMG = box.querySelector("img") || box.querySelector("canvas");
-  }catch(e){}
+  ctx.fillStyle = "#f5b942"; ctx.fillRect(66, qy + 24, 4, 24);
+  ctx.fillStyle = "#e7eef9"; ctx.font = "700 20px " + S; ctx.fillText("ETF量化 · 内网区间报告", 82, qy + 44);
+  ctx.fillStyle = "#93a4bd"; ctx.font = "15px " + S;
+  ctx.fillText("涨跌家数 · 资金流向 · 板块热力 · 市场研判", 66, qy + 84);
+  ctx.fillStyle = "#62748f"; ctx.font = "14px " + M;
+  ctx.fillText("数据截至 " + (d.as_of || "—"), 66, qy + 112);
+  var url = shareLink(), maxW = W - 132, txt = url;
+  ctx.font = "13px " + M;
+  while(ctx.measureText(txt).width > maxW && txt.length > 12) txt = txt.slice(0, -1);
+  if(txt !== url) txt = txt.slice(0, -1) + "…";
+  ctx.fillStyle = "#38bdf8"; ctx.fillText(txt, 66, qy + 142);
 }
 function refreshShare(){
   if(!state.data) return;
-  var url = shareLink();
   document.getElementById("shareTitle").textContent = "分享" + (PERIOD_TEXT[state.period] || "") + "（数据截至 " + (state.data.as_of || "—") + "）";
-  document.getElementById("shareUrlInput").value = url;
-  renderQr(url);
-  drawPoster(state.data, SHARE_QR_IMG);
+  document.getElementById("shareUrlInput").value = shareLink();
+  drawPoster(state.data);
   shareGuide(); shareMsg("");
 }
 function openShare(){
@@ -1226,6 +1204,18 @@ function nativeShare(blob){
   }
   return navigator.share({title: title, text: text, url: shareLink()}).then(function(){ return true; });
 }
+function copyText(text, okMsg){
+  var ok = function(){ shareMsg(okMsg); };
+  var fallback = function(){
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); ok(); } catch(e){ shareMsg("复制失败，请手动选中上方内容复制"); }
+    ta.remove();
+  };
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok).catch(fallback);
+  else fallback();
+}
 function bindShare(){
   document.getElementById("shareBtn").addEventListener("click", openShare);
   document.getElementById("shareClose").addEventListener("click", closeShare);
@@ -1233,21 +1223,20 @@ function bindShare(){
   document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeShare(); });
   document.getElementById("shareSave").addEventListener("click", savePoster);
   document.getElementById("shareCopy").addEventListener("click", function(){
-    var url = shareLink();
-    var ok = function(){ shareMsg("报告链接已复制：" + url); };
-    if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(url).then(ok).catch(function(){ fallback(); }); }
-    else fallback();
-    function fallback(){
-      var inp = document.getElementById("shareUrlInput"); inp.select();
-      try { document.execCommand("copy"); ok(); } catch(e){ shareMsg("请手动复制上方地址栏链接"); }
-    }
+    copyText(shareLink(), "内网报告链接已复制：" + shareLink());
+  });
+  document.getElementById("shareUrlApply").addEventListener("click", function(){
+    copyText(shareLink(), "内网报告链接已复制：" + shareLink());
+  });
+  document.getElementById("shareCopyText").addEventListener("click", function(){
+    copyText(shareSummary(state.data || {}), "报告文字摘要已复制，可直接粘贴到微信/抖音等对话中");
   });
   document.getElementById("shareSystem").addEventListener("click", function(){
     posterBlob().then(function(b){
       return nativeShare(b).then(function(ok){
-        if(!ok) shareMsg("当前浏览器不支持系统分享，请使用「保存海报图片」或「复制报告链接」");
+        if(!ok) shareMsg("当前浏览器不支持系统分享，请使用「保存海报图片」或「复制文字摘要」");
       });
-    }).catch(function(){ shareMsg("分享调用失败，请改用保存海报或复制链接"); });
+    }).catch(function(){ shareMsg("分享调用失败，请改用保存海报或复制文字摘要"); });
   });
   document.getElementById("shareWechat").addEventListener("click", function(){
     if(navigator.share){
@@ -1255,7 +1244,7 @@ function bindShare(){
         return nativeShare(b).then(function(ok){ if(!ok) shareMsg("请保存海报后，在微信中发送给好友或发朋友圈"); });
       }).catch(function(){ shareMsg("请保存海报后，在微信中发送给好友或发朋友圈"); });
     } else {
-      shareMsg("电脑端请用微信扫描右下角二维码打开后分享，或保存海报发到微信");
+      shareMsg("电脑端请保存海报图片，或复制文字摘要粘贴到微信发送给内网同事");
     }
   });
   document.getElementById("shareDouyin").addEventListener("click", function(){
@@ -1267,12 +1256,6 @@ function bindShare(){
       savePoster();
       shareMsg("海报已保存：打开抖音 → 发布 → 选择该海报即可生成图文作品");
     }
-  });
-  document.getElementById("shareUrlApply").addEventListener("click", function(){
-    var v = document.getElementById("shareUrlInput").value.trim().replace(/\/+$/, "");
-    try { localStorage.setItem(SHARE_BASE_KEY, v); } catch(e){}
-    refreshShare();
-    shareMsg(v ? "已应用公网地址，二维码与海报已更新" : "已恢复本机地址");
   });
 }
 bindShare();

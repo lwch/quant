@@ -41,20 +41,28 @@ RADAR_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 MA_WINDOW = 260
 DEFAULT_THRESHOLD = 0.03
 SPARK_DAYS = 120
-# A 股场内 ETF 单日涨跌幅上限 10%/20%：
+# A 股场内 ETF 单日涨跌幅上限 10%/20%（科创、创业板相关 ETF 为 20%）：
 # 超过 20% 的跌幅（份额折算/拆分、大额除息）与超过 25% 的涨幅（份额合并，如 510100
-# 于 2025-03-10 按 0.4972 比例合并、价格约 +100%）都只可能来自份额折算/合并。
-# 按常见比例匹配后对事件日之前的价格前复权，避免 260 日线出现假跳空。
+# 于 2025-03-10 按 0.4972 合并、价格约 +100%）都只可能来自份额折算/合并；
+# 涨幅处于 12%~25% 的合并（如 510100 2023-02-13 按 0.83788015 合并、+19.36%）
+# 无法与 20% 涨停区分，统一通过下方 KNOWN_SPLITS 按基金公告精确补录。
 SPLIT_RATIOS = [0.2, 0.25, 1 / 3, 0.4, 0.5, 2 / 3, 0.75, 0.8]
 # 份额合并（价格向上跳）：价格为原份额的 1/ratio，前复权系数即价格实际涨幅
 SPLIT_UP_RATIOS = sorted(round(1 / x, 4) for x in SPLIT_RATIOS)
 SPLIT_DROP_LIMIT = 0.20
 SPLIT_UP_LIMIT = 0.25
+# 基金公告披露的精确份额折算/合并比例（合并后份额 ÷ 合并前份额），优先于跳空启发式，
+# 避免非网格比例被误匹配到相邻的常见比例（如 510100 的 0.83788015 ≈ 1.1935 倍，
+# 若按启发式会落到 1.25 倍，造成约 4.5% 的历史价格误差）。
+KNOWN_SPLITS: dict[str, dict[str, float]] = {
+    "510100": {"2023-02-13": 0.83788015},  # 易方达上证50ETF 份额合并，02-10 合并、02-13 复牌
+}
 # 缓存口径版本：v2 起同时做份额折算与现金分红除息前复权（旧缓存自动重建）；
 # v3 起记录分红抓取状态，分红抓取失败的历史缓存不再被视为最新，下次扫描自动重试；
 # v4 起对分红记录做「除息日价格反应」校验，与行情不符的分红不再强行复权（避免假跳空）；
-# v5 起分红主源切换为新浪 hfq.js 累计分红（快、并发友好），东财页面降级为按需兜底
-CACHE_VERSION = 5
+# v5 起分红主源切换为新浪 hfq.js 累计分红（快、并发友好），东财页面降级为按需兜底；
+# v6 起引入公告精确比例 KNOWN_SPLITS（覆盖 20% 涨停区间内的份额合并）
+CACHE_VERSION = 6
 # 分红记录按 7 天增量刷新：每日扫描只重抓约 1/7 的标的，既能把新分红发现延迟控制在
 # 一周内，又避免「强制更新/每日日报」每次全量抓 200 个东财页面（约 20 秒且易被限流）
 DIVIDEND_TTL_DAYS = 7
@@ -357,11 +365,13 @@ def get_dividends(code: str, refresh: bool = False) -> list[dict]:
     return events
 
 
-def restore_splits(df: pd.DataFrame, dividend_events: list[dict] | None = None) -> tuple[pd.DataFrame, list[dict]]:
+def restore_splits(df: pd.DataFrame, dividend_events: list[dict] | None = None,
+                   code: str | None = None) -> tuple[pd.DataFrame, list[dict]]:
     """自动检测并前复权还原份额折算/合并。
 
     - 向下跳空（单日跌幅 > 20%）：份额折算（拆股），事件日前价格 × ratio；
     - 向上跳空（单日涨幅 > 25%）：份额合并（并股），事件日前价格 × ratio（>1）；
+    - 公告披露的精确事件（KNOWN_SPLITS）不受涨跌停阈值限制，覆盖 12%~25% 区间的合并；
     - 已由现金分红除息解释的跌幅不计为份额折算（如红利低波100ETF 2023-12-21
       的 -25.6% 实际是每份 0.437 元的大额分红），避免二次复权。
     """
@@ -375,9 +385,23 @@ def restore_splits(df: pd.DataFrame, dividend_events: list[dict] | None = None) 
             div_map[pd.Timestamp(ev["ex_date"])] = float(ev["per_share"])
         except Exception:  # noqa: BLE001
             continue
+    known_map = KNOWN_SPLITS.get(str(code or ""), {})
     events = []
     for dt, r in ratio.dropna().items():
         if r <= 0:
+            continue
+        dt_str = dt.strftime("%Y-%m-%d")
+        if dt_str in known_map:
+            share_ratio = known_map[dt_str]
+            kind = "merge" if share_ratio < 1 else "split"
+            adj = (1.0 / share_ratio) if kind == "merge" else share_ratio
+            events.append({
+                "date": dt_str,
+                "type": kind,
+                "ratio": round(adj, 6),
+                "drop": round(float(r - 1.0), 4),
+                "source": "announcement",
+            })
             continue
         kind = None
         if r < 1 - SPLIT_DROP_LIMIT:
@@ -398,10 +422,11 @@ def restore_splits(df: pd.DataFrame, dividend_events: list[dict] | None = None) 
         best = min(pool, key=lambda x: abs(x - r))
         adj = best if abs(best - r) <= 0.06 else round(float(r), 4)
         events.append({
-            "date": dt.strftime("%Y-%m-%d"),
+            "date": dt_str,
             "type": kind,
-            "ratio": round(adj, 4),
+            "ratio": round(adj, 6),
             "drop": round(float(r - 1.0), 4),
+            "source": "heuristic",
         })
     out = df.copy()
     for ev in events:
@@ -852,7 +877,7 @@ def load_history(code: str, refresh: bool = False,
             raw = _decode_sina_payload(_fetch_sina_history_text(code))
         raw = data.apply_splits(raw, code)
         divs = get_dividends(code, refresh=div_refresh)
-        raw, splits = restore_splits(raw, divs)
+        raw, splits = restore_splits(raw, divs, code=code)
         raw, applied_divs, skipped_divs = apply_dividends(raw, divs, splits)
         _, div_fetched_at, _ = _read_dividends_cache(code)
         div_ok = code not in _DIV_FAILED

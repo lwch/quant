@@ -6,8 +6,8 @@ scheduler.py - Web 服务内置的每日定时推送调度器
   - signal（每日模拟信号）：调用 notify.send_daily_signal() 推送模拟盘信号（默认 18:00）
   - bull（牛市雷达日报）  ：调用 notify.send_bull_report() 刷新观察池与 200 只 ETF 日线，
                             再按设置页微信配置推送牛市雷达日报（默认 18:10）
-  - report（每日日报存档）：调用 archive.save_daily_report() 生成当天日报离线 HTML 并保存到
-                            output/reports（Docker 下 /app/reports，默认 18:20）
+  - report（每日日报存档）：调用 archive.save_daily_report() 生成以数据日期命名的离线日报 HTML
+                            并保存到 output/reports（Docker 下 /app/reports，默认 18:20）
 
 配置保存在 data/scheduler_config.json（权限 0600，不入库）；
 默认与 WECHAT_CONFIG_PATH 位于同一目录，因此 Docker Compose 下自动落在

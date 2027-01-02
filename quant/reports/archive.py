@@ -5,7 +5,8 @@ archive.py - 每日日报自动存档（生成自包含离线 HTML 文件）
 去掉 PWA 外链与交互按钮，产出无需联网、无需访问内网服务即可打开的完整日报 HTML。
 
 存档目录默认为 output/reports（Docker 下由 REPORT_ARCHIVE_DIR 指向持久化卷 /app/reports）；
-文件名按运行当天日期命名：ETF区间报告-日报-YYYY-MM-DD.html，当天重复运行覆盖同一文件。
+文件名按报告数据所在日期（as_of，即最新交易日）命名：ETF区间报告-日报-YYYY-MM-DD.html，
+同一数据日期重复运行覆盖同一文件，与保存当天无关。支持按文件名删除指定存档或清空全部存档。
 """
 
 from __future__ import annotations
@@ -26,6 +27,20 @@ ARCHIVE_DIR = Path(
 )
 REPORT_HTML = config.BASE_DIR / "web" / "pages" / "report.html"
 SAFE_NAME = re.compile(r"^[A-Za-z0-9\u4e00-\u9fff._-]+\.html$")
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DATE_NAME = re.compile(r"(\d{4}-\d{2}-\d{2})")
+
+
+def _valid_day(value) -> str | None:
+    """校验并返回 YYYY-MM-DD 日期字符串，非法时返回 None。"""
+    s = str(value or "")
+    if not DAY_RE.match(s):
+        return None
+    try:
+        datetime.strptime(s, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return s
 
 _INIT_BLOCK = (
     'var QP = new URLSearchParams(location.search);\n'
@@ -90,27 +105,32 @@ def build_offline_html(d: dict, period: str = "daily") -> str:
     return src.replace(_INIT_BLOCK, init, 1)
 
 
-def archive_path(day: str | None = None) -> Path:
-    """返回指定日期（默认今天）的日报存档路径。"""
-    day = day or datetime.now().strftime("%Y-%m-%d")
-    return ARCHIVE_DIR / f"ETF区间报告-日报-{day}.html"
+def archive_path(day: str | None = None, as_of: str | None = None) -> Path:
+    """返回日报存档路径：优先用报告数据日期 as_of，其次 day，最后回退运行当天。"""
+    target = _valid_day(as_of) or _valid_day(day) or datetime.now().strftime("%Y-%m-%d")
+    return ARCHIVE_DIR / f"ETF区间报告-日报-{target}.html"
 
 
-def list_archives(limit: int = 60) -> list[dict]:
-    """按修改时间倒序返回已存档的日报文件信息。"""
+def list_archives(limit: int | None = None) -> list[dict]:
+    """按数据日期（文件名中的日期）倒序返回已存档的日报文件信息。
+
+    limit 为 None 时返回全部，由调用方（前端分页）控制展示范围。
+    """
     ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
     files = []
     for p in ARCHIVE_DIR.glob("*.html"):
         if not SAFE_NAME.match(p.name):
             continue
         st = p.stat()
+        m = DATE_NAME.search(p.name)
         files.append({
             "name": p.name,
+            "date": m.group(1) if m else "",
             "size": st.st_size,
             "mtime": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
         })
-    files.sort(key=lambda x: x["mtime"], reverse=True)
-    return files[:limit]
+    files.sort(key=lambda x: (x["date"] or x["mtime"][:10], x["mtime"]), reverse=True)
+    return files[:limit] if limit is not None else files
 
 
 def get_archive_path(filename: str) -> Path | None:
@@ -122,19 +142,21 @@ def get_archive_path(filename: str) -> Path | None:
 
 
 def save_daily_report(force: bool = False, day: str | None = None) -> dict:
-    """生成并保存当天的日报 HTML 存档（原子替换，避免半写入文件）。"""
+    """生成并保存日报 HTML 存档（以数据日期 as_of 命名，原子替换避免半写入）。"""
     ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
-    path = archive_path(day)
+    d = market_report.build_report(period="daily", refresh=force)
+    as_of = _valid_day(d.get("as_of")) or _valid_day(day) or datetime.now().strftime("%Y-%m-%d")
+    path = archive_path(as_of=as_of)
     if path.exists() and not force:
         return {
             "success": True,
             "skipped": True,
             "filename": path.name,
             "path": str(path),
+            "as_of": as_of,
             "size": path.stat().st_size,
-            "message": f"当天日报已存档：{path.name}",
+            "message": f"数据截至 {as_of} 的日报已存档：{path.name}",
         }
-    d = market_report.build_report(period="daily", refresh=force)
     content = build_offline_html(d, "daily")
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(content, encoding="utf-8")
@@ -144,7 +166,36 @@ def save_daily_report(force: bool = False, day: str | None = None) -> dict:
         "skipped": False,
         "filename": path.name,
         "path": str(path),
-        "as_of": d.get("as_of"),
+        "as_of": as_of,
         "size": path.stat().st_size,
-        "message": f"已保存日报存档：{path.name}（数据截至 {d.get('as_of') or '—'}）",
+        "message": f"已保存日报存档：{path.name}（数据截至 {as_of}）",
     }
+
+
+def delete_archive(filename: str) -> dict:
+    """删除指定的日报存档（仅允许存档目录内的合规 .html 文件）。"""
+    p = get_archive_path(filename)
+    if not p:
+        return {"success": False, "error": "存档文件不存在或文件名非法"}
+    try:
+        p.unlink()
+    except OSError as exc:  # noqa: BLE001
+        return {"success": False, "error": f"{type(exc).__name__}: {exc}"}
+    return {"success": True, "deleted": [p.name], "count": 1,
+            "message": f"已删除存档：{p.name}"}
+
+
+def clear_archives() -> dict:
+    """清空全部合规的日报存档文件（不影响目录内其它文件）。"""
+    ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+    deleted = []
+    for p in sorted(ARCHIVE_DIR.glob("*.html")):
+        if not SAFE_NAME.match(p.name):
+            continue
+        try:
+            p.unlink()
+            deleted.append(p.name)
+        except OSError:
+            continue
+    return {"success": True, "deleted": deleted, "count": len(deleted),
+            "message": f"已清空 {len(deleted)} 份日报存档"}

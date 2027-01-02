@@ -1,4 +1,4 @@
-/* 公共顶部标题栏与彩色图标（四页统一）
+/* 公共顶部标题栏与彩色图标（四页统一，日报对比为报告页子入口）
  * 用法：在 <head> 引入 /header.css，在 <body> 开头引入本文件；
  * 可选在之前设置 window.HEADER = {title, sub, icon, pill} 定制标题与状态胶囊。
  */
@@ -41,7 +41,13 @@
   <circle fill="#00BCD4" cx="18" cy="12.5" r="3.2"/>
   <circle fill="#4CAF50" cx="29" cy="12.5" r="3.2"/>
   <circle fill="#9C27B0" cx="37" cy="19.5" r="3.2"/>
-  <circle fill="#FFFFFF" cx="17.5" cy="32" r="2.8"/>`
+  <circle fill="#FFFFFF" cx="17.5" cy="32" r="2.8"/>`,
+    'ic-compare': `<rect fill="#00BCD4" x="3" y="8" width="16" height="32" rx="2.5"/>
+  <g fill="#E1F5FE"><rect x="6" y="13" width="10" height="2.2" rx="1"/><rect x="6" y="18" width="10" height="2.2" rx="1"/><rect x="6" y="23" width="7" height="2.2" rx="1"/><rect x="6" y="31" width="10" height="2.2" rx="1"/><rect x="6" y="35" width="8" height="2.2" rx="1"/></g>
+  <rect fill="#FFC107" x="29" y="8" width="16" height="32" rx="2.5"/>
+  <g fill="#FFF8E1"><rect x="32" y="13" width="10" height="2.2" rx="1"/><rect x="32" y="18" width="10" height="2.2" rx="1"/><rect x="32" y="23" width="7" height="2.2" rx="1"/><rect x="32" y="31" width="10" height="2.2" rx="1"/><rect x="32" y="35" width="8" height="2.2" rx="1"/></g>
+  <circle fill="#7E57C2" cx="24" cy="24" r="5.2"/>
+  <path fill="#FFFFFF" d="M24 20.4l2.7 3.1h-1.6v3.6h-2.2v-3.6h-1.6z"/>`
   };
 
   var NAVS = [
@@ -55,6 +61,7 @@
     '/':         {title: 'ETF 量化交易系统', sub: 'ETF QUANT BACKTEST · 本地引擎', icon: 'ic-kline'},
     '/bull':     {title: '牛市雷达', sub: 'BULL RADAR · 260 日线靠近扫描', icon: 'ic-radar'},
     '/report':   {title: 'ETF 区间涨跌报告', sub: 'ETF QUANT INTERVAL REPORT · 自动生成', icon: 'ic-report'},
+    '/compare':  {title: '日报对比', sub: 'DAILY REPORT COMPARE · 多份同步滚动', icon: 'ic-compare'},
     '/settings': {title: '设置', sub: 'SETTINGS · 微信推送、定时任务与主题', icon: 'ic-settings'}
   };
 

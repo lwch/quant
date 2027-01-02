@@ -42,8 +42,9 @@ python3 web.py --port 9000
 - **区间报告**：自动生成日报 / 周报 / 月报，覆盖大盘、主线、板块、资金、风格、热力、雷达与轮动研判。
 - **牛市雷达**：扫描全市场 ETF 中贴近 260 日年线的标的，且必须满足 MA5/20/60/120 多头排列或均线粘合（≤2%）硬性条件；支持日 / 周 / 月 / 季 K 线并叠加五条日线均线。
 - **消息与定时**：支持企业微信群机器人、Server酱、PushPlus（一对一 / 一对多）、自定义 Webhook；Web 服务内置每日三项定时任务与日报自动存档，统一在设置页管理。
-- **主题外观**：四页共享 5 套预设与 7 项自定义配色，顶栏快捷切换，设置页实时预览。
-- **PWA**：四个页面均可安装为手机全屏应用。
+- **主题外观**：五页共享 5 套预设与 7 项自定义配色，顶栏快捷切换，设置页实时预览。
+- **日报对比**：并排查看多份自动存档的日报，滚动任意一份时其余按相同比例同步滚动。
+- **PWA**：五个页面均可安装为手机全屏应用。
 
 ## 项目截图
 
@@ -169,15 +170,20 @@ python3 web.py --port 9000
 |---|---|---|
 | 每日模拟信号推送（`signal`） | 18:00 | 按最新交易日补抓白名单行情后推送各策略持仓、目标权重与待执行订单 |
 | 牛市雷达每日更新与日报（`bull`） | 18:10 | 重建观察池、刷新 200 只 ETF 日线 / 分红 / 折算，推送雷达日报（命中清单、新进 / 退出对比） |
-| 每日日报自动存档（`report`） | 18:20 | 生成自包含离线日报 HTML 保存至 `output/reports/ETF区间报告-日报-YYYY-MM-DD.html`，无需配置推送通道 |
+| 每日日报自动存档（`report`） | 18:20 | 生成自包含离线日报 HTML 保存至 `output/reports/ETF区间报告-日报-YYYY-MM-DD.html`；文件名中的日期为**报告数据所在交易日**（`as_of`），而非保存当天，无需配置推送通道 |
 
-- 后台线程随 Web 服务启动，不依赖外部 cron 或 WorkBuddy 自动化；三项任务独立开关、时间与执行历史，支持手动执行与归档下载。
+- 后台线程随 Web 服务启动，不依赖外部 cron 或 WorkBuddy 自动化；三项任务独立开关、时间与执行历史，支持手动执行、归档下载与清理。
 - 配置保存在 `data/scheduler_config.json`（Docker 下位于 `/app/config/scheduler_config.json`，可用 `SCHEDULER_CONFIG_PATH` 覆盖）；默认值在 `scheduler.py` 的 `DEFAULT_CONFIG`，页面时间输入框默认值与之一致。
 - 页面或接口可改时间、运行状态查询与手动执行：`GET/POST /api/scheduler`、`POST /api/scheduler/run`（`{"task":"signal"|"bull"|"report"}`）。
+- 已存档日报在设置页「定时任务」中列出，支持下载、并排对比、逐份删除与清空全部；列表按数据日期倒序、每页 12 份分页展示。`/api/report/archive` 支持 `?page=1&size=20` 服务端分页（不传参数返回全量并附带 `total/page/size/pages`）；清理接口：`DELETE /api/report/archive/<filename>`（单删）、`DELETE /api/report/archive`（清空）。
+
+### 日报对比页 `/compare`
+
+并排查看每天自动保存的离线日报：`/api/report/archive` 读取存档清单，按日期芯片勾选（默认最近 2 份，芯片每页 16 份分页、跨页保留选中，单次最多同时对比 6 份；桌面最多两行、窄屏单行横向滚动，顶部高度不随存档总量增长），以同源 iframe 内联渲染完整日报（`/api/report/archive/<filename>?inline=1`）。滚动任意一份时，其余各列按滚动进度比例同步到相同位置，支持开关同步、自动 / 2 / 3 / 4 列布局（每行排 N 列、超出换行，窄屏按最小列宽自动收敛，不产生横向滚动或半截列）、单份新窗口打开与下载。入口位于区间报告页工具栏的「日报对比」按钮与设置页存档列表的「并排对比」链接，后者可通过 `?files=` 预选指定日报。对比页工具栏「清理存档」面板同样分页（每页 12 份），支持逐份删除或清空全部存档，删除后当前对比列自动同步。
 
 ### 主题外观
 
-四页共享 `web/js/theme.js` 主题系统：顶栏右侧调色板按钮可快速切换 5 套预设主题（深空科技 / 深海蓝 / 星云紫 / 松林绿 / 清朗浅色）并自定义 7 项基础配色；设置页「主题外观」tab 提供预设卡片、取色器与实时预览。配置保存在浏览器 `localStorage`，跨页面与跨标签同步；ECharts 图表随主题重绘，分享海报与离线日报存档仍固定使用深空配色。
+五页共享 `web/js/theme.js` 主题系统：顶栏右侧调色板按钮可快速切换 5 套预设主题（深空科技 / 深海蓝 / 星云紫 / 松林绿 / 清朗浅色）并自定义 7 项基础配色；设置页「主题外观」tab 提供预设卡片、取色器与实时预览。配置保存在浏览器 `localStorage`，跨页面与跨标签同步；ECharts 图表随主题重绘，分享海报与离线日报存档仍固定使用深空配色。
 
 ### 手机安装（PWA）
 
@@ -420,7 +426,7 @@ docker compose down -v              # 同时删除命名卷（清除配置、缓
   - `wechat_config:/app/config` — 微信推送配置与 `scheduler_config.json`（三项定时任务）
   - `quant_cache:/app/data/cache` — 行情与雷达独立缓存
   - `quant_output:/app/output` — 回测报告与模拟盘状态
-  - `quant_reports:/app/reports` — 每日自动存档的离线日报 HTML，可在主页「每日日报自动存档」卡片查看与下载
+  - `quant_reports:/app/reports` — 按数据日期命名的每日离线日报 HTML，可在设置页「定时任务」的已存档日报列表下载、并排对比或删除/清空
 - 首次挂载空的 `quant_cache` 卷时，Docker 会把镜像内置缓存复制进卷；后续升级不会覆盖已有卷，缓存按版本号自动失效重抓。
 - 环境变量：`PORT`（容器内固定 9000，宿主机端口可由 `.env` 的 `PORT` 调整）、`TZ`（默认 `Asia/Shanghai`）、`WECHAT_CONFIG_PATH`、`SCHEDULER_CONFIG_PATH`（默认与微信配置同目录）、`REPORT_ARCHIVE_DIR`（默认 `/app/reports`）。
 - 手动构建：`docker build -t quant-etf .`；不通过 Compose 运行时请同时挂载 `/app/config`、`/app/data/cache`、`/app/output`、`/app/reports`，并设置 `REPORT_ARCHIVE_DIR=/app/reports`。

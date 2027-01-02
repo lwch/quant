@@ -64,7 +64,7 @@ ICONS_DIR = WEB_DIR / "icons"      # PWA 图标
 def _disable_stale_cache(resp):
     """接口与页面均禁止浏览器缓存，避免复权规则/数据更新后仍显示旧 K 线。"""
     if request.path.startswith("/api/") or request.path in (
-        "/", "/bull", "/report", "/settings",
+        "/", "/bull", "/report", "/settings", "/compare",
         "/header.css", "/header.js", "/theme.css", "/theme.js"
     ):
         resp.headers["Cache-Control"] = "no-store, max-age=0"
@@ -592,6 +592,12 @@ def settings_page():
     return send_from_directory(PAGES_DIR, "settings.html")
 
 
+@app.route("/compare")
+def compare_page():
+    """每日日报对比页（多份存档并排查看、同步滚动）。"""
+    return send_from_directory(PAGES_DIR, "compare.html")
+
+
 @app.route("/api/report")
 def api_report():
     """区间涨跌报告数据：period=daily|weekly|monthly。"""
@@ -606,12 +612,43 @@ def api_report():
 
 @app.route("/api/report/archive")
 def api_report_archive_list():
-    """列出已自动存档的每日日报 HTML 文件。"""
-    return jsonify({
-        "success": True,
-        "dir": str(archive.ARCHIVE_DIR),
-        "files": archive.list_archives(),
+    """列出已自动存档的每日日报 HTML 文件。
+
+    支持 ?page=1&size=20 服务端分页（size 上限 100）；不传分页参数时返回全量，
+    并附带 total / page / size / pages 供前端分页使用。
+    """
+    all_files = archive.list_archives()
+    total = len(all_files)
+    base = {"success": True, "dir": str(archive.ARCHIVE_DIR), "total": total}
+    page_arg = request.args.get("page")
+    size_arg = request.args.get("size")
+    if page_arg is None and size_arg is None:
+        base.update({"files": all_files, "page": 1, "size": total, "pages": 1})
+        return jsonify(base)
+    try:
+        page = max(1, int(page_arg or 1))
+        size = min(100, max(1, int(size_arg or 20)))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "分页参数无效"}), 400
+    pages = max(1, (total + size - 1) // size)
+    page = min(page, pages)
+    start = (page - 1) * size
+    base.update({
+        "files": all_files[start:start + size],
+        "page": page,
+        "size": size,
+        "pages": pages,
     })
+    return jsonify(base)
+
+
+@app.route("/api/report/archive", methods=["DELETE"])
+def api_report_archive_clear():
+    """清空全部日报存档。"""
+    try:
+        return jsonify(archive.clear_archives())
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
 
 
 @app.route("/api/report/archive/run", methods=["POST"])
@@ -626,10 +663,21 @@ def api_report_archive_run():
 
 @app.route("/api/report/archive/<filename>")
 def api_report_archive_file(filename):
-    """下载/查看指定的日报存档（仅允许存档目录内的 .html 文件）。"""
+    """下载或内联查看指定的日报存档（仅允许存档目录内的 .html 文件）。
+
+    默认作为附件下载；带 ?inline=1 时在页面中内联渲染，供对比页 iframe 使用。
+    """
     if not archive.get_archive_path(filename):
         return jsonify({"success": False, "error": "存档文件不存在"}), 404
-    return send_from_directory(archive.ARCHIVE_DIR, filename, as_attachment=True)
+    inline = request.args.get("inline") in ("1", "true", "True")
+    return send_from_directory(archive.ARCHIVE_DIR, filename, as_attachment=not inline)
+
+
+@app.route("/api/report/archive/<filename>", methods=["DELETE"])
+def api_report_archive_delete(filename):
+    """删除指定的日报存档。"""
+    res = archive.delete_archive(filename)
+    return jsonify(res), (200 if res.get("success") else 404)
 
 
 @app.route("/api/bull-radar")

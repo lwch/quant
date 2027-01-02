@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#070b12">
+<link rel="stylesheet" href="/theme.css">
+<script src="/theme.js"></script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ETF量化">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/header.css">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" href="/icons/icon-192.png">
+<title>ETF量化 · 日报对比</title>
+<style>
+:root{
+  --bg:#070b12; --panel:#0e1522; --panel2:#131c2c; --panel3:#182338;
+  --border:#1e2b40; --border2:#2a3a54;
+  --txt:#e7eef9; --muted:#93a4bd; --dim:#62748f;
+  --up:#ff4d5e; --down:#14c38e; --gold:#f5b942; --cyan:#38bdf8;
+  --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--txt);font-family:var(--sans);font-size:12px;line-height:1.5;
+  background-image:radial-gradient(circle at 12% 0%,color-mix(in srgb,var(--cyan) 6%,transparent),transparent 42%),
+                   radial-gradient(circle at 88% 2%,color-mix(in srgb,var(--gold) 5%,transparent),transparent 38%)}
+.toolbar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;padding:10px max(20px,calc((100% - 1440px) / 2));border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--bg) 96%,transparent)}
+.tb-left,.tb-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.tb-left,.tb-right{flex:1 1 100%}
+.tb-label{font-size:12px;font-weight:600;color:var(--gold);white-space:nowrap}
+.chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1 1 auto;min-width:0}
+.chips::-webkit-scrollbar{height:4px}
+.chips::-webkit-scrollbar-thumb{background:var(--border2);border-radius:4px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:27px;padding:0 9px;border:1px solid var(--border2);border-radius:6px;background:var(--panel);color:var(--muted);font-size:11.5px;cursor:pointer;user-select:none;white-space:nowrap;transition:.15s}
+.chip:hover{border-color:var(--cyan)}
+.chip.on{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 12%,transparent);color:var(--gold)}
+.chip .mark{width:8px;height:8px;border-radius:2px;border:1px solid var(--dim);display:inline-block;flex:none}
+.chip.on .mark{background:var(--gold);border-color:var(--gold)}
+.chip .day{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.chip-pager{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:11px;color:var(--dim);font-family:var(--mono)}
+.chip-pager .pg-btn{height:24px;min-width:24px;padding:0 6px;border:1px solid var(--border2);border-radius:5px;background:var(--panel);color:var(--muted);cursor:pointer;font-size:13px;line-height:1}
+.chip-pager .pg-btn:hover:not(:disabled){border-color:var(--cyan);color:var(--txt)}
+.chip-pager .pg-btn:disabled{opacity:.35;cursor:not-allowed}
+.chip-pager .pg-info{font-size:10.5px;color:var(--dim)}
+.btn{height:27px;padding:0 9px;border:1px solid var(--border2);border-radius:6px;background:var(--panel);color:var(--muted);font-size:11.5px;cursor:pointer;white-space:nowrap;transition:.15s}
+.btn:hover{border-color:var(--cyan);color:var(--txt)}
+.btn.primary{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 12%,transparent);color:var(--gold)}
+.sw-label,.col-label{display:inline-flex;align-items:center;gap:5px;height:27px;padding:0 9px;border:1px solid var(--border2);border-radius:6px;background:var(--panel);color:var(--muted);font-size:11.5px;cursor:pointer;white-space:nowrap;user-select:none;transition:.15s}
+.sw-label:hover,.col-label:hover{border-color:var(--cyan);color:var(--txt)}
+.sw-label.on{border-color:var(--down);color:var(--down);background:color-mix(in srgb,var(--down) 10%,transparent)}
+.sw-label input{accent-color:var(--down);cursor:pointer}
+.col-label{gap:4px;padding:0 7px 0 9px}
+.col-label select{height:24px;border:0;border-radius:0;background:transparent;color:var(--txt);font-size:11.5px;padding:0 2px 0 3px;cursor:pointer;outline:none}
+.col-label select option{background:var(--panel2);color:var(--txt)}
+.sync-pos{font-family:var(--mono);font-size:11px;color:var(--cyan);white-space:nowrap;min-width:52px;text-align:right}
+.stage{flex:1;min-height:0;overflow:auto;padding:12px max(20px,calc((100% - 1440px) / 2)) 16px}
+.cols{display:grid;grid-template-columns:repeat(var(--cols-n,1),minmax(0,1fr));grid-auto-rows:minmax(220px,1fr);gap:12px;width:100%;min-height:100%}
+.col{display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid var(--border2);border-radius:10px;background:var(--panel);overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.col-hd{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border2);background:var(--panel2)}
+.col-title{display:flex;align-items:baseline;gap:8px;min-width:0}
+.col-date{font-family:var(--mono);font-size:13px;font-weight:700;color:var(--gold);white-space:nowrap}
+.col-meta{font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.col-acts{display:flex;align-items:center;gap:5px;flex:none}
+.mini{height:23px;padding:0 7px;border:1px solid var(--border2);border-radius:5px;background:var(--panel3);color:var(--muted);font-size:10.5px;text-decoration:none;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center}
+.mini:hover{border-color:var(--cyan);color:var(--txt)}
+.mini.x{color:var(--up);font-size:14px;line-height:1;padding:0 7px}
+.col iframe{flex:1;width:100%;min-height:0;border:0;background:#070b12;display:block}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;color:var(--muted)}
+.empty h2{font-size:16px;color:var(--txt);font-weight:600}
+.empty p{font-size:12px;max-width:460px;line-height:1.8}
+.empty .btn.primary{height:32px;padding:0 16px;font-size:12px}
+.note{font-size:11px;color:var(--dim)}
+.clean-pop{position:fixed;left:12px;z-index:60;width:350px;max-width:calc(100vw - 24px);max-height:62vh;overflow:hidden;display:none;flex-direction:column;padding:12px;border:1px solid var(--border2);border-radius:10px;background:var(--panel);color:var(--txt);box-shadow:0 18px 48px rgba(0,0,0,.45)}
+.clean-pop.on{display:flex}
+#cleanList{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:4px}
+.cp-head,.cp-pager,.cp-foot{flex:none}
+.cp-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:12.5px;font-weight:600;color:var(--txt)}
+.cp-head button{border:none;background:none;color:var(--muted);cursor:pointer;font-size:14px}
+.cp-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border2);font-size:11.5px}
+.cp-row .day{font-family:var(--mono);font-weight:600;color:var(--gold);white-space:nowrap}
+.cp-row .meta{flex:1;color:var(--dim);font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp-row .mini.x{color:var(--up);font-size:10.5px}
+.cp-empty{color:var(--dim);font-size:11.5px;padding:8px 0}
+.cp-pager{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;color:var(--dim);font-size:11px}
+.cp-pager .pg-btns{display:flex;gap:5px}
+.cp-pager .mini:disabled{opacity:.35;cursor:not-allowed}
+.cp-foot{display:flex;justify-content:flex-end;margin-top:10px}
+@media(max-width:900px){
+  .toolbar{padding:8px 20px;gap:8px}
+  .stage{padding:10px 20px 14px}
+  .tb-left{flex:1 1 100%}
+  .chips{flex-wrap:nowrap;height:30px;max-height:none;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+  .tb-label{display:none}
+}
+@media(max-width:640px){
+  .toolbar{padding:8px 12px}
+  .stage{padding:10px 12px 14px}
+  .chip-pager .pg-info{display:none}
+}
+</style>
+</head>
+<body>
+<script>window.HEADER={title:'日报对比',sub:'DAILY REPORT COMPARE · 多份同步滚动',icon:'ic-compare',pill:'<span class="hd-pill">已选 <b id="selCount">0</b> / <b id="allCount">0</b> 份日报</span>'};</script>
+<script src="/header.js"></script>
+
+<div class="toolbar">
+  <div class="tb-left">
+    <span class="tb-label">存档日报</span>
+    <div class="chips" id="chips"></div>
+  </div>
+  <div class="tb-right">
+    <div class="chip-pager" id="chipPager" style="display:none">
+      <button class="pg-btn" id="chipPrev" type="button" title="上一页">‹</button>
+      <span class="pg-info" id="chipPageInfo">1 / 1</span>
+      <button class="pg-btn" id="chipNext" type="button" title="下一页">›</button>
+    </div>
+    <button class="btn" id="btnRecent2" type="button">最近 2 份</button>
+    <button class="btn" id="btnRecent3" type="button">最近 3 份</button>
+    <button class="btn" id="btnAll" type="button" title="勾选当前页的日报（最多 6 份）">选本页</button>
+    <button class="btn" id="btnClear" type="button">清空选择</button>
+    <button class="btn" id="btnClean" type="button" title="删除磁盘上的日报存档文件">清理存档</button>
+    <label class="sw-label on" id="syncLabel"><input type="checkbox" id="syncToggle" checked>同步滚动</label>
+    <label class="col-label">列数
+      <select id="colSelect"><option value="auto">自动</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select>
+    </label>
+    <span class="sync-pos" id="syncPos"></span>
+  </div>
+</div>
+
+<div class="clean-pop" id="cleanPop">
+  <div class="cp-head"><span>清理日报存档</span><button type="button" id="cpClose" aria-label="关闭">✕</button></div>
+  <div id="cleanList"></div>
+  <div class="cp-pager" id="cleanPager" style="display:none"></div>
+  <div class="cp-foot"><button class="btn" id="btnCleanAll" type="button">清空全部存档</button></div>
+</div>
+
+<div class="stage" id="stage">
+  <div class="cols" id="cols"></div>
+  <div class="empty" id="empty" style="display:none">
+    <h2>暂无可对比的日报存档</h2>
+    <p>每日 18:20 会自动生成当天的离线日报。也可以先手动生成一份，再勾选多份日报并排对比；滚动任意一份，其余日报会同步到相同位置。</p>
+    <button class="btn primary" id="btnGen" type="button">立即生成当天日报</button>
+    <div class="note">或在「设置 → 定时任务 → 每日日报自动存档」中调整时间与开关</div>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(id){ return document.getElementById(id); };
+  var state = {files:[], selected:[], sync:true, frames:{}, syncing:false, syncTimer:null, chipPage:1, cleanPage:1, cleanBtn:null};
+  var CHIP_SIZE = 16, CLEAN_SIZE = 12, MAX_COMPARE = 6;
+  var byName = function(n){ return state.files.filter(function(f){ return f.name === n; })[0]; };
+  var dayOf = function(n){ var m = /(\d{4}-\d{2}-\d{2})/.exec(n || ''); return m ? m[1] : (n || '—'); };
+  var sizeOf = function(b){ return b >= 1048576 ? (b/1048576).toFixed(1)+' MB' : Math.max(1,Math.round(b/1024))+' KB'; };
+  var enc = function(n){ return encodeURIComponent(n); };
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
+    });
+  }
+
+  function updateCounts(){
+    $('selCount').textContent = state.selected.length;
+    $('allCount').textContent = state.files.length;
+  }
+
+  function chipSlice(){
+    var pages = Math.max(1, Math.ceil(state.files.length / CHIP_SIZE));
+    state.chipPage = Math.min(pages, Math.max(1, state.chipPage));
+    var start = (state.chipPage - 1) * CHIP_SIZE;
+    return {items: state.files.slice(start, start + CHIP_SIZE), page: state.chipPage, pages: pages};
+  }
+
+  function renderChips(){
+    var box = $('chips'), pg = $('chipPager');
+    if(!state.files.length){ box.innerHTML = ''; pg.style.display = 'none'; return; }
+    var s = chipSlice();
+    box.innerHTML = s.items.map(function(f){
+      var on = state.selected.indexOf(f.name) >= 0;
+      return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-file="' + esc(f.name) + '" title="' + esc(f.mtime) + ' · ' + sizeOf(f.size) + '">'
+        + '<i class="mark"></i><span class="day">' + dayOf(f.name) + '</span></button>';
+    }).join('');
+    pg.style.display = s.pages > 1 ? 'inline-flex' : 'none';
+    $('chipPageInfo').textContent = s.page + ' / ' + s.pages;
+    $('chipPrev').disabled = s.page <= 1;
+    $('chipNext').disabled = s.page >= s.pages;
+  }
+
+  function toggle(name){
+    var i = state.selected.indexOf(name);
+    if(i >= 0) state.selected.splice(i, 1);
+    else {
+      if(state.selected.length >= MAX_COMPARE){
+        alert('最多同时对比 ' + MAX_COMPARE + ' 份日报，请先移出部分再勾选。');
+        return;
+      }
+      state.selected.push(name);
+    }
+    renderChips();
+    updateCounts();
+    renderCols();
+  }
+
+  function syncColumns(){
+    var val = $('colSelect').value;
+    var want = val === 'auto' ? Math.min(Math.max(state.selected.length, 1), 4) : Number(val);
+    var pad = window.innerWidth <= 640 ? 24 : 40;
+    var avail = Math.min(window.innerWidth, 1480) - pad;
+    var maxFit = Math.max(1, Math.floor((avail + 12) / (320 + 12)));
+    var n = Math.min(want, maxFit, Math.max(state.selected.length, 1));
+    $('cols').style.setProperty('--cols-n', n);
+  }
+
+  function bindScroll(win, name){
+    if(!win || win.__quantBound) return;
+    win.__quantBound = true;
+    win.addEventListener('scroll', function(){
+      if(!state.sync || state.syncing) return;
+      var doc = win.document;
+      var root = doc && (doc.documentElement || doc.body);
+      if(!root) return;
+      var max = Math.max(1, (root.scrollHeight || 0) - win.innerHeight);
+      var ratio = Math.min(1, Math.max(0, win.scrollY / max));
+      $('syncPos').textContent = Math.round(ratio * 100) + '%';
+      state.syncing = true;
+      clearTimeout(state.syncTimer);
+      Object.keys(state.frames).forEach(function(k){
+        if(k === name) return;
+        var f = state.frames[k];
+        var w = f && f.contentWindow;
+        if(!w) return;
+        var d = w.document;
+        var r = d && (d.documentElement || d.body);
+        if(!r) return;
+        var m = Math.max(1, (r.scrollHeight || 0) - w.innerHeight);
+        try { w.scrollTo(0, ratio * m); } catch(e) {}
+      });
+      state.syncTimer = setTimeout(function(){ state.syncing = false; }, 80);
+    }, {passive:true});
+  }
+
+  function renderCols(){
+    if(state.selected.length > MAX_COMPARE) state.selected = state.selected.slice(0, MAX_COMPARE);
+    var box = $('cols');
+    Object.keys(state.frames).forEach(function(k){ delete state.frames[k]; });
+    box.innerHTML = '';
+    $('empty').style.display = state.selected.length ? 'none' : 'flex';
+    if(!state.selected.length){ $('syncPos').textContent = ''; return; }
+    syncColumns();
+
+    state.selected.forEach(function(name){
+      var f = byName(name);
+      if(!f) return;
+      var col = document.createElement('div');
+      col.className = 'col';
+      col.innerHTML =
+        '<div class="col-hd">'
+        + '<div class="col-title"><span class="col-date">' + dayOf(name) + '</span>'
+        + '<span class="col-meta">' + sizeOf(f.size) + ' · ' + esc(f.mtime) + '</span></div>'
+        + '<div class="col-acts">'
+        + '<a class="mini" href="/api/report/archive/' + enc(name) + '?inline=1" target="_blank" rel="noopener">新窗口</a>'
+        + '<a class="mini" href="/api/report/archive/' + enc(name) + '" download>下载</a>'
+        + '<button class="mini x" type="button" title="移出对比" data-remove="' + esc(name) + '">×</button>'
+        + '</div></div>'
+        + '<iframe title="' + esc(dayOf(name)) + ' 日报" loading="eager"></iframe>';
+      box.appendChild(col);
+      var frame = col.querySelector('iframe');
+      frame.addEventListener('load', function(){
+        try {
+          bindScroll(frame.contentWindow, name);
+          // 存档渲染完成后按当前同步位置对齐
+          if(state.sync && $('syncPos').textContent){
+            var pct = parseInt($('syncPos').textContent, 10) / 100;
+            var d = frame.contentDocument || frame.contentWindow.document;
+            var r = d && (d.documentElement || d.body);
+            if(r){
+              var m = Math.max(1, (r.scrollHeight || 0) - frame.contentWindow.innerHeight);
+              frame.contentWindow.scrollTo(0, pct * m);
+            }
+          }
+        } catch(e) {}
+      });
+      state.frames[name] = frame;
+      frame.src = '/api/report/archive/' + enc(name) + '?inline=1';
+    });
+  }
+
+  function renderClean(){
+    var box = $('cleanList'), pager = $('cleanPager');
+    if(!state.files.length){
+      box.innerHTML = '<div class="cp-empty">暂无存档文件</div>';
+      pager.style.display = 'none';
+      $('btnCleanAll').disabled = true;
+      $('btnCleanAll').textContent = '清空全部存档';
+      return;
+    }
+    var pages = Math.max(1, Math.ceil(state.files.length / CLEAN_SIZE));
+    state.cleanPage = Math.min(pages, Math.max(1, state.cleanPage));
+    var start = (state.cleanPage - 1) * CLEAN_SIZE;
+    var items = state.files.slice(start, start + CLEAN_SIZE);
+    $('btnCleanAll').disabled = false;
+    $('btnCleanAll').textContent = '清空全部存档（' + state.files.length + '）';
+    box.innerHTML = items.map(function(f){
+      return '<div class="cp-row"><span class="day">' + dayOf(f.name) + '</span>'
+        + '<span class="meta">' + sizeOf(f.size) + ' · ' + esc(f.mtime) + '</span>'
+        + '<button class="mini x" type="button" data-clean-del="' + esc(f.name) + '">删除</button></div>';
+    }).join('');
+    pager.style.display = pages > 1 ? 'flex' : 'none';
+    if(pages > 1){
+      pager.innerHTML = '<span>共 ' + state.files.length + ' 份 · 第 ' + state.cleanPage + ' / ' + pages + ' 页</span>'
+        + '<div class="pg-btns">'
+        + '<button class="mini" type="button" id="cpPrev" ' + (state.cleanPage <= 1 ? 'disabled' : '') + '>上一页</button>'
+        + '<button class="mini" type="button" id="cpNext" ' + (state.cleanPage >= pages ? 'disabled' : '') + '>下一页</button></div>';
+      $('cpPrev').addEventListener('click', function(){ state.cleanPage--; renderClean(); });
+      $('cpNext').addEventListener('click', function(){ state.cleanPage++; renderClean(); });
+    }
+  }
+
+  function refreshList(preserve){
+    var keep = preserve ? state.selected.slice() : null;
+    fetch('/api/report/archive', {cache:'no-store'})
+      .then(function(r){ return r.json(); })
+      .then(function(resp){
+        state.files = (resp && resp.files) || [];
+        if(keep){
+          state.selected = keep.filter(function(n){ return byName(n); });
+        } else {
+          var q = new URLSearchParams(location.search).get('files');
+          var wanted = q ? q.split(',').filter(function(n){ return byName(n); })
+                         : state.files.slice(0, 2).map(function(f){ return f.name; });
+          state.selected = wanted.filter(function(n, i){ return wanted.indexOf(n) === i; });
+        }
+        renderChips();
+        updateCounts();
+        renderCols();
+        renderClean();
+      })
+      .catch(function(){
+        $('empty').style.display = 'flex';
+        $('empty').querySelector('h2').textContent = '读取存档列表失败';
+      });
+  }
+  function loadList(){ refreshList(false); }
+
+  function delArchive(name){
+    if(!confirm('确定删除日报存档「' + name + '」吗？此操作不可恢复。')) return;
+    fetch('/api/report/archive/' + enc(name), {method:'DELETE'})
+      .then(function(r){ return r.json(); })
+      .then(function(res){
+        if(!res.success){ alert('删除失败：' + (res.error || '未知错误')); return; }
+        refreshList(true);
+      })
+      .catch(function(){ alert('删除失败：请求异常'); });
+  }
+
+  function clearAllArchives(){
+    if(!state.files.length) return;
+    if(!confirm('确定清空全部 ' + state.files.length + ' 份日报存档吗？此操作不可恢复。')) return;
+    fetch('/api/report/archive', {method:'DELETE'})
+      .then(function(r){ return r.json(); })
+      .then(function(res){
+        if(!res.success){ alert('清空失败：' + (res.error || '未知错误')); return; }
+        refreshList(true);
+      })
+      .catch(function(){ alert('清空失败：请求异常'); });
+  }
+
+  $('chips').addEventListener('click', function(e){
+    var el = e.target.closest('.chip');
+    if(el) toggle(el.getAttribute('data-file'));
+  });
+  $('cols').addEventListener('click', function(e){
+    var el = e.target.closest('[data-remove]');
+    if(el) toggle(el.getAttribute('data-remove'));
+  });
+  $('btnRecent2').addEventListener('click', function(){
+    state.selected = state.files.slice(0, 2).map(function(f){ return f.name; });
+    renderChips(); updateCounts(); renderCols();
+  });
+  $('btnRecent3').addEventListener('click', function(){
+    state.selected = state.files.slice(0, 3).map(function(f){ return f.name; });
+    renderChips(); updateCounts(); renderCols();
+  });
+  $('chipPrev').addEventListener('click', function(){ state.chipPage--; renderChips(); });
+  $('chipNext').addEventListener('click', function(){ state.chipPage++; renderChips(); });
+  $('btnAll').addEventListener('click', function(){
+    var s = chipSlice();
+    state.selected = s.items.slice(0, MAX_COMPARE).map(function(f){ return f.name; });
+    renderChips(); updateCounts(); renderCols();
+    if(s.items.length > MAX_COMPARE) alert('单次最多同时对比 ' + MAX_COMPARE + ' 份日报，已勾选本页前 ' + MAX_COMPARE + ' 份。');
+  });
+  $('btnClear').addEventListener('click', function(){
+    state.selected = [];
+    renderChips(); updateCounts(); renderCols();
+  });
+  $('syncToggle').addEventListener('change', function(){
+    state.sync = this.checked;
+    $('syncLabel').classList.toggle('on', state.sync);
+    if(!state.sync) $('syncPos').textContent = '';
+  });
+  $('colSelect').addEventListener('change', syncColumns);
+  window.addEventListener('resize', function(){ syncColumns(); positionClean(); });
+  $('btnGen').addEventListener('click', function(){
+    var btn = this;
+    btn.disabled = true; btn.textContent = '生成中…';
+    fetch('/api/report/archive/run', {method:'POST'})
+      .then(function(r){ return r.json(); })
+      .then(function(resp){
+        if(resp && resp.success) state.selected.length ? refreshList(true) : loadList();
+        else { btn.disabled = false; btn.textContent = '生成失败，重试'; }
+      })
+      .catch(function(){ btn.disabled = false; btn.textContent = '生成失败，重试'; });
+  });
+
+  function closeClean(){ $('cleanPop').classList.remove('on'); }
+  function positionClean(){
+    var btn = state.cleanBtn, pop = $('cleanPop');
+    if(!btn || !pop.classList.contains('on')) return;
+    var r = btn.getBoundingClientRect();
+    var w = Math.min(350, window.innerWidth - 24);
+    var left = r.left;
+    if(left + w > window.innerWidth - 12) left = Math.max(12, Math.min(r.right - w, window.innerWidth - w - 12));
+    pop.style.left = Math.round(left) + 'px';
+    var top = r.bottom + 6;
+    var h = pop.offsetHeight;
+    if(top + h > window.innerHeight - 12) top = Math.max(12, r.top - h - 6);
+    pop.style.top = Math.round(top) + 'px';
+  }
+  $('btnClean').addEventListener('click', function(e){
+    e.stopPropagation();
+    var pop = $('cleanPop');
+    if(pop.classList.contains('on')) { closeClean(); return; }
+    state.cleanBtn = this;
+    renderClean();
+    pop.classList.add('on');
+    positionClean();
+  });
+  $('cpClose').addEventListener('click', closeClean);
+  $('btnCleanAll').addEventListener('click', clearAllArchives);
+  $('cleanList').addEventListener('click', function(e){
+    var el = e.target.closest('[data-clean-del]');
+    if(el) delArchive(el.getAttribute('data-clean-del'));
+  });
+  document.addEventListener('click', function(e){
+    if($('cleanPop').classList.contains('on') && !e.target.closest('#cleanPop') && !e.target.closest('#btnClean')) closeClean();
+  });
+
+  loadList();
+})();
+</script>
+</body>
+</html>

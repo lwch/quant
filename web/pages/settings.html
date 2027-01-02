@@ -117,6 +117,14 @@ a.link:hover{text-decoration:underline}
 .files a{color:var(--accent2);text-decoration:none;font-size:12px}
 .files a:hover{text-decoration:underline}
 .files .meta{color:var(--dim);font-size:11px}
+.files a.del{color:var(--up,#ff4d5e);margin-left:6px}
+.files a.del:hover{opacity:.8}
+.files .ft-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.files .ft-row .btn{height:24px;padding:0 8px;font-size:11px}
+.files .pager{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:1px dashed var(--line2);font-size:11px;color:var(--dim)}
+.files .pg-btns{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.files .pager .btn{height:24px;padding:0 8px;font-size:11px}
+.files .pager .btn:disabled{opacity:.4;cursor:not-allowed}
 .note-list{margin:0;padding-left:18px;color:var(--muted);font-size:12px;line-height:1.85}
 .note-list li{margin-bottom:4px}
 @media(max-width:1080px){.layout{grid-template-columns:1fr}.side{position:static}.side-tabs{grid-template-columns:1fr 1fr}.ov-list{grid-template-columns:repeat(2,1fr)}}
@@ -319,7 +327,7 @@ a.link:hover{text-decoration:underline}
         <div class="history" id="repWrapHistory"><div class="ht">最近存档记录</div><div id="repHistory"></div></div>
         <div class="note">
           每天自动生成<strong>完整日报的离线 HTML 文件</strong>（自包含样式与数据，无需联网或访问内网服务，可直接转发到微信）。
-          文件按当天日期命名并保存在 <code id="archiveDir">output/reports</code>（Docker 下由 <code>quant_reports</code> 卷持久化），当天重复生成覆盖同一文件；无需配置微信推送即可使用。
+          文件按数据所在日期（最新交易日）命名并保存在 <code id="archiveDir">output/reports</code>（Docker 下由 <code>quant_reports</code> 卷持久化），同一数据日期重复生成覆盖同一文件；列表分页展示，支持单份删除与清空全部；无需配置微信推送即可使用。
         </div>
         <div class="files" id="archiveFiles"></div>
       </div>
@@ -657,19 +665,67 @@ function runTask(key){
   });
 }
 
+var ARCHIVE_FILES = [], ARCHIVE_PAGE = 1, ARCHIVE_SIZE = 12;
+function renderArchiveFiles(){
+  var box = byId('archiveFiles');
+  var files = ARCHIVE_FILES, total = files.length;
+  var pages = Math.max(1, Math.ceil(total / ARCHIVE_SIZE));
+  if(ARCHIVE_PAGE > pages) ARCHIVE_PAGE = pages;
+  if(ARCHIVE_PAGE < 1) ARCHIVE_PAGE = 1;
+  var start = (ARCHIVE_PAGE - 1) * ARCHIVE_SIZE;
+  var pageFiles = files.slice(start, start + ARCHIVE_SIZE);
+  if(!total){
+    box.innerHTML = '<div class="ft">已存档日报</div><div class="muted">暂无存档文件，可点击「立即存档当天日报」生成</div>';
+    return;
+  }
+  box.innerHTML = '<div class="ft-row"><div class="ft">已存档日报（点击下载，或并排对比）</div>'
+    + '<button class="btn ghost" id="clearArchivesBtn" type="button">清空全部（'+total+'）</button></div>'
+    + pageFiles.map(function(f){
+        var other = pageFiles.filter(function(x){ return x.name !== f.name; })[0]
+          || files.filter(function(x){ return x.name !== f.name; })[0] || f;
+        var pair = encodeURIComponent(f.name) + ',' + encodeURIComponent(other.name);
+        return '<div style="line-height:1.9">📄 <a href="/api/report/archive/'+encodeURIComponent(f.name)+'" download>'
+          + esc(f.name) + '</a> <a href="/compare?files='+pair+'" style="margin-left:6px">并排对比</a>'
+          + ' <a class="del" href="javascript:;" data-del="'+esc(f.name)+'">删除</a>'
+          + ' <span class="meta">'+(f.size/1024).toFixed(0)+' KB · '+esc(f.mtime)+'</span></div>';
+      }).join('')
+    + '<div class="pager"><span>共 '+total+' 份 · 第 '+ARCHIVE_PAGE+' / '+pages+' 页（每页 '+ARCHIVE_SIZE+' 份）</span>'
+    + '<div class="pg-btns">'
+    + '<button class="btn ghost" id="pgPrev" type="button" '+(ARCHIVE_PAGE <= 1 ? 'disabled' : '')+'>上一页</button>'
+    + '<button class="btn ghost" id="pgNext" type="button" '+(ARCHIVE_PAGE >= pages ? 'disabled' : '')+'>下一页</button>'
+    + '<a class="btn ghost" href="/compare">打开日报对比页 →</a></div></div>';
+  byId('pgPrev').addEventListener('click', function(){ ARCHIVE_PAGE--; renderArchiveFiles(); });
+  byId('pgNext').addEventListener('click', function(){ ARCHIVE_PAGE++; renderArchiveFiles(); });
+  byId('clearArchivesBtn').addEventListener('click', function(){
+    if(!confirm('确定清空全部 '+total+' 份日报存档吗？此操作不可恢复。')) return;
+    fetch('/api/report/archive',{method:'DELETE'}).then(function(r){return r.json();}).then(function(res){
+      if(!res.success){ alert('清空失败：'+(res.error||'未知错误')); return; }
+      ARCHIVE_PAGE = 1;
+      loadArchiveFiles();
+    }).catch(function(){ alert('清空失败：请求异常'); });
+  });
+}
 function loadArchiveFiles(){
   var box = byId('archiveFiles');
   fetch('/api/report/archive',{cache:'no-store'}).then(function(r){return r.json();}).then(function(resp){
     if(!resp.success){ box.textContent = '读取存档列表失败'; return; }
     if(resp.dir) byId('archiveDir').textContent = resp.dir;
-    var files = resp.files || [];
-    if(!files.length){ box.innerHTML = '<div class="ft">已存档日报</div><div class="muted">暂无存档文件，可点击「立即存档当天日报」生成</div>'; return; }
-    box.innerHTML = '<div class="ft">已存档日报（点击下载）</div>' + files.slice(0, 12).map(function(f){
-      return '<div style="line-height:1.9">📄 <a href="/api/report/archive/'+encodeURIComponent(f.name)+'" download>'
-        + esc(f.name) + '</a> <span class="meta">'+(f.size/1024).toFixed(0)+' KB · '+esc(f.mtime)+'</span></div>';
-    }).join('');
+    ARCHIVE_FILES = resp.files || [];
+    renderArchiveFiles();
   }).catch(function(){ box.textContent = '读取存档列表失败'; });
 }
+
+byId('archiveFiles').addEventListener('click', function(e){
+  var el = e.target.closest('[data-del]');
+  if(!el) return;
+  var name = el.getAttribute('data-del');
+  if(!confirm('确定删除日报存档「'+name+'」吗？此操作不可恢复。')) return;
+  fetch('/api/report/archive/'+encodeURIComponent(name),{method:'DELETE'})
+    .then(function(r){return r.json();}).then(function(res){
+      if(!res.success){ alert('删除失败：'+(res.error||'未知错误')); return; }
+      loadArchiveFiles();
+    }).catch(function(){ alert('删除失败：请求异常'); });
+});
 
 Object.keys(TASK_META).forEach(function(key){
   var p = TASK_META[key].p;

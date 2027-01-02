@@ -50,7 +50,7 @@ def _run_one(universe, name, params=None):
 def _require_strategies():
     if not strategies.STRATEGY_REGISTRY:
         raise SystemExit(
-            "当前无已注册策略（内置策略已全部删除）。请先在 strategies.py 中实现策略类，"
+            "当前无已注册策略（内置策略已全部删除）。请先在 quant/core/strategies/ 中实现策略类，"
             "并注册到 STRATEGY_REGISTRY 后重试。"
         )
 

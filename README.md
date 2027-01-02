@@ -261,7 +261,7 @@ python3 web.py --port 9000
 
 ## 新增策略
 
-1. 在 `quant/core/strategies.py` 继承 `Strategy`，设置唯一 `name`，实现 `generate(date, data, current_weights)`：
+1. 在 `quant/core/strategies/` 下新建文件（如 `my_strategy.py`），继承 `Strategy`，设置唯一 `name`，实现 `generate(date, data, current_weights)`：
 
 ```python
 class MyStrategy(Strategy):
@@ -274,7 +274,7 @@ class MyStrategy(Strategy):
 ```
 
 2. 可选：在 `quant/core/config.py` 的 `STRATEGY_PARAMS` 中加同名默认参数，在 `STRATEGY_PARAM_META` 补充中文展示信息。
-3. 在 `quant/core/strategies.py` 末尾注册：`STRATEGY_REGISTRY = {"my_strategy": MyStrategy}`。
+3. 在 `quant/core/strategies/__init__.py` 的 `STRATEGY_REGISTRY` 中注册：`STRATEGY_REGISTRY = {"my_strategy": MyStrategy}`。
 
 注册后刷新页面或重跑命令行即可使用；策略只能输出白名单内标的。
 
@@ -324,7 +324,12 @@ quant/                        # 仓库根目录即工作目录，web.py / cli.py
 │   │   ├── config.py         # 白名单、交易 / 风控参数、策略参数、基准与分红拆分表
 │   │   ├── data.py           # 行情获取、缓存、复权与降级
 │   │   ├── dividends.py      # 现金分红与份额拆分事件处理
-│   │   ├── strategies.py     # 策略基类与三个内置策略
+│   │   ├── strategies/       # 策略包：基类与内置策略，每个策略一个文件
+│   │   │   ├── base.py              # Strategy 基类与通用工具
+│   │   │   ├── cycle_rotation.py    # 牛熊风格轮动（创业板 ↔ 银行ETF）
+│   │   │   ├── monthly_rebalance.py # 月末再平衡（创业板 + 银行ETF）
+│   │   │   ├── dividend_swing.py    # 红利低波100高抛低吸
+│   │   │   └── __init__.py          # 策略注册表 STRATEGY_REGISTRY 与 build_strategy
 │   │   ├── benchmarks.py     # 多基准（固定权重买入持有）
 │   │   ├── engine.py         # 回测引擎与模拟盘
 │   │   └── analysis.py       # 绩效指标与交易统计

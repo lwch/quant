@@ -309,22 +309,22 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
 .act-btn.compare-btn:hover{background:color-mix(in srgb,var(--cyan) 20%,transparent)}
 .save-toast{position:fixed;right:18px;bottom:18px;z-index:90;max-width:min(420px,90vw);padding:10px 14px;border:1px solid var(--gold);border-radius:8px;background:var(--panel);color:var(--txt);font-size:12px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
 .save-toast[hidden]{display:none}
-.share-mask{position:fixed;inset:0;z-index:60;background:rgba(3,6,12,.78);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px}
-.share-mask[hidden]{display:none}
-.share-modal{width:min(880px,100%);max-height:92vh;overflow:auto;background:var(--panel);border:1px solid var(--border2);border-radius:12px}
-.share-hd{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border);font-size:14px;font-weight:700;color:var(--gold)}
-.share-mods{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px 16px 0}
-.share-mods .mod{text-align:left;border:1px solid var(--border2);border-radius:7px;background:var(--panel2);color:var(--txt);padding:9px 11px;cursor:pointer;font-family:var(--sans);transition:.15s}
-.share-mods .mod:hover{border-color:var(--cyan)}
-.share-mods .mod.on{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 12%,transparent);color:var(--gold)}
-.share-mods .mod b{display:block;font-size:12.5px;font-weight:700}
-.share-mods .mod small{display:block;font-size:10px;color:var(--dim);margin-top:3px}
-.share-mods .mod.on small{color:color-mix(in srgb,var(--gold) 75%,transparent)}
-.share-x{border:none;background:transparent;color:var(--muted);font-size:18px;cursor:pointer;line-height:1;padding:2px 6px}
-.share-body{display:grid;grid-template-columns:minmax(0,290px) minmax(0,1fr);gap:18px;padding:16px}
-.share-poster{width:100%;height:min(420px,52vh);object-fit:cover;object-position:top;border-radius:8px;border:1px solid var(--border);display:block;cursor:zoom-in;background:var(--bg)}
-.share-poster:hover{border-color:var(--gold)}
-.share-poster-tip{margin-top:7px;text-align:center;font-size:10.5px;color:var(--dim)}
+.dlg-mask{position:fixed;inset:0;z-index:60;background:rgba(3,6,12,.78);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px}
+.dlg-mask[hidden]{display:none}
+.dlg-modal{width:min(880px,100%);max-height:92vh;overflow:auto;background:var(--panel);border:1px solid var(--border2);border-radius:12px}
+.dlg-hd{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border);font-size:14px;font-weight:700;color:var(--gold)}
+.dlg-mods{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px 16px 0}
+.dlg-mods .mod{text-align:left;border:1px solid var(--border2);border-radius:7px;background:var(--panel2);color:var(--txt);padding:9px 11px;cursor:pointer;font-family:var(--sans);transition:.15s}
+.dlg-mods .mod:hover{border-color:var(--cyan)}
+.dlg-mods .mod.on{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 12%,transparent);color:var(--gold)}
+.dlg-mods .mod b{display:block;font-size:12.5px;font-weight:700}
+.dlg-mods .mod small{display:block;font-size:10px;color:var(--dim);margin-top:3px}
+.dlg-mods .mod.on small{color:color-mix(in srgb,var(--gold) 75%,transparent)}
+.dlg-x{border:none;background:transparent;color:var(--muted);font-size:18px;cursor:pointer;line-height:1;padding:2px 6px}
+.dlg-body{display:grid;grid-template-columns:minmax(0,290px) minmax(0,1fr);gap:18px;padding:16px}
+.dlg-poster{width:100%;height:min(420px,52vh);object-fit:cover;object-position:top;border-radius:8px;border:1px solid var(--border);display:block;cursor:zoom-in;background:var(--bg)}
+.dlg-poster:hover{border-color:var(--gold)}
+.dlg-poster-tip{margin-top:7px;text-align:center;font-size:10.5px;color:var(--dim)}
 .poster-lb{position:fixed;inset:0;z-index:80;background:rgba(3,6,12,.94);backdrop-filter:blur(8px);display:flex;flex-direction:column}
 .poster-lb[hidden]{display:none}
 .poster-lb-bar{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--border2);background:var(--panel);color:var(--gold);font-size:13px;font-weight:700;flex:none}
@@ -333,24 +333,24 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
 .poster-lb-stage{flex:1;overflow:auto;text-align:center;padding:16px}
 .poster-lb-stage img{display:block;max-width:min(94vw,920px);height:auto;margin:0 auto;border-radius:8px;border:1px solid var(--border2);box-shadow:0 18px 60px rgba(0,0,0,.55);cursor:zoom-in;vertical-align:top}
 .poster-lb.zoomed .poster-lb-stage img{max-width:none;width:1500px;cursor:zoom-out}
-.share-side{display:flex;flex-direction:column;gap:12px;min-width:0}
-.share-row{display:flex;gap:8px;flex-wrap:wrap}
-.share-plat{flex:1;min-width:130px;display:flex;align-items:center;justify-content:center;gap:6px;height:38px;border:1px solid var(--border2);border-radius:7px;background:var(--panel2);color:var(--txt);font-size:12.5px;font-weight:600;cursor:pointer;font-family:var(--sans)}
-.share-plat:hover{border-color:var(--gold);color:var(--gold)}
-.share-plat.wx{border-color:color-mix(in srgb,var(--down) 45%,transparent);color:var(--downSoft)}
-.share-plat.dy{border-color:color-mix(in srgb,var(--up) 45%,transparent);color:var(--upSoft)}
-.share-tip{font-size:11px;color:var(--muted);line-height:1.75;background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:9px 12px}
-.share-tip b{color:var(--gold)}
-.share-msg{font-size:11.5px;color:var(--gold);min-height:18px}
+.dlg-side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.dlg-row{display:flex;gap:8px;flex-wrap:wrap}
+.dlg-plat{flex:1;min-width:130px;display:flex;align-items:center;justify-content:center;gap:6px;height:38px;border:1px solid var(--border2);border-radius:7px;background:var(--panel2);color:var(--txt);font-size:12.5px;font-weight:600;cursor:pointer;font-family:var(--sans)}
+.dlg-plat:hover{border-color:var(--gold);color:var(--gold)}
+.dlg-plat.wx{border-color:color-mix(in srgb,var(--down) 45%,transparent);color:var(--downSoft)}
+.dlg-plat.dy{border-color:color-mix(in srgb,var(--up) 45%,transparent);color:var(--upSoft)}
+.dlg-tip{font-size:11px;color:var(--muted);line-height:1.75;background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:9px 12px}
+.dlg-tip b{color:var(--gold)}
+.dlg-msg{font-size:11.5px;color:var(--gold);min-height:18px}
 .offline-badge{display:inline-block;margin-bottom:12px;padding:5px 10px;border:1px solid color-mix(in srgb,var(--gold) 45%,transparent);border-radius:6px;background:color-mix(in srgb,var(--gold) 10%,transparent);color:var(--gold);font-size:11.5px;font-weight:700}
 .offline-foot{margin:22px 0 8px;padding-top:12px;border-top:1px solid var(--border);color:var(--dim);font-size:11px;text-align:center}
 @media(max-width:680px){
-  .share-body{grid-template-columns:1fr}
-  .share-poster{max-width:320px;margin:0 auto}
+  .dlg-body{grid-template-columns:1fr}
+  .dlg-poster{max-width:320px;margin:0 auto}
   .act-btn{padding:0 9px;font-size:11.5px;height:34px}
-  .share-mods{grid-template-columns:repeat(2,1fr);padding:10px 12px 0}
-  .share-mods .mod{padding:7px 9px}
-  .share-mods .mod:last-child{grid-column:1/-1}
+  .dlg-mods{grid-template-columns:repeat(2,1fr);padding:10px 12px 0}
+  .dlg-mods .mod{padding:7px 9px}
+  .dlg-mods .mod:last-child{grid-column:1/-1}
 }
 </style>
 </head>
@@ -380,36 +380,36 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   <div id="content" style="display:none"></div>
 </div>
 
-<div class="share-mask" id="shareMask" hidden>
-  <div class="share-modal" role="dialog" aria-label="分享区间报告">
-    <div class="share-hd"><span id="shareTitle">分享区间报告</span><button class="share-x" id="shareClose" aria-label="关闭">✕</button></div>
-    <div class="share-mods" id="shareMods">
+<div class="dlg-mask" id="shareMask" hidden>
+  <div class="dlg-modal" role="dialog" aria-label="分享区间报告">
+    <div class="dlg-hd"><span id="shareTitle">分享区间报告</span><button class="dlg-x" id="shareClose" aria-label="关闭">✕</button></div>
+    <div class="dlg-mods" id="shareMods">
       <button class="mod" data-mod="market"><b>① 大盘情况</b><small>概览 · 指数 · 研判 · 主线 · 资金</small></button>
       <button class="mod" data-mod="etf"><b>② ETF 情况</b><small>涨跌 · 榜单 · 全表</small></button>
       <button class="mod" data-mod="rotation"><b>③ 轮动情况</b><small>状态 · 观点 · 失效条件</small></button>
     </div>
-    <div class="share-body">
+    <div class="dlg-body">
       <div>
-        <canvas class="share-poster" id="posterCanvas" width="1500" height="8000" title="点击放大查看海报"></canvas>
-        <div class="share-poster-tip">缩略预览 · 点击海报放大查看完整长图</div>
+        <canvas class="dlg-poster" id="posterCanvas" width="1500" height="8000" title="点击放大查看海报"></canvas>
+        <div class="dlg-poster-tip">缩略预览 · 点击海报放大查看完整长图</div>
       </div>
-      <div class="share-side">
-        <div class="share-row">
-          <button class="share-plat wx" id="shareWechat">微信分享</button>
-          <button class="share-plat dy" id="shareDouyin">分享到抖音</button>
-          <button class="share-plat" id="shareSystem">系统分享</button>
+      <div class="dlg-side">
+        <div class="dlg-row">
+          <button class="dlg-plat wx" id="shareWechat">微信分享</button>
+          <button class="dlg-plat dy" id="shareDouyin">分享到抖音</button>
+          <button class="dlg-plat" id="shareSystem">系统分享</button>
         </div>
-        <div class="share-row">
+        <div class="dlg-row">
           <button class="btn" id="shareSave" style="flex:1;height:34px">保存海报图片</button>
           <button class="btn" id="shareOffline" style="flex:1;height:34px">下载离线报告</button>
           <button class="btn" id="shareCopyText" style="flex:1;height:34px">复制文字摘要</button>
         </div>
-        <div class="share-row">
+        <div class="dlg-row">
           <button class="btn" id="sharePrintMode" style="flex:1;height:34px">切换打印版（白底）</button>
           <button class="btn" id="sharePrint" style="flex:1;height:34px">打印长图</button>
         </div>
-        <div class="share-msg" id="shareMsg"></div>
-        <div class="share-tip" id="shareGuide"></div>
+        <div class="dlg-msg" id="shareMsg"></div>
+        <div class="dlg-tip" id="shareGuide"></div>
       </div>
     </div>
   </div>
@@ -421,7 +421,7 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
     <span class="sp" id="posterLbTip">点击图片可切换适应窗口 / 原始尺寸，滚动查看完整长图</span>
     <button class="btn" id="posterLbZoom">放大</button>
     <button class="btn" id="posterLbSave">保存海报</button>
-    <button class="share-x" id="posterLbClose" aria-label="关闭">✕</button>
+    <button class="dlg-x" id="posterLbClose" aria-label="关闭">✕</button>
   </div>
   <div class="poster-lb-stage" id="posterLbStage"><img id="posterLbImg" alt="分享海报放大预览"></div>
 </div>
@@ -2167,7 +2167,7 @@ function offlineHtml(whole){
     .replace('<b id="asOf">—</b>', '<b>' + (d.as_of || "—") + '</b>')
     .replace('<b id="genAt">—</b>', '<b>' + (d.generated_at || "").replace(/^\d{4}-/, "") + '</b>')
     .replace(/<a class="nav[^"]*"[\s\S]*?<\/a>/g, "");
-  var extraCss = "\n#hTop,#hAll,#chartBtn,#tableBtn,.share-mask,.poster-lb,#status{display:none!important}";
+  var extraCss = "\n#hTop,#hAll,#chartBtn,#tableBtn,.dlg-mask,.poster-lb,#status{display:none!important}";
   var sections = Array.prototype.slice.call(doc.querySelectorAll("#content section"));
   var body = sections.filter(function(el){
     if(whole) return true;

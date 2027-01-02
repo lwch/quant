@@ -68,7 +68,7 @@ def build_offline_html(d: dict, period: str = "daily") -> str:
 
     # 隐藏顶栏交互按钮、周期切换与分享弹窗，仅保留静态报告内容
     extra_css = (
-        "\n#status,.hd-tabs,.share-mask,.poster-lb,.save-toast,.nav-group,"
+        "\n#status,.hd-tabs,.dlg-mask,.poster-lb,.save-toast,.nav-group,"
         "#hTop,#hAll,#chartBtn,#tableBtn{display:none!important}"
     )
     src = src.replace("</style>", extra_css + "\n</style>", 1)

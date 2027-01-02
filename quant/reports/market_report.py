@@ -60,6 +60,7 @@ _TX_KLINE_URL = ("https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline
                  "?param={sym},day,,,260,qfq")
 
 _IDX_TTL = 300
+_IDX_PARTIAL_TTL = 30  # 残缺结果最多保留 30s，之后只补抓缺失标的
 _IDX_CACHE: dict[str, tuple[float, dict]] = {}
 _IDX_LOCK = threading.Lock()
 
@@ -214,29 +215,50 @@ def _parse_tx_kline(secid: str, session) -> dict | None:
         return None
 
 
+def _fetch_one_index(secid: str, session) -> dict | None:
+    """单只指数日线：东财主源 → 腾讯备源，偶发限流/超时再串行重试一轮。"""
+    d = _parse_em_kline(secid, session) or _parse_tx_kline(secid, session)
+    if not d:
+        time.sleep(0.25)
+        d = _parse_tx_kline(secid, session) or _parse_em_kline(secid, session)
+    return d
+
+
 def _fetch_indices_raw() -> dict[str, dict | None]:
     """并行抓取大盘指数日线序列（收盘价 + 成交额），原始数据缓存 5 分钟。
-    主源东财，单只失败/空响应时自动切换腾讯日 K 备源。"""
+
+    主源东财，单只失败/空响应时自动切换腾讯日 K 备源；缓存残缺时仅对缺失标的
+    补抓（短缓存 30s 防频繁打接口），避免部分标的偶发失败导致指数长期缺失。
+    """
+    secids = list(dict.fromkeys([d[2] for d in INDEX_DEFS + STYLE_DEFS]))
+    now = time.time()
     with _IDX_LOCK:
         hit = _IDX_CACHE.get("raw")
-        if hit and time.time() - hit[0] < (_IDX_TTL if any(hit[1].values()) else 30):
-            return hit[1]
+        if hit and now - hit[0] < _IDX_TTL:
+            base = hit[1]
+            if all(base.get(s) for s in secids):
+                return base
+            if now - hit[0] < _IDX_PARTIAL_TTL:
+                return base
+        else:
+            base = {}
 
-    from concurrent.futures import ThreadPoolExecutor
-    session = _plain_session()
+    todo = [s for s in secids if not base.get(s)]
+    if todo:
+        from concurrent.futures import ThreadPoolExecutor
+        session = _plain_session()
 
-    def _one(secid: str) -> tuple[str, dict | None]:
-        return secid, (_parse_em_kline(secid, session) or _parse_tx_kline(secid, session))
+        def _one(sid: str) -> tuple[str, dict | None]:
+            return sid, _fetch_one_index(sid, session)
 
-    secids = list(dict.fromkeys([d[2] for d in INDEX_DEFS + STYLE_DEFS]))
-    with ThreadPoolExecutor(max_workers=10) as ex:
-        results = dict(ex.map(_one, secids))
+        with ThreadPoolExecutor(max_workers=5) as ex:
+            base.update(dict(ex.map(_one, todo)))
 
-    if not any(results.values()):
+    if not any(base.values()):
         print("[market_report] 指数 K 线抓取失败（东财与腾讯均无数据）", flush=True)
     with _IDX_LOCK:
-        _IDX_CACHE["raw"] = (time.time(), results)  # 全失败时读取端仅短缓存 30s
-    return results
+        _IDX_CACHE["raw"] = (time.time(), base)
+    return base
 
 
 def _indices_source() -> str:
@@ -693,6 +715,9 @@ def build_report(period: str = "daily", refresh: bool = False) -> dict:
     """生成区间报告。refresh=True 时强制更新行情缓存后重算。"""
     period = period if period in PERIOD_META else "daily"
     now = time.time()
+    if refresh:
+        with _IDX_LOCK:
+            _IDX_CACHE.pop("raw", None)
     if not refresh:
         with _CACHE_LOCK:
             hit = _REPORT_CACHE.get(period)

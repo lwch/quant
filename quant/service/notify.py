@@ -326,7 +326,7 @@ def collect_daily_signal() -> dict:
     universe, meta = data.load_universe(
         codes, config.DATA_CONFIG["start"], config.DATA_CONFIG["end"], strict_latest=True
     )
-    trade_cfg = dict(config.TRADE_CONFIG)
+    trade_cfg = config.trade_config()
     risk_cfg = dict(config.RISK_CONFIG)
     strategies_data = []
     as_of = ""

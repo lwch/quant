@@ -38,7 +38,7 @@ class BacktestEngine:
         self.data = data
         self.strategy = strategy
         self.dates = next(iter(data.values())).index
-        self.tc = {**config.TRADE_CONFIG, **(trade_config or {})}
+        self.tc = {**config.trade_config(), **(trade_config or {})}
         self.rc = {**config.RISK_CONFIG, **(risk_config or {})}
         self.window = window  # 传给策略的最大历史窗口，兼顾性能与无未来函数
 
@@ -496,7 +496,7 @@ class SimAccount:
     def __init__(self, data, strategy, trade_config=None, risk_config=None, state_file=None):
         self.data = data
         self.strategy = strategy
-        self.tc = {**config.TRADE_CONFIG, **(trade_config or {})}
+        self.tc = {**config.trade_config(), **(trade_config or {})}
         self.rc = {**config.RISK_CONFIG, **(risk_config or {})}
         self.state_file = Path(state_file) if state_file else config.OUTPUT_DIR / "sim_state.json"
 

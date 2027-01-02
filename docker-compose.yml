@@ -3,8 +3,8 @@
 # 访问：http://localhost:9000
 #
 # 持久化说明：
-#   - wechat_config 卷保存页面填写的微信推送配置与每日定时设置
-#     （容器内 /app/config/wechat_config.json 与 /app/config/scheduler_config.json），
+#   - wechat_config 卷保存页面填写的微信推送配置、全局配置（主题外观与交易费率）与每日定时设置
+#     （容器内 /app/config/wechat_config.json、global_config.json 与 scheduler_config.json），
 #     重建镜像或容器重启后配置不丢失；docker compose down 不会删除卷，down -v 才会删除。
 #   - quant_cache 卷保存行情缓存，quant_output 卷保存报告与模拟盘状态。
 #   - quant_reports 卷保存每日自动存档的日报 HTML（容器内 /app/reports），
@@ -31,6 +31,7 @@ services:
       TZ: Asia/Shanghai
       PORT: "9000"
       WECHAT_CONFIG_PATH: /app/config/wechat_config.json
+      GLOBAL_CONFIG_PATH: /app/config/global_config.json
       REPORT_ARCHIVE_DIR: /app/reports
     volumes:
       - wechat_config:/app/config

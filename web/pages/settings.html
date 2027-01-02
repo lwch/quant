@@ -65,8 +65,11 @@ a.link:hover{text-decoration:underline}
 .btn.ghost:hover{border-color:var(--accent2)}
 .btn.sm{padding:6px 11px;font-size:12px}
 .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
-.field input[type=time],.field input[type=password],.field input[type=text],.field select{width:100%;padding:8px 10px;border:1px solid var(--line2);border-radius:7px;font-size:13px;background:var(--card2);color:var(--ink)}
-.field input[type=time]{font-family:var(--mono)}
+.field input[type=time],.field input[type=password],.field input[type=text],.field input[type=number],.field select{width:100%;padding:8px 10px;border:1px solid var(--line2);border-radius:7px;font-size:13px;background:var(--card2);color:var(--ink)}
+.field input[type=time],.field input[type=number]{font-family:var(--mono)}
+#tradeCard .task-body{grid-template-columns:minmax(360px,440px) 1fr}
+.trade-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.field-hint{font-size:11px;color:var(--dim);line-height:1.5;margin-top:4px}
 .field input::placeholder{color:var(--dim)}
 .field input[type=checkbox]{accent-color:var(--accent2);width:15px;height:15px;vertical-align:-2px}
 .btn.danger{background:var(--card2);color:var(--muted);border-color:var(--line2);font-weight:600}
@@ -128,15 +131,16 @@ a.link:hover{text-decoration:underline}
 .note-list{margin:0;padding-left:18px;color:var(--muted);font-size:12px;line-height:1.85}
 .note-list li{margin-bottom:4px}
 @media(max-width:1080px){.layout{grid-template-columns:1fr}.side{position:static}.side-tabs{grid-template-columns:1fr 1fr}.ov-list{grid-template-columns:repeat(2,1fr)}}
-@media(max-width:900px){.task-body{grid-template-columns:1fr}.info{grid-template-columns:1fr}}
+@media(max-width:900px){.task-body,#tradeCard .task-body{grid-template-columns:1fr}.info{grid-template-columns:1fr}}
 @media(max-width:640px){
   .wrap{padding:12px 12px 40px}
   .card{padding:14px}
+  .trade-grid{grid-template-columns:1fr}
 }
 </style>
 </head>
 <body>
-<script>window.HEADER={title:'设置',sub:'SETTINGS · 微信推送、定时任务与主题',icon:'ic-settings',pill:'<span class="hd-pill"><i class="dot" id="headDot"></i>调度器 <b id="headStatus">加载中…</b></span>'};</script>
+<script>window.HEADER={title:'设置',sub:'SETTINGS · 微信推送、定时任务与全局配置',icon:'ic-settings',pill:'<span class="hd-pill"><i class="dot" id="headDot"></i>调度器 <b id="headStatus">加载中…</b></span>'};</script>
 <script src="/header.js"></script>
 
 <div class="wrap">
@@ -169,13 +173,13 @@ a.link:hover{text-decoration:underline}
           <svg class="st-ico" viewBox="0 0 48 48"><use href="#ic-clock"/></svg>
           <span class="st-name">定时任务</span><span class="badge" id="tabTaskBadge">—</span>
         </button>
-        <button class="side-tab" type="button" role="tab" aria-selected="false" data-tab="theme">
+        <button class="side-tab" type="button" role="tab" aria-selected="false" data-tab="global">
           <svg class="st-ico" viewBox="0 0 48 48"><use href="#ic-palette"/></svg>
-          <span class="st-name">主题外观</span><span class="badge" id="tabThemeBadge">—</span>
+          <span class="st-name">全局配置</span><span class="badge" id="tabGlobalBadge">—</span>
         </button>
       </nav>
       <div class="card side-note">
-        配置保存在 <code id="configFile">data/scheduler_config.json</code> 与 <code>data/wechat_config.json</code>（权限 0600，Docker 下同卷持久化）；
+        配置保存在 <code id="configFile">data/scheduler_config.json</code>、<code>data/wechat_config.json</code> 与 <code>data/global_config.json</code>（权限 0600，Docker 下同卷持久化）；
         所有任务由本 Web 服务内置后台线程执行，<strong>不依赖 WorkBuddy 定时任务或系统 crontab</strong>，需保持 Web 服务常驻。
       </div>
     </aside>
@@ -345,14 +349,14 @@ a.link:hover{text-decoration:underline}
   </div>
       </section>
 
-      <section class="tab-panel" id="panel-theme" role="tabpanel">
+      <section class="tab-panel" id="panel-global" role="tabpanel">
         <div class="card">
           <div class="task-head">
             <h2>🎨 主题外观 <span class="badge" id="themeCurBadge">—</span></h2>
-            <span class="muted">预设一键切换，或自定义配色</span>
+            <span class="muted">全局生效 · 预设一键切换，或自定义配色</span>
           </div>
           <div class="theme-presets" id="themePresets"></div>
-          <div class="note" style="margin:0 0 10px">自定义配色（调整任意颜色后自动启用「自定义」主题，实时生效）</div>
+          <div class="note" style="margin:0 0 10px">自定义配色（调整任意颜色后自动启用「自定义」主题，实时生效并保存）</div>
           <div class="theme-custom-grid" id="themeCustom"></div>
           <div class="theme-preview" id="themePreview">
             <div class="tpv-row">
@@ -368,8 +372,38 @@ a.link:hover{text-decoration:underline}
             <button class="btn ghost" id="themeResetBtn" type="button">↺ 恢复默认深空科技</button>
           </div>
           <div class="note" style="margin-top:10px">
-            主题配置保存在当前浏览器本地（<code>localStorage</code>），<strong>无需服务端保存</strong>；四个页面与顶部标题栏同步生效，跨标签页实时同步。
+            主题为<strong>服务端全局配置</strong>，保存在 <code id="globalConfigFile">data/global_config.json</code>（权限 0600，Docker 下同卷持久化）；
+            五个页面、顶部标题栏快速切换与所有浏览器/设备共享同一配色，浏览器仅保留本地缓存以加速首屏渲染。
             分享海报与每日离线日报存档仍使用统一的深空配色，保证转发和打印效果一致。
+          </div>
+        </div>
+
+        <div class="card" id="tradeCard">
+          <div class="task-head">
+            <h2>💰 交易费率与参数 <span class="badge" id="tradeBadge">—</span></h2>
+            <span class="muted">持久化于服务端，回测、基准、模拟盘与定时推送统一生效</span>
+          </div>
+          <div class="task-body">
+            <div class="form">
+              <div class="trade-grid" id="tradeFields"></div>
+              <div class="row">
+                <button class="btn" id="tradeSave" type="button">💾 保存交易配置</button>
+                <button class="btn ghost" id="tradeReset" type="button">↺ 恢复默认费率</button>
+              </div>
+            </div>
+            <div>
+              <div class="info">
+                <div class="info-box"><div class="k">全局配置文件</div><div class="v" id="globalConfigPath">—</div></div>
+                <div class="info-box"><div class="k">上次更新</div><div class="v" id="globalUpdatedAt">—</div></div>
+              </div>
+              <div class="result" id="tradeResult"></div>
+              <div class="note">
+                费率与参数来自 <code>quant/core/config.py</code> 的 <code>TRADE_CONFIG</code> 默认值，在此修改后覆盖值写入服务端全局配置，
+                <strong>保存后立即生效，无需重启服务</strong>；回测页的「初始资金」仍可按次覆盖这里的默认值。
+                成交价（t+1 日开盘）与信号价（t 日收盘）为防未来函数的固定口径，不可修改。
+                场外基金（016128）按 <code>OFF_EXCHANGE_FUNDS</code> 单独计申购费与分段赎回费，不适用上述场内佣金/滑点。
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -732,7 +766,7 @@ Object.keys(TASK_META).forEach(function(key){
   byId(p+'Save').addEventListener('click', function(){ saveTask(key); });
   byId(p+'Run').addEventListener('click', function(){ runTask(key); });
 });
-var TABS = ['wechat', 'tasks', 'theme'];
+var TABS = ['wechat', 'tasks', 'global'];
 function switchTab(name, updateHash){
   var target = TABS.indexOf(name) >= 0 ? name : 'wechat';
   document.querySelectorAll('.side-tab').forEach(function(b){
@@ -758,6 +792,7 @@ function initTabs(){
   function fromHash(){
     var h = location.hash.replace(/^#/, '');
     if(h === 'wechatCard') h = 'wechat';
+    if(h === 'theme') h = 'global';
     switchTab(h, false);
   }
   window.addEventListener('hashchange', fromHash);
@@ -784,7 +819,86 @@ function renderThemePanel(){
   }).join('');
   var name = (presets[cur.preset] || presets.dark).name;
   byId('themeCurBadge').textContent = name;
-  byId('tabThemeBadge').textContent = name;
+  byId('tabGlobalBadge').textContent = name;
+}
+
+// ---------------- 全局配置：交易费率 ----------------
+var GLOBAL_CFG = null;
+var TRADE_DIRTY = false;
+function renderTradeForm(){
+  if(!GLOBAL_CFG) return;
+  var meta = GLOBAL_CFG.trade_meta || {};
+  byId('tradeFields').innerHTML = Object.keys(meta).map(function(k){
+    var m = meta[k];
+    var shown = Number((Number(GLOBAL_CFG.trade[k]) * m.factor).toPrecision(10));
+    var min = Number(m.min * m.factor), max = Number(m.max * m.factor);
+    return '<div class="field"><label for="tr_'+k+'">'+esc(m.label)+'（'+esc(m.unit)+'）</label>'
+      + '<input type="number" id="tr_'+k+'" data-key="'+k+'" value="'+shown+'" min="'+min+'" max="'+max+'" step="'+esc(m.step)+'">'
+      + '<div class="field-hint">'+esc(m.desc)+'</div></div>';
+  }).join('');
+  byId('globalConfigFile').textContent = GLOBAL_CFG.config_file || 'data/global_config.json';
+  byId('globalConfigPath').textContent = GLOBAL_CFG.config_file || 'data/global_config.json';
+  byId('globalUpdatedAt').textContent = GLOBAL_CFG.updated_at || '尚未修改（使用代码默认值）';
+  byId('tradeBadge').className = 'badge on';
+  byId('tradeBadge').textContent = '● 已生效';
+}
+function loadGlobalConfig(){
+  return fetch('/api/global-config',{cache:'no-store'}).then(function(r){return r.json();}).then(function(resp){
+    if(!resp.success) return;
+    var prev = GLOBAL_CFG;
+    GLOBAL_CFG = resp.data;
+    if(!TRADE_DIRTY) renderTradeForm();
+    // 其他设备/标签页修改主题后，同步当前页面显示
+    if(GLOBAL_CFG.theme && (!prev || JSON.stringify(prev.theme) !== JSON.stringify(GLOBAL_CFG.theme))){
+      QuantTheme.setServer(GLOBAL_CFG.theme);
+    }
+  }).catch(function(){});
+}
+function saveTradeConfig(trade){
+  var out = byId('tradeResult');
+  var btn = byId('tradeSave');
+  btn.disabled = true; out.textContent = '保存中…';
+  return fetch('/api/global-config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trade:trade})})
+    .then(function(r){return r.json();}).then(function(resp){
+      btn.disabled = false;
+      if(resp.success){
+        GLOBAL_CFG = resp.data;
+        TRADE_DIRTY = false;
+        renderTradeForm();
+        out.textContent = '✅ 交易费率已保存并全局生效';
+      } else {
+        out.textContent = '❌ 保存失败：' + (resp.error || '未知错误');
+      }
+      return resp.success;
+    }).catch(function(e){ btn.disabled = false; out.textContent = '❌ 请求失败：'+e; return false; });
+}
+function readTradeForm(){
+  var meta = GLOBAL_CFG.trade_meta || {};
+  var trade = {};
+  for(var k in meta){
+    if(!Object.prototype.hasOwnProperty.call(meta,k)) continue;
+    var m = meta[k];
+    var el = byId('tr_'+k);
+    var raw = parseFloat(el.value);
+    if(!isFinite(raw)) throw new Error(m.label + '须填写有效数字');
+    var val = raw / m.factor;
+    if(val < m.min || val > m.max) throw new Error(m.label + '超出允许范围（' + (m.min*m.factor) + ' ~ ' + (m.max*m.factor) + ' ' + m.unit + '）');
+    if(k === 'lots' && Math.abs(val - Math.round(val)) > 1e-9) throw new Error('最小交易单位须为整数');
+    trade[k] = k === 'lots' ? Math.round(val) : (k === 'initial_capital' ? Math.round(val*100)/100 : val);
+  }
+  return trade;
+}
+function initTradePanel(){
+  byId('tradeFields').addEventListener('input', function(){ TRADE_DIRTY = true; });
+  byId('tradeSave').addEventListener('click', function(){
+    try { saveTradeConfig(readTradeForm()); }
+    catch(e){ byId('tradeResult').textContent = '❌ ' + e.message; }
+  });
+  byId('tradeReset').addEventListener('click', function(){
+    if(!GLOBAL_CFG) return;
+    if(!confirm('确定恢复 config.py 中的默认交易费率并保存吗？')) return;
+    saveTradeConfig(GLOBAL_CFG.defaults.trade);
+  });
 }
 function initThemePanel(){
   byId('themePresets').addEventListener('click', function(e){
@@ -800,16 +914,18 @@ function initThemePanel(){
   byId('themeResetBtn').addEventListener('click', function(){ QuantTheme.reset(); });
   window.addEventListener('themechange', function(){ renderThemePanel(); renderOverview(); });
   renderThemePanel();
+  initTradePanel();
 }
 byId('saveAllBtn').addEventListener('click', saveAll);
-byId('refreshBtn').addEventListener('click', function(){ loadConfig(); loadWechatConfig(); loadArchiveFiles(); });
+byId('refreshBtn').addEventListener('click', function(){ loadConfig(); loadWechatConfig(); loadGlobalConfig(); loadArchiveFiles(); });
 initTabs();
 initThemePanel();
 initWechatEvents();
 loadWechatConfig();
 loadConfig();
+loadGlobalConfig();
 loadArchiveFiles();
-setInterval(loadConfig, 60000);
+setInterval(function(){ loadConfig(); loadGlobalConfig(); }, 60000);
 
 if('serviceWorker' in navigator){
   window.addEventListener('load', function(){

@@ -5,6 +5,7 @@ __pycache__/
 data/cache/
 data/wechat_config.json
 data/scheduler_config.json
+data/global_config.json
 output/
 .venv/
 venv/

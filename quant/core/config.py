@@ -15,6 +15,10 @@ A 类无销售服务费，管理 0.50% + 托管 0.10%/年，长期持有费率�
 策略展示标签、卖出原因文案、参数提示等会依据白名单动态生成。
 """
 
+import json
+import os
+import re
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -30,6 +34,17 @@ CACHE_DIR = BASE_DIR / "data" / "cache"
 OUTPUT_DIR = BASE_DIR / "output"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+# 全局配置（主题外观 + 交易费率）与微信/调度配置同目录，Docker 下落在 /app/config 卷；
+# 可用 GLOBAL_CONFIG_PATH 单独覆盖，WECHAT_CONFIG_PATH 决定默认配置目录。
+GLOBAL_CONFIG_PATH = Path(
+    os.environ.get("GLOBAL_CONFIG_PATH")
+    or (
+        Path(os.environ.get("WECHAT_CONFIG_PATH")
+             or (BASE_DIR / "data" / "wechat_config.json")).parent
+        / "global_config.json"
+    )
+)
 
 # ---------------------------------------------------------------------------
 # 标的池（唯一白名单）
@@ -152,7 +167,7 @@ DATA_CONFIG = {
 # 回测 / 模拟盘交易参数
 # ---------------------------------------------------------------------------
 TRADE_CONFIG = {
-    "initial_capital": 1_000_000.0,  # 初始资金（元）
+    "initial_capital": 1_000_000.0,  # 初始资金（元，全局默认；回测页可按次覆盖）
     "commission_rate": 0.00025,      # 佣金费率：万分之 2.5（买卖双向）
     "min_commission": 5.0,           # 单笔最低佣金（元）
     "stamp_duty": 0.0,               # 印花税：ETF 免征印花税，故为 0
@@ -161,6 +176,188 @@ TRADE_CONFIG = {
     "execute_price": "open",         # 成交价：t+1 日开盘价（信号在 t 日收盘后生成，无未来函数）
     "signal_price": "close",         # 信号计算价：t 日收盘价
 }
+
+# ---------------------------------------------------------------------------
+# 全局配置（服务端持久化：主题外观 + 交易费率/参数）
+# ---------------------------------------------------------------------------
+# 以上 TRADE_CONFIG 是代码内置默认值；设置页「全局配置」可修改其中的费率/参数并写入
+# GLOBAL_CONFIG_PATH（权限 0600）。回测、基准、模拟盘与定时推送统一走 trade_config()，
+# 保存后立即生效，无需重启服务；execute_price / signal_price 为防未来函数口径，不可改。
+THEME_BASE_KEYS = ("bg", "card", "ink", "accent", "accent2", "up", "down")
+THEME_PRESETS = {
+    "dark":   {"name": "深空科技", "bg": "#070B12", "card": "#0E1522", "ink": "#E7EEF9",
+               "accent": "#F5B942", "accent2": "#38BDF8", "up": "#FF4D5E", "down": "#14C38E"},
+    "ocean":  {"name": "深海蓝",   "bg": "#061422", "card": "#0B2034", "ink": "#E6F2FF",
+               "accent": "#34D399", "accent2": "#38BDF8", "up": "#FB7185", "down": "#2DD4BF"},
+    "violet": {"name": "星云紫",   "bg": "#0E0A1C", "card": "#17112C", "ink": "#F0EAFF",
+               "accent": "#F59E0B", "accent2": "#A78BFA", "up": "#FB7185", "down": "#34D399"},
+    "forest": {"name": "松林绿",   "bg": "#07130F", "card": "#0D1F19", "ink": "#E6F5EE",
+               "accent": "#FACC15", "accent2": "#4ADE80", "up": "#F87171", "down": "#2DD4BF"},
+    "light":  {"name": "清朗浅色", "bg": "#F4F7FB", "card": "#FFFFFF", "ink": "#142134",
+               "accent": "#B45309", "accent2": "#0284C7", "up": "#DC2626", "down": "#0F9D6E"},
+    "custom": {"name": "自定义",   "bg": "#070B12", "card": "#0E1522", "ink": "#E7EEF9",
+               "accent": "#F5B942", "accent2": "#38BDF8", "up": "#FF4D5E", "down": "#14C38E"},
+}
+
+# 可在「全局配置」页面编辑的交易参数及校验范围（值均为配置文件中的规范小数）
+TRADE_CONFIG_META = {
+    "commission_rate": {"label": "佣金费率", "unit": "万分之", "factor": 10000,
+                        "min": 0.0, "max": 0.05, "step": "0.1", "fmt": "g",
+                        "desc": "场内 ETF 买卖双向佣金比例，如万分之 2.5 = 0.00025"},
+    "min_commission": {"label": "单笔最低佣金", "unit": "元", "factor": 1,
+                       "min": 0.0, "max": 10000.0, "step": "1", "fmt": "g",
+                       "desc": "单笔成交佣金不足此金额时按此收取"},
+    "stamp_duty": {"label": "印花税", "unit": "万分之", "factor": 10000,
+                   "min": 0.0, "max": 0.05, "step": "0.1", "fmt": "g",
+                   "desc": "ETF 免征印花税，默认 0；保留可配置以适配其他费率口径"},
+    "slippage": {"label": "单边滑点", "unit": "万分之", "factor": 10000,
+                 "min": 0.0, "max": 0.05, "step": "0.1", "fmt": "g",
+                 "desc": "场内 ETF 买入/卖出各计一次，场外基金按净值成交不计滑点"},
+    "initial_capital": {"label": "初始资金", "unit": "元", "factor": 1,
+                        "min": 1.0, "max": 1e12, "step": "10000", "fmt": "g",
+                        "desc": "回测与模拟盘默认初始资金，回测页仍可按次覆盖"},
+    "lots": {"label": "最小交易单位", "unit": "份/手", "factor": 1,
+             "min": 1, "max": 100000, "step": "1", "fmt": "d",
+             "desc": "场内 ETF 委托数量按此整数倍取整，默认 100 份/手"},
+}
+_GLOBAL_LOCK = threading.Lock()
+
+
+def _hex_color(v) -> bool:
+    return isinstance(v, str) and bool(re.fullmatch(r"#[0-9a-fA-F]{6}", v.strip()))
+
+
+def _default_global_config() -> dict:
+    return {
+        "theme": {
+            "preset": "dark",
+            "custom": {k: THEME_PRESETS["dark"][k] for k in THEME_BASE_KEYS},
+        },
+        "trade": {k: TRADE_CONFIG[k] for k in TRADE_CONFIG_META},
+        "updated_at": None,
+    }
+
+
+def _coerce_trade_value(key: str, value) -> float | int:
+    meta = TRADE_CONFIG_META[key]
+    if isinstance(value, bool):
+        raise ValueError(f"{meta['label']}不是有效数值")
+    v = float(value)
+    if not (meta["min"] <= v <= meta["max"]):
+        factor = meta["factor"]
+        lo = round(meta["min"] * factor, 6)
+        hi = round(meta["max"] * factor, 6)
+        raise ValueError(f"{meta['label']}须在 {lo:g} ~ {hi:g} {meta['unit']}之间")
+    if key == "lots":
+        iv = int(round(v))
+        if abs(v - iv) > 1e-9:
+            raise ValueError("最小交易单位须为整数")
+        return iv
+    if key == "initial_capital":
+        return round(v, 2)
+    return v
+
+
+def load_global_config() -> dict:
+    """读取全局配置；文件缺失或损坏时回退到代码默认值。"""
+    cfg = _default_global_config()
+    if not GLOBAL_CONFIG_PATH.exists():
+        return cfg
+    try:
+        raw = json.loads(GLOBAL_CONFIG_PATH.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - 配置损坏时静默回退默认值
+        return cfg
+    if not isinstance(raw, dict):
+        return cfg
+    theme = raw.get("theme") or {}
+    if isinstance(theme, dict):
+        preset = theme.get("preset")
+        if preset in THEME_PRESETS:
+            cfg["theme"]["preset"] = preset
+        custom = theme.get("custom") or {}
+        if isinstance(custom, dict):
+            for k in THEME_BASE_KEYS:
+                if _hex_color(custom.get(k)):
+                    cfg["theme"]["custom"][k] = custom[k].strip().upper()
+    trade = raw.get("trade") or {}
+    if isinstance(trade, dict):
+        for k in TRADE_CONFIG_META:
+            if k in trade:
+                try:
+                    cfg["trade"][k] = _coerce_trade_value(k, trade[k])
+                except (ValueError, TypeError):
+                    pass
+    cfg["updated_at"] = raw.get("updated_at")
+    return cfg
+
+
+def save_global_config(payload: dict) -> dict:
+    """校验并持久化全局配置（支持只提交 theme 或 trade 部分），返回公开配置。"""
+    if not isinstance(payload, dict):
+        raise ValueError("配置格式错误：需为 JSON 对象")
+    with _GLOBAL_LOCK:
+        cfg = load_global_config()
+        theme = payload.get("theme")
+        if theme is not None:
+            if not isinstance(theme, dict):
+                raise ValueError("主题配置格式错误")
+            preset = theme.get("preset")
+            custom = theme.get("custom")
+            if preset is not None:
+                if preset not in THEME_PRESETS:
+                    raise ValueError(f"未知主题预设：{preset}")
+                cfg["theme"]["preset"] = preset
+                # 切换预设时同步自定义配色基准，避免自定义拾色器残留上一个主题的色值
+                if custom is None and preset != "custom":
+                    cfg["theme"]["custom"] = {
+                        k: THEME_PRESETS[preset][k] for k in THEME_BASE_KEYS
+                    }
+            if custom is not None:
+                if not isinstance(custom, dict):
+                    raise ValueError("自定义配色格式错误")
+                for k, v in custom.items():
+                    if k in THEME_BASE_KEYS:
+                        if not _hex_color(v):
+                            raise ValueError(f"自定义配色 {k} 不是有效的 #RRGGBB 颜色")
+                        cfg["theme"]["custom"][k] = v.strip().upper()
+        trade = payload.get("trade")
+        if trade is not None:
+            if not isinstance(trade, dict):
+                raise ValueError("交易费率配置格式错误")
+            unknown = set(trade) - set(TRADE_CONFIG_META)
+            if unknown:
+                raise ValueError(f"不支持的交易参数：{sorted(unknown)}")
+            for k, v in trade.items():
+                cfg["trade"][k] = _coerce_trade_value(k, v)
+        cfg["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        GLOBAL_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = GLOBAL_CONFIG_PATH.with_suffix(GLOBAL_CONFIG_PATH.suffix + ".tmp")
+        tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, GLOBAL_CONFIG_PATH)
+    return public_global_config()
+
+
+def public_global_config() -> dict:
+    """返回给前端的全局配置（含字段元信息，便于表单渲染与校验）。"""
+    cfg = load_global_config()
+    return {
+        "theme": cfg["theme"],
+        "trade": cfg["trade"],
+        "trade_meta": TRADE_CONFIG_META,
+        "defaults": {"trade": {k: TRADE_CONFIG[k] for k in TRADE_CONFIG_META}},
+        "updated_at": cfg["updated_at"],
+        "config_file": (
+            str(GLOBAL_CONFIG_PATH.relative_to(BASE_DIR))
+            if GLOBAL_CONFIG_PATH.is_relative_to(BASE_DIR) else str(GLOBAL_CONFIG_PATH)
+        ),
+    }
+
+
+def trade_config() -> dict:
+    """当前生效的交易参数：内置默认值 + 全局配置持久化覆盖。"""
+    return {**TRADE_CONFIG, **load_global_config()["trade"]}
+
 
 # ---------------------------------------------------------------------------
 # 风控参数

@@ -88,7 +88,7 @@ def primary_benchmark_key(strategy_names=None) -> str:
 def run_benchmarks(universe: dict, trade_config: dict | None = None,
                    risk_config: dict | None = None, keys=None) -> dict[str, dict]:
     """跑指定基准（默认只跑默认基准集合），返回 {key: 回测结果}，结果与策略回测同构。"""
-    tc = {**config.TRADE_CONFIG, **(trade_config or {})}
+    tc = {**config.trade_config(), **(trade_config or {})}
     rc = {
         **config.RISK_CONFIG,
         # 关闭主动风控，保证基准是纯买入持有（组合熔断已移除）

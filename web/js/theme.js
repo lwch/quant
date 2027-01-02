@@ -1,6 +1,7 @@
-/* 公共主题系统（四页统一）
- * 在 <head> 引入 /theme.css 与 /theme.js；主题配置保存在 localStorage，跨页面与跨标签同步。
- * 对外 API：window.QuantTheme = {presets, get, set, setPreset, setCustom, reset, colors, isDark, initSwitcher}
+/* 公共主题系统（五页统一）
+ * 在 <head> 引入 /theme.css 与 /theme.js；主题以服务端全局配置为准（/api/global-config），
+ * /theme.js 首屏内联服务端主题避免闪烁，localStorage 仅作跨标签与离线缓存。
+ * 对外 API：window.QuantTheme = {presets, get, set, setServer, setPreset, setCustom, reset, colors, isDark, initSwitcher}
  * 实时取色：window.QT.up / QT.down / QT.accent / QT.muted ...（动态读取当前 CSS 变量）
  */
 (function () {
@@ -88,23 +89,38 @@
   }
 
   var current = {preset: 'dark', custom: Object.assign({}, PRESETS.dark)};
-  function load() {
+  function normalize(o) {
+    var cfg = {preset: PRESETS[o && o.preset] ? o.preset : 'dark', custom: Object.assign({}, PRESETS.dark)};
+    BASE_KEYS.forEach(function (k) {
+      if (o && o.custom && hex2rgb(o.custom[k])) cfg.custom[k] = String(o.custom[k]).toUpperCase();
+    });
+    if (o && o.preset === 'custom') cfg.preset = 'custom';
+    return cfg;
+  }
+  function loadLocal() {
     try {
       var raw = localStorage.getItem(KEY);
-      if (!raw) return {preset: 'dark', custom: Object.assign({}, PRESETS.dark)};
-      var o = JSON.parse(raw);
-      var cfg = {preset: PRESETS[o.preset] ? o.preset : 'custom', custom: Object.assign({}, PRESETS.dark)};
-      BASE_KEYS.forEach(function (k) {
-        if (o.custom && hex2rgb(o.custom[k])) cfg.custom[k] = String(o.custom[k]).toUpperCase();
-      });
-      if (o.preset === 'custom') cfg.preset = 'custom';
-      return cfg;
+      return raw ? normalize(JSON.parse(raw)) : {preset: 'dark', custom: Object.assign({}, PRESETS.dark)};
     } catch (e) {
       return {preset: 'dark', custom: Object.assign({}, PRESETS.dark)};
     }
   }
-  function save(cfg) {
+  function load() {
+    // 服务端全局配置优先（由 /theme.js 首屏注入）；离线或首次启动回退本地缓存
+    if (window.__QUANT_GLOBAL_THEME__) return normalize(window.__QUANT_GLOBAL_THEME__);
+    return loadLocal();
+  }
+  function saveLocal(cfg) {
     try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {}
+  }
+  function save(cfg) {
+    saveLocal(cfg);
+    // 同步到服务端，所有浏览器/设备共享同一全局主题
+    fetch('/api/global-config', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({theme: cfg})
+    }).catch(function (e) { console.warn('全局主题保存失败（已本地生效）:', e); });
   }
   function baseOf(cfg) {
     return cfg.preset === 'custom' ? cfg.custom : PRESETS[cfg.preset] || PRESETS.dark;
@@ -149,7 +165,16 @@
     get: function () { return JSON.parse(JSON.stringify(current)); },
     colors: colors,
     isDark: function () { return !isLight(colors()); },
-    set: function (cfg) { return apply({preset: PRESETS[cfg.preset] ? cfg.preset : 'custom', custom: Object.assign({}, cfg.custom || current.custom)}); },
+    set: function (cfg) { return apply(normalize(cfg)); },
+    // 拉取服务端全局配置后同步显示：不回写服务端，避免形成循环保存
+    setServer: function (cfg) {
+      if (!cfg || !PRESETS[cfg.preset]) return;
+      var next = normalize(cfg);
+      saveLocal(next);
+      var t = apply(next, true);
+      window.dispatchEvent(new CustomEvent('themechange', {detail: {preset: next.preset, tokens: t}}));
+      return t;
+    },
     setPreset: function (name) {
       if (!PRESETS[name]) return;
       if (name === 'custom') return apply({preset: 'custom', custom: Object.assign({}, current.custom)});
@@ -171,9 +196,9 @@
     ? {preset: qm[1], custom: Object.assign({}, PRESETS[qm[1]])}
     : load(), true);
 
-  // 跨标签同步（storage 事件只在其他标签触发，silent 避免回写循环）
+  // 跨标签同步（storage 事件只在其他标签触发，读取最新本地缓存并 silent 避免回写循环）
   window.addEventListener('storage', function (e) {
-    if (e.key === KEY) apply(load(), true);
+    if (e.key === KEY) apply(loadLocal(), true);
   });
 
   // ---------------- 顶栏快速切换弹窗 ----------------
@@ -217,7 +242,7 @@
       + '<div class="tp-grid">' + presetsHtml + '</div>'
       + '<div class="tp-sep">自定义配色（选择后自动启用）</div>'
       + '<div class="tp-colors">' + customHtml + '</div>'
-      + '<div class="tp-foot"><a href="/settings#theme">更多主题设置 →</a><button type="button" id="themeResetBtn">恢复默认</button></div>';
+      + '<div class="tp-foot"><a href="/settings#global">全局配置 →</a><button type="button" id="themeResetBtn">恢复默认</button></div>';
     document.body.appendChild(pop);
     btn.addEventListener('click', function (e) {
       e.stopPropagation();

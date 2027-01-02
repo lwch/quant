@@ -59,9 +59,9 @@ DEFAULT_CONFIG = {
     "bull_history": [],
 }
 
-_CHECK_INTERVAL = 15  # 秒
+_CHECK_INTERVAL = 60  # 秒（任务按分钟设定，每分钟检查一次即可）
 _MISSED_WINDOW = timedelta(minutes=30)  # catch_up=False 时允许的迟到窗口
-_RETRY_COOLDOWN = timedelta(minutes=10)  # 失败后重试冷却，避免每 15 秒刷屏
+_RETRY_COOLDOWN = timedelta(minutes=10)  # 失败后重试冷却，避免每分钟重复触发
 _HISTORY_LIMIT = 10
 
 _lock = threading.Lock()

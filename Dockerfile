@@ -14,7 +14,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=9000 \
     WECHAT_CONFIG_PATH=/app/config/wechat_config.json \
     GLOBAL_CONFIG_PATH=/app/config/global_config.json \
-    REPORT_ARCHIVE_DIR=/app/reports
+    REPORT_ARCHIVE_DIR=/app/reports \
+    REPORT_ARCHIVE_KEEP=100
 
 # 国内 pip 源（默认清华 TUNA，可构建时用 --build-arg 覆盖为阿里云等）
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple

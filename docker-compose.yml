@@ -33,6 +33,7 @@ services:
       WECHAT_CONFIG_PATH: /app/config/wechat_config.json
       GLOBAL_CONFIG_PATH: /app/config/global_config.json
       REPORT_ARCHIVE_DIR: /app/reports
+      REPORT_ARCHIVE_KEEP: "100"
     volumes:
       - wechat_config:/app/config
       - quant_cache:/app/data/cache

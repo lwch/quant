@@ -6,8 +6,8 @@ engine.py - 回测引擎与模拟盘
 - 信号在 t 日 **收盘后** 生成，t+1 日 **开盘价** 成交，杜绝未来函数。
 - A 股 T+1：当日买入的 ETF 次日才能卖出。
 - ETF 免印花税，仅计佣金（万 2.5，最低 5 元）+ 单边滑点（万 5）。
-- 场外基金（016128）：按 T+1 日净值成交，无盘中滑点，申购费 0.12%（平台 1 折优惠，原费率 1.20%）；
-  A 类赎回费按持有自然日分段：<7 日 1.5%、7~30 日 0.3%、≥30 日 0，份额精确到 0.01 份。
+- 场外基金（016128）：按 T+1 日净值成交，无盘中滑点；申购费与按持有自然日分段的赎回费
+  取自「全局配置」的份额类别默认（A/B/C）或单只基金单独覆盖，份额精确到 0.01 份。
 - 现金分红：新浪未复权行情在除息日价格自然跳空，引擎按持仓份额把现金分红
   计入现金，并同步下调持仓成本价，避免把除权当亏损、避免止损误触发。
 - 份额拆分（真实份额口径）：回测使用原始未复权价；在 config.ETF_SPLITS 指定的
@@ -46,13 +46,12 @@ class BacktestEngine:
     def _fee(self, amount: float, code: str | None = None,
              short_redemption: bool = False, purchase: bool = False,
              holding_days: int | None = None, redemption_rate: float | None = None) -> float:
-        # 场外基金（A 类）：申购费按平台 1 折优惠（016128 为 0.12%，原费率 1.20%）、0 印花税；
-        # 赎回费按 FIFO 卖出份额的实际持有自然日分段（redemption_tiers，
-        # 如 <7 日 1.5%、7~30 日 0.3%、≥30 日 0），兼容仅配置
-        # short_redemption_days/short_redemption_fee 的旧字段。
-        # 管理费/托管费已逐日计入净值，无销售服务费。
+        # 场外基金：申购费与赎回费按份额类别默认 / 单只基金单独配置取当前生效费率，
+        # 0 印花税、无盘中滑点；赎回费按 FIFO 卖出份额的实际持有自然日分段
+        # （redemption_tiers），兼容仅配置 short_redemption_days/short_redemption_fee 的旧字段。
+        # 管理费/托管费/销售服务费已逐日计入净值，引擎不重复扣减。
         if code and config.is_fund(code):
-            spec = config.OFF_EXCHANGE_FUNDS[code]
+            spec = config.fund_fee_config(code)
             if purchase:
                 return abs(amount) * float(spec.get("purchase_fee", 0.0))
             if redemption_rate is not None:
@@ -176,7 +175,7 @@ class BacktestEngine:
             amount = sell_shares * exec_px
             redemption_rate = None
             if config.is_fund(c):
-                spec = config.OFF_EXCHANGE_FUNDS[c]
+                spec = config.fund_fee_config(c)
                 redemption_rate, pos["lots"] = self._fund_redemption_rate(
                     spec, date, pos.get("lots", []), sell_shares)
             fee = self._fee(amount, c, redemption_rate=redemption_rate)

@@ -4,7 +4,7 @@
  *  - 静态资源（echarts.min.js、图标、manifest）cache-first + 后台更新（stale-while-revalidate）
  * 缓存版本升级时旧缓存自动清理。
  */
-var CACHE_NAME = 'quant-pwa-v13';
+var CACHE_NAME = 'quant-pwa-v14';
 var PRECACHE = [
   '/echarts.min.js',
   '/header.css',
@@ -46,28 +46,13 @@ self.addEventListener('fetch', function (e) {
   // 页面与接口：始终走网络，不缓存
   if (req.mode === 'navigate' || url.pathname.startsWith('/api/')) return;
 
-  // /theme.js 内联服务端全局主题，须网络优先（离线时回退缓存）
-  if (url.pathname === '/theme.js') {
-    e.respondWith(
-      fetch(req).then(function (resp) {
-        if (resp && resp.ok) {
-          var copy = resp.clone();
-          caches.open(CACHE_NAME).then(function (cache) { cache.put(req, copy); });
-        }
-        return resp;
-      }).catch(function () {
-        return caches.open(CACHE_NAME).then(function (cache) { return cache.match(req); });
-      })
-    );
-    return;
-  }
-
   // 静态资源：先读缓存，后台静默更新
   if (url.pathname.startsWith('/icons/') ||
       url.pathname === '/echarts.min.js' ||
       url.pathname === '/header.css' ||
       url.pathname === '/header.js' ||
       url.pathname === '/theme.css' ||
+      url.pathname === '/theme.js' ||
       url.pathname === '/manifest.webmanifest') {
     e.respondWith(
       caches.open(CACHE_NAME).then(function (cache) {

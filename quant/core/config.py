@@ -17,7 +17,6 @@ A 类无销售服务费，管理 0.50% + 托管 0.10%/年，长期持有费率�
 
 import json
 import os
-import re
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -35,7 +34,7 @@ OUTPUT_DIR = BASE_DIR / "output"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-# 全局配置（主题外观 + 交易费率）与微信/调度配置同目录，Docker 下落在 /app/config 卷；
+# 全局配置（交易费率与参数）与微信/调度配置同目录，Docker 下落在 /app/config 卷；
 # 可用 GLOBAL_CONFIG_PATH 单独覆盖，WECHAT_CONFIG_PATH 决定默认配置目录。
 GLOBAL_CONFIG_PATH = Path(
     os.environ.get("GLOBAL_CONFIG_PATH")
@@ -67,6 +66,7 @@ OFF_EXCHANGE_FUNDS = {
     "016128": {
         "name": "景顺长城中证红利低波动100ETF发起联接A",
         "inception": "2022-08-02",
+        "share_class": "A",
         "purchase_fee": 0.0012,
         "redemption_tiers": [
             {"max_days": 7, "fee": 0.015},
@@ -75,6 +75,43 @@ OFF_EXCHANGE_FUNDS = {
         "short_redemption_days": 7,
         "short_redemption_fee": 0.015,
     },
+}
+
+# 场外基金按份额类别（A/B/C 等）的全局默认交易费率
+# 优先级：单只基金单独配置 > 所属份额类别默认 > OFF_EXCHANGE_FUNDS 代码内置兜底。
+# 说明：purchase_fee 为平台实际执行申购费率（016128 原 1.20%，平台 1 折 0.12%）；
+# sales_service_fee 为销售服务费年费率，已逐日计入净值，引擎不重复扣减，仅作对照；
+# redemption_tiers 按持有自然日分段（持有 < max_days 适用该档费率，超出最高档为 0）。
+FUND_SHARE_CLASSES = {
+    "A": {
+        "purchase_fee": 0.0012,
+        "sales_service_fee": 0.0,
+        "redemption_tiers": [
+            {"max_days": 7, "fee": 0.015},
+            {"max_days": 30, "fee": 0.003},
+        ],
+    },
+    "B": {
+        "purchase_fee": 0.0,
+        "sales_service_fee": 0.0,
+        "redemption_tiers": [
+            {"max_days": 7, "fee": 0.015},
+            {"max_days": 30, "fee": 0.005},
+            {"max_days": 365, "fee": 0.002},
+        ],
+    },
+    "C": {
+        "purchase_fee": 0.0,
+        "sales_service_fee": 0.001,
+        "redemption_tiers": [
+            {"max_days": 7, "fee": 0.015},
+        ],
+    },
+}
+FUND_CLASS_LABELS = {
+    "A": "A 类 · 前端申购费",
+    "B": "B 类 · 后端收费",
+    "C": "C 类 · 销售服务费",
 }
 
 # ---------------------------------------------------------------------------
@@ -178,26 +215,14 @@ TRADE_CONFIG = {
 }
 
 # ---------------------------------------------------------------------------
-# 全局配置（服务端持久化：主题外观 + 交易费率/参数）
+# 全局配置（服务端持久化：交易费率/参数、场外基金费率、日报存档保留上限）
 # ---------------------------------------------------------------------------
-# 以上 TRADE_CONFIG 是代码内置默认值；设置页「全局配置」可修改其中的费率/参数并写入
-# GLOBAL_CONFIG_PATH（权限 0600）。回测、基准、模拟盘与定时推送统一走 trade_config()，
+# 以上 TRADE_CONFIG 是代码内置默认值；设置页「全局配置」可修改其中的费率/参数、
+# 场外基金按份额类别（A/B/C）的费率及单只基金单独覆盖、日报存档保留上限，
+# 并写入 GLOBAL_CONFIG_PATH（权限 0600）。回测、基准、模拟盘、定时推送统一走
+# trade_config() / fund_fee_config()，日报存档滚动清理走 archive_config()，
 # 保存后立即生效，无需重启服务；execute_price / signal_price 为防未来函数口径，不可改。
-THEME_BASE_KEYS = ("bg", "card", "ink", "accent", "accent2", "up", "down")
-THEME_PRESETS = {
-    "dark":   {"name": "深空科技", "bg": "#070B12", "card": "#0E1522", "ink": "#E7EEF9",
-               "accent": "#F5B942", "accent2": "#38BDF8", "up": "#FF4D5E", "down": "#14C38E"},
-    "ocean":  {"name": "深海蓝",   "bg": "#061422", "card": "#0B2034", "ink": "#E6F2FF",
-               "accent": "#34D399", "accent2": "#38BDF8", "up": "#FB7185", "down": "#2DD4BF"},
-    "violet": {"name": "星云紫",   "bg": "#0E0A1C", "card": "#17112C", "ink": "#F0EAFF",
-               "accent": "#F59E0B", "accent2": "#A78BFA", "up": "#FB7185", "down": "#34D399"},
-    "forest": {"name": "松林绿",   "bg": "#07130F", "card": "#0D1F19", "ink": "#E6F5EE",
-               "accent": "#FACC15", "accent2": "#4ADE80", "up": "#F87171", "down": "#2DD4BF"},
-    "light":  {"name": "清朗浅色", "bg": "#F4F7FB", "card": "#FFFFFF", "ink": "#142134",
-               "accent": "#B45309", "accent2": "#0284C7", "up": "#DC2626", "down": "#0F9D6E"},
-    "custom": {"name": "自定义",   "bg": "#070B12", "card": "#0E1522", "ink": "#E7EEF9",
-               "accent": "#F5B942", "accent2": "#38BDF8", "up": "#FF4D5E", "down": "#14C38E"},
-}
+# 主题外观仅保存在浏览器 localStorage，不走服务端配置。
 
 # 可在「全局配置」页面编辑的交易参数及校验范围（值均为配置文件中的规范小数）
 TRADE_CONFIG_META = {
@@ -220,22 +245,74 @@ TRADE_CONFIG_META = {
              "min": 1, "max": 100000, "step": "1", "fmt": "d",
              "desc": "场内 ETF 委托数量按此整数倍取整，默认 100 份/手"},
 }
+
+# 日报存档滚动保留上限：环境变量 REPORT_ARCHIVE_KEEP 提供部署级初始值，
+# 设置页「全局配置」可覆盖并持久化，修改后下一次存档立即按新上限清理。
+try:
+    DEFAULT_ARCHIVE_KEEP = max(1, int(os.environ.get("REPORT_ARCHIVE_KEEP") or 100))
+except ValueError:
+    DEFAULT_ARCHIVE_KEEP = 100
+
+ARCHIVE_CONFIG_META = {
+    "keep": {"label": "日报存档保留上限", "unit": "份", "factor": 1,
+             "min": 1, "max": 1000, "step": "1", "fmt": "d",
+             "desc": "每次日报存档成功后按数据日期倒序清理，仅保留最近 N 份离线 HTML"},
+}
+
+# 场外基金费率字段的展示与校验范围（值均为配置文件中的规范小数）
+FUND_FEE_META = {
+    "purchase_fee": {"label": "申购费率", "unit": "%", "factor": 100,
+                     "min": 0.0, "max": 0.05, "step": "0.01", "fmt": "g",
+                     "desc": "平台实际执行申购费率，如 0.12% 为原 1.20% 的 1 折"},
+    "sales_service_fee": {"label": "销售服务费（年）", "unit": "%", "factor": 100,
+                          "min": 0.0, "max": 0.02, "step": "0.01", "fmt": "g",
+                          "desc": "按日从净值计提，引擎不重复扣减，仅作费率对照"},
+    "tier_max_days": {"label": "持有天数上限", "unit": "天", "factor": 1,
+                      "min": 1, "max": 3650, "step": "1", "fmt": "d",
+                      "desc": "持有自然日小于该天数时适用对应档赎回费率"},
+    "tier_fee": {"label": "赎回费率", "unit": "%", "factor": 100,
+                 "min": 0.0, "max": 0.05, "step": "0.01", "fmt": "g",
+                 "desc": "按 FIFO 卖出份额的实际持有天数匹配分段"},
+}
+FUND_FEE_KEYS = ("purchase_fee", "sales_service_fee", "redemption_tiers")
 _GLOBAL_LOCK = threading.Lock()
 
 
-def _hex_color(v) -> bool:
-    return isinstance(v, str) and bool(re.fullmatch(r"#[0-9a-fA-F]{6}", v.strip()))
+def _copy_fund_class(spec: dict) -> dict:
+    return {
+        "purchase_fee": float(spec.get("purchase_fee", 0.0)),
+        "sales_service_fee": float(spec.get("sales_service_fee", 0.0)),
+        "redemption_tiers": [dict(t) for t in spec.get("redemption_tiers", [])],
+    }
+
+
+def _default_fund_config() -> dict:
+    return {
+        "classes": {k: _copy_fund_class(v) for k, v in FUND_SHARE_CLASSES.items()},
+        "funds": {},
+    }
 
 
 def _default_global_config() -> dict:
     return {
-        "theme": {
-            "preset": "dark",
-            "custom": {k: THEME_PRESETS["dark"][k] for k in THEME_BASE_KEYS},
-        },
         "trade": {k: TRADE_CONFIG[k] for k in TRADE_CONFIG_META},
+        "archive": {"keep": DEFAULT_ARCHIVE_KEEP},
+        "fund": _default_fund_config(),
         "updated_at": None,
     }
+
+
+def _coerce_archive_value(key: str, value) -> int:
+    meta = ARCHIVE_CONFIG_META[key]
+    if isinstance(value, bool):
+        raise ValueError(f"{meta['label']}不是有效整数")
+    v = float(value)
+    if not (meta["min"] <= v <= meta["max"]):
+        raise ValueError(f"{meta['label']}须在 {meta['min']:g} ~ {meta['max']:g} {meta['unit']}之间")
+    iv = int(round(v))
+    if abs(v - iv) > 1e-9:
+        raise ValueError(f"{meta['label']}须为整数")
+    return iv
 
 
 def _coerce_trade_value(key: str, value) -> float | int:
@@ -258,6 +335,105 @@ def _coerce_trade_value(key: str, value) -> float | int:
     return v
 
 
+def _coerce_fee_rate(key: str, value) -> float:
+    meta = FUND_FEE_META[key]
+    if isinstance(value, bool):
+        raise ValueError(f"{meta['label']}不是有效数值")
+    v = float(value)
+    if not (meta["min"] <= v <= meta["max"]):
+        raise ValueError(
+            f"{meta['label']}须在 {meta['min'] * meta['factor']:g} ~ "
+            f"{meta['max'] * meta['factor']:g} {meta['unit']}之间"
+        )
+    return round(v, 8)
+
+
+def _coerce_tiers(value) -> list[dict]:
+    if not isinstance(value, list):
+        raise ValueError("赎回费分段须为列表")
+    if len(value) > 6:
+        raise ValueError("赎回费分段最多 6 档")
+    out = []
+    prev_days = 0
+    for item in value:
+        if not isinstance(item, dict):
+            raise ValueError("赎回费分段格式错误")
+        raw_days = _coerce_fee_rate("tier_max_days", item.get("max_days"))
+        if abs(raw_days - round(raw_days)) > 1e-9:
+            raise ValueError("持有天数上限须为整数")
+        days = int(round(raw_days))
+        if days <= prev_days:
+            raise ValueError("赎回费分段的持有天数须严格递增")
+        prev_days = days
+        out.append({"max_days": days, "fee": _coerce_fee_rate("tier_fee", item.get("fee"))})
+    return out
+
+
+def _coerce_fund_fee_fields(partial: dict, base: dict) -> dict:
+    """以 base 为基线校验并合并场外基金费率字段，返回完整费率字典。"""
+    if not isinstance(partial, dict):
+        raise ValueError("场外基金费率配置格式错误")
+    unknown = set(partial) - set(FUND_FEE_KEYS)
+    if unknown:
+        raise ValueError(f"不支持的场外基金费率字段：{sorted(unknown)}")
+    out = _copy_fund_class(base)
+    for k, v in partial.items():
+        out[k] = _coerce_tiers(v) if k == "redemption_tiers" else _coerce_fee_rate(k, v)
+    return out
+
+
+def _coerce_fund_section(partial: dict, base: dict) -> dict:
+    """合并校验 fund 分组（classes 类别默认 / funds 单只基金单独覆盖）。
+
+    单只基金单独配置只保存显式提交的字段，未覆盖的字段随所属份额类别的全局默认动态变化。
+    funds 中传 null 或 {} 表示清除该基金的单独配置，恢复继承类别默认。
+    """
+    if not isinstance(partial, dict):
+        raise ValueError("场外基金费率配置格式错误")
+    unknown = set(partial) - {"classes", "funds"}
+    if unknown:
+        raise ValueError(f"不支持的场外基金配置分组：{sorted(unknown)}")
+    out = {
+        "classes": {k: _copy_fund_class(v) for k, v in base["classes"].items()},
+        "funds": {k: dict(v) for k, v in base["funds"].items()},
+    }
+    classes = partial.get("classes")
+    if classes is not None:
+        if not isinstance(classes, dict):
+            raise ValueError("份额类别费率配置格式错误")
+        for cls, val in classes.items():
+            if cls not in FUND_SHARE_CLASSES:
+                raise ValueError(f"不支持的份额类别：{cls}")
+            out["classes"][cls] = _coerce_fund_fee_fields(val, FUND_SHARE_CLASSES[cls])
+    funds = partial.get("funds")
+    if funds is not None:
+        if not isinstance(funds, dict):
+            raise ValueError("单只基金费率配置格式错误")
+        # 显式传空对象表示清除所有单只基金单独配置（如「恢复默认」）
+        if not funds:
+            out["funds"] = {}
+        for code, val in funds.items():
+            code = str(code)
+            if code not in OFF_EXCHANGE_FUNDS:
+                raise ValueError(f"不支持的场外基金代码：{code}")
+            if val is None or val == {}:
+                out["funds"].pop(code, None)
+                continue
+            if not isinstance(val, dict):
+                raise ValueError(f"基金 {code} 的费率配置格式错误")
+            allowed = set(FUND_FEE_KEYS) | {"share_class"}
+            unknown = set(val) - allowed
+            if unknown:
+                raise ValueError(f"不支持的基金费率字段：{sorted(unknown)}")
+            cls = val.get("share_class") or OFF_EXCHANGE_FUNDS[code].get("share_class") or "A"
+            if cls not in FUND_SHARE_CLASSES:
+                raise ValueError(f"不支持的份额类别：{cls}")
+            fee_partial = {k: v for k, v in val.items() if k != "share_class"}
+            validated = _coerce_fund_fee_fields(fee_partial, out["classes"][cls])
+            out["funds"][code] = {"share_class": cls, **{k: validated[k] for k in fee_partial}}
+    return out
+
+
 def load_global_config() -> dict:
     """读取全局配置；文件缺失或损坏时回退到代码默认值。"""
     cfg = _default_global_config()
@@ -269,16 +445,6 @@ def load_global_config() -> dict:
         return cfg
     if not isinstance(raw, dict):
         return cfg
-    theme = raw.get("theme") or {}
-    if isinstance(theme, dict):
-        preset = theme.get("preset")
-        if preset in THEME_PRESETS:
-            cfg["theme"]["preset"] = preset
-        custom = theme.get("custom") or {}
-        if isinstance(custom, dict):
-            for k in THEME_BASE_KEYS:
-                if _hex_color(custom.get(k)):
-                    cfg["theme"]["custom"][k] = custom[k].strip().upper()
     trade = raw.get("trade") or {}
     if isinstance(trade, dict):
         for k in TRADE_CONFIG_META:
@@ -287,39 +453,30 @@ def load_global_config() -> dict:
                     cfg["trade"][k] = _coerce_trade_value(k, trade[k])
                 except (ValueError, TypeError):
                     pass
+    archive = raw.get("archive") or {}
+    if isinstance(archive, dict):
+        for k in ARCHIVE_CONFIG_META:
+            if k in archive:
+                try:
+                    cfg["archive"][k] = _coerce_archive_value(k, archive[k])
+                except (ValueError, TypeError):
+                    pass
+    fund = raw.get("fund") or {}
+    if isinstance(fund, dict):
+        try:
+            cfg["fund"] = _coerce_fund_section(fund, cfg["fund"])
+        except (ValueError, TypeError, KeyError):
+            pass
     cfg["updated_at"] = raw.get("updated_at")
     return cfg
 
 
 def save_global_config(payload: dict) -> dict:
-    """校验并持久化全局配置（支持只提交 theme 或 trade 部分），返回公开配置。"""
+    """校验并持久化全局配置（交易费率、场外基金费率、日报存档上限），返回公开配置。"""
     if not isinstance(payload, dict):
         raise ValueError("配置格式错误：需为 JSON 对象")
     with _GLOBAL_LOCK:
         cfg = load_global_config()
-        theme = payload.get("theme")
-        if theme is not None:
-            if not isinstance(theme, dict):
-                raise ValueError("主题配置格式错误")
-            preset = theme.get("preset")
-            custom = theme.get("custom")
-            if preset is not None:
-                if preset not in THEME_PRESETS:
-                    raise ValueError(f"未知主题预设：{preset}")
-                cfg["theme"]["preset"] = preset
-                # 切换预设时同步自定义配色基准，避免自定义拾色器残留上一个主题的色值
-                if custom is None and preset != "custom":
-                    cfg["theme"]["custom"] = {
-                        k: THEME_PRESETS[preset][k] for k in THEME_BASE_KEYS
-                    }
-            if custom is not None:
-                if not isinstance(custom, dict):
-                    raise ValueError("自定义配色格式错误")
-                for k, v in custom.items():
-                    if k in THEME_BASE_KEYS:
-                        if not _hex_color(v):
-                            raise ValueError(f"自定义配色 {k} 不是有效的 #RRGGBB 颜色")
-                        cfg["theme"]["custom"][k] = v.strip().upper()
         trade = payload.get("trade")
         if trade is not None:
             if not isinstance(trade, dict):
@@ -329,6 +486,18 @@ def save_global_config(payload: dict) -> dict:
                 raise ValueError(f"不支持的交易参数：{sorted(unknown)}")
             for k, v in trade.items():
                 cfg["trade"][k] = _coerce_trade_value(k, v)
+        archive = payload.get("archive")
+        if archive is not None:
+            if not isinstance(archive, dict):
+                raise ValueError("日报存档配置格式错误")
+            unknown = set(archive) - set(ARCHIVE_CONFIG_META)
+            if unknown:
+                raise ValueError(f"不支持的存档参数：{sorted(unknown)}")
+            for k, v in archive.items():
+                cfg["archive"][k] = _coerce_archive_value(k, v)
+        fund = payload.get("fund")
+        if fund is not None:
+            cfg["fund"] = _coerce_fund_section(fund, cfg["fund"])
         cfg["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         GLOBAL_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
         tmp = GLOBAL_CONFIG_PATH.with_suffix(GLOBAL_CONFIG_PATH.suffix + ".tmp")
@@ -342,10 +511,26 @@ def public_global_config() -> dict:
     """返回给前端的全局配置（含字段元信息，便于表单渲染与校验）。"""
     cfg = load_global_config()
     return {
-        "theme": cfg["theme"],
         "trade": cfg["trade"],
         "trade_meta": TRADE_CONFIG_META,
-        "defaults": {"trade": {k: TRADE_CONFIG[k] for k in TRADE_CONFIG_META}},
+        "archive": cfg["archive"],
+        "archive_meta": ARCHIVE_CONFIG_META,
+        "fund": cfg["fund"],
+        "fund_meta": {
+            "classes": list(FUND_SHARE_CLASSES),
+            "class_labels": FUND_CLASS_LABELS,
+            "fields": FUND_FEE_META,
+            "fund_list": [
+                {"code": code, "name": spec["name"], "short": etf_name(code),
+                 "share_class": spec.get("share_class", "A")}
+                for code, spec in OFF_EXCHANGE_FUNDS.items()
+            ],
+        },
+        "defaults": {
+            "trade": {k: TRADE_CONFIG[k] for k in TRADE_CONFIG_META},
+            "archive": {"keep": DEFAULT_ARCHIVE_KEEP},
+            "fund": _default_fund_config(),
+        },
         "updated_at": cfg["updated_at"],
         "config_file": (
             str(GLOBAL_CONFIG_PATH.relative_to(BASE_DIR))
@@ -357,6 +542,31 @@ def public_global_config() -> dict:
 def trade_config() -> dict:
     """当前生效的交易参数：内置默认值 + 全局配置持久化覆盖。"""
     return {**TRADE_CONFIG, **load_global_config()["trade"]}
+
+
+def archive_config() -> dict:
+    """当前生效的日报存档配置：环境变量初始值 + 全局配置持久化覆盖。"""
+    return load_global_config()["archive"]
+
+
+def fund_fee_config(code) -> dict:
+    """场外基金当前生效的费率配置：单只基金单独配置 > 份额类别默认 > 代码内置兜底。
+
+    返回字典包含基金基础信息（name/inception）与 purchase_fee / sales_service_fee /
+    redemption_tiers / share_class 等费率字段，供回测引擎与模拟盘统一使用。
+    """
+    code = str(code)
+    spec = dict(OFF_EXCHANGE_FUNDS.get(code, {}))
+    cfg = load_global_config()["fund"]
+    override = cfg["funds"].get(code) or {}
+    share_class = override.get("share_class") or spec.get("share_class") or "A"
+    fee = _copy_fund_class(cfg["classes"].get(share_class, FUND_SHARE_CLASSES[share_class]))
+    for k in FUND_FEE_KEYS:
+        if k in override:
+            fee[k] = override[k]
+    fee.setdefault("short_redemption_days", spec.get("short_redemption_days", 7))
+    fee.setdefault("short_redemption_fee", spec.get("short_redemption_fee", 0.015))
+    return {**spec, **fee, "share_class": share_class}
 
 
 # ---------------------------------------------------------------------------

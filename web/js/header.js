@@ -62,7 +62,7 @@
     '/bull':     {title: '牛市雷达', sub: 'BULL RADAR · 260 日线靠近扫描', icon: 'ic-radar'},
     '/report':   {title: 'ETF 区间涨跌报告', sub: 'ETF QUANT INTERVAL REPORT · 自动生成', icon: 'ic-report'},
     '/compare':  {title: '日报对比', sub: 'DAILY REPORT COMPARE · 多份同步滚动', icon: 'ic-compare'},
-    '/settings': {title: '设置', sub: 'SETTINGS · 微信推送、定时任务与全局配置', icon: 'ic-settings'}
+    '/settings': {title: '设置', sub: 'SETTINGS · 全局配置、微信推送与定时任务', icon: 'ic-settings'}
   };
 
   function esc(s) {

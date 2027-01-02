@@ -6,7 +6,9 @@ archive.py - 每日日报自动存档（生成自包含离线 HTML 文件）
 
 存档目录默认为 output/reports（Docker 下由 REPORT_ARCHIVE_DIR 指向持久化卷 /app/reports）；
 文件名按报告数据所在日期（as_of，即最新交易日）命名：ETF区间报告-日报-YYYY-MM-DD.html，
-同一数据日期重复运行覆盖同一文件，与保存当天无关。支持按文件名删除指定存档或清空全部存档。
+同一数据日期重复运行覆盖同一文件，与保存当天无关。支持按文件名删除指定存档或清空全部存档；
+每次存档成功后自动滚动清理，仅保留最近 N 份（默认 100，环境变量 REPORT_ARCHIVE_KEEP
+提供部署级初始值，设置页「全局配置」可覆盖并立即生效）。
 """
 
 from __future__ import annotations
@@ -29,6 +31,13 @@ REPORT_HTML = config.BASE_DIR / "web" / "pages" / "report.html"
 SAFE_NAME = re.compile(r"^[A-Za-z0-9\u4e00-\u9fff._-]+\.html$")
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DATE_NAME = re.compile(r"(\d{4}-\d{2}-\d{2})")
+# 保留常量以兼容旧引用；实际清理上限每次读取全局配置，支持页面修改后立即生效
+KEEP_LIMIT = config.DEFAULT_ARCHIVE_KEEP
+
+
+def keep_limit() -> int:
+    """当前生效的日报存档保留份数（全局配置优先，其次环境变量/默认值）。"""
+    return int(config.archive_config()["keep"])
 
 
 def _valid_day(value) -> str | None:
@@ -133,6 +142,24 @@ def list_archives(limit: int | None = None) -> list[dict]:
     return files[:limit] if limit is not None else files
 
 
+def prune_archives(keep: int | None = None) -> list[str]:
+    """滚动清理旧存档：按数据日期倒序仅保留最新 keep 份，返回被删除的文件名。"""
+    limit = max(1, int(keep)) if keep is not None else keep_limit()
+    overflow = list_archives()[limit:]
+    deleted = []
+    for item in overflow:
+        name = item["name"]
+        if not SAFE_NAME.match(name):
+            continue
+        p = ARCHIVE_DIR / name
+        try:
+            p.unlink()
+            deleted.append(name)
+        except OSError:
+            continue
+    return deleted
+
+
 def get_archive_path(filename: str) -> Path | None:
     """安全解析存档文件名，防止目录穿越。"""
     if not SAFE_NAME.match(filename or ""):
@@ -148,6 +175,10 @@ def save_daily_report(force: bool = False, day: str | None = None) -> dict:
     as_of = _valid_day(d.get("as_of")) or _valid_day(day) or datetime.now().strftime("%Y-%m-%d")
     path = archive_path(as_of=as_of)
     if path.exists() and not force:
+        pruned = prune_archives()
+        msg = f"数据截至 {as_of} 的日报已存档：{path.name}"
+        if pruned:
+            msg += f"（已清理 {len(pruned)} 份旧存档）"
         return {
             "success": True,
             "skipped": True,
@@ -155,12 +186,17 @@ def save_daily_report(force: bool = False, day: str | None = None) -> dict:
             "path": str(path),
             "as_of": as_of,
             "size": path.stat().st_size,
-            "message": f"数据截至 {as_of} 的日报已存档：{path.name}",
+            "pruned": pruned,
+            "message": msg,
         }
     content = build_offline_html(d, "daily")
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(content, encoding="utf-8")
     tmp.replace(path)
+    pruned = prune_archives()
+    msg = f"已保存日报存档：{path.name}（数据截至 {as_of}）"
+    if pruned:
+        msg += f"（已清理 {len(pruned)} 份旧存档）"
     return {
         "success": True,
         "skipped": False,
@@ -168,7 +204,8 @@ def save_daily_report(force: bool = False, day: str | None = None) -> dict:
         "path": str(path),
         "as_of": as_of,
         "size": path.stat().st_size,
-        "message": f"已保存日报存档：{path.name}（数据截至 {as_of}）",
+        "pruned": pruned,
+        "message": msg,
     }
 
 

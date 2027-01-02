@@ -41,8 +41,8 @@ python3 web.py --port 9000
 - **模拟盘**：输出最新持仓、次日目标权重与待执行订单，状态持久化到 JSON，不接真实交易接口。
 - **区间报告**：自动生成日报 / 周报 / 月报，覆盖大盘、主线、板块、资金、风格、热力、雷达与轮动研判。
 - **牛市雷达**：扫描全市场 ETF 中贴近 260 日年线的标的，且必须满足 MA5/20/60/120 多头排列或均线粘合（≤2%）硬性条件；支持日 / 周 / 月 / 季 K 线并叠加五条日线均线。
-- **消息与定时**：支持企业微信群机器人、Server酱、PushPlus（一对一 / 一对多）、自定义 Webhook；Web 服务内置每日三项定时任务与日报自动存档，统一在设置页管理。
-- **全局配置**：主题外观与交易费率统一由服务端持久化（`data/global_config.json`），五页共享 5 套预设与 7 项自定义配色，顶栏快捷切换；佣金、最低佣金、印花税、滑点、初始资金与最小交易单位可在设置页修改并立即生效。
+- **消息与定时**：支持企业微信群机器人、Server酱、PushPlus（一对一 / 一对多）、自定义 Webhook；Web 服务内置每日三项定时任务与日报自动存档（保留上限可在「每日日报自动存档」中调整），统一在设置页管理，所有配置修改后自动保存并立即生效。
+- **全局配置**：场内 ETF 交易费率与参数、场外基金费率（A/B/C 份额类别默认 + 单只基金单独覆盖）由服务端持久化（`data/global_config.json`），在设置页修改后自动保存并立即生效；主题外观保存在浏览器本地，五页共享 5 套预设与 7 项自定义配色，顶栏快捷切换。
 - **日报对比**：并排查看多份自动存档的日报，滚动任意一份时其余按相同比例同步滚动。
 - **PWA**：五个页面均可安装为手机全屏应用。
 
@@ -86,15 +86,15 @@ python3 web.py --port 9000
 
 ### 设置页 `/settings`
 
-左右两栏 + 三个标签页，集中管理推送通道、定时任务与全局配置（主题外观 + 交易费率）。
+左右两栏 + 三个标签页（全局配置 / 微信配置 / 定时任务），默认打开全局配置。
+
+**全局配置**：交易费率（佣金、最低佣金、印花税、滑点、初始资金、最小交易单位）与场外基金费率（A/B/C 份额类别默认 + 单只基金单独覆盖）合并为同一张卡片，保存在服务端并立即生效；主题外观（5 套预设与 7 项自定义配色、实时预览）保存在浏览器本地，均支持一键恢复默认值。
+
+![设置 · 全局配置](docs/screenshots/settings-theme.png)
 
 | 微信推送配置 | 定时任务配置 |
 |---|---|
 | <img src="docs/screenshots/settings-wechat.png" alt="设置 · 微信配置" width="600"> | <img src="docs/screenshots/settings-tasks.png" alt="设置 · 定时任务" width="600"> |
-
-**全局配置**：主题外观（5 套预设与 7 项自定义配色、实时预览）与交易费率（佣金、最低佣金、印花税、滑点、初始资金、最小交易单位）均保存在服务端，支持一键恢复默认值。
-
-![设置 · 全局配置](docs/screenshots/settings-theme.png)
 
 **清朗浅色主题示例**：顶栏调色板按钮可一键切换，图表与页面配色同步跟随。
 
@@ -162,7 +162,7 @@ python3 web.py --port 9000
 
 ### 设置页 `/settings`：微信推送与每日定时任务
 
-左右两栏 + 三个标签页（微信配置 / 定时任务 / 全局配置），推送、调度与全局运行参数集中管理。
+左右两栏 + 三个标签页（全局配置 / 微信配置 / 定时任务），全局运行参数、推送与调度集中管理；**页面无保存按钮，所有表单修改后经防抖自动保存并立即生效**（恢复默认、发送测试、立即执行等操作仍保留独立按钮）。
 
 支持五种推送通道：企业微信群机器人 Webhook、Server酱 Turbo、PushPlus（一对一 / 好友）、PushPlus（一对多 / 群组）、自定义 Webhook。凭据保存在 `data/wechat_config.json`（权限 0600，不入库、不进镜像），页面只显示脱敏值。PushPlus 使用 `template=html` 卡片消息，其余通道使用 Markdown / 文本。
 
@@ -170,8 +170,9 @@ python3 web.py --port 9000
 |---|---|---|
 | 每日模拟信号推送（`signal`） | 18:00 | 按最新交易日补抓白名单行情后推送各策略持仓、目标权重与待执行订单 |
 | 牛市雷达每日更新与日报（`bull`） | 18:10 | 重建观察池、刷新 200 只 ETF 日线 / 分红 / 折算，推送雷达日报（命中清单、新进 / 退出对比） |
-| 每日日报自动存档（`report`） | 18:20 | 生成自包含离线日报 HTML 保存至 `output/reports/ETF区间报告-日报-YYYY-MM-DD.html`；文件名中的日期为**报告数据所在交易日**（`as_of`），而非保存当天，无需配置推送通道 |
+| 每日日报自动存档（`report`） | 18:20 | 生成自包含离线日报 HTML 保存至 `output/reports/ETF区间报告-日报-YYYY-MM-DD.html`；文件名中的日期为**报告数据所在交易日**（`as_of`），而非保存当天，无需配置推送通道；每次存档后自动滚动清理，仅保留最近 100 份（可在该任务卡片中调整，环境变量 `REPORT_ARCHIVE_KEEP` 提供初始值） |
 
+- **日报存档保留上限**：在「每日日报自动存档」任务卡片中设置 1 ~ 1000 份，修改后自动保存并即时提交，默认值来自环境变量 `REPORT_ARCHIVE_KEEP`（默认 100）；通过 `POST /api/global-config` 提交 `{"archive": {"keep": N}}` 并持久化到 `data/global_config.json`，`quant/reports/archive.py` 的 `prune_archives()` 每次存档时通过 `config.archive_config()` 读取当前上限，**修改后立即生效，无需重启服务**。
 - 后台线程随 Web 服务启动，不依赖外部 cron 或 WorkBuddy 自动化；三项任务独立开关、时间与执行历史，支持手动执行、归档下载与清理。
 - 配置保存在 `data/scheduler_config.json`（Docker 下位于 `/app/config/scheduler_config.json`，可用 `SCHEDULER_CONFIG_PATH` 覆盖）；默认值在 `quant/service/scheduler.py` 的 `DEFAULT_CONFIG`，页面时间输入框默认值与之一致。
 - 页面或接口可改时间、运行状态查询与手动执行：`GET/POST /api/scheduler`、`POST /api/scheduler/run`（`{"task":"signal"|"bull"|"report"}`）。
@@ -181,12 +182,13 @@ python3 web.py --port 9000
 
 并排查看每天自动保存的离线日报：`/api/report/archive` 读取存档清单，按日期芯片勾选（默认最近 2 份，芯片每页 16 份分页、跨页保留选中，单次最多同时对比 6 份；桌面最多两行、窄屏单行横向滚动，顶部高度不随存档总量增长），以同源 iframe 内联渲染完整日报（`/api/report/archive/<filename>?inline=1`）。滚动任意一份时，其余各列按滚动进度比例同步到相同位置，支持开关同步、自动 / 2 / 3 / 4 列布局（每行排 N 列、超出换行，窄屏按最小列宽自动收敛，不产生横向滚动或半截列）、单份新窗口打开与下载。入口位于区间报告页工具栏的「日报对比」按钮与设置页存档列表的「并排对比」链接，后者可通过 `?files=` 预选指定日报。对比页工具栏「清理存档」面板同样分页（每页 12 份），支持逐份删除或清空全部存档，删除后当前对比列自动同步。
 
-### 全局配置（主题外观 + 交易费率）
+### 全局配置（交易费率 + 主题外观）
 
-设置页「全局配置」tab 统一管理服务端持久化配置，保存在 `data/global_config.json`（Docker 下位于 `/app/config/global_config.json`，可用 `GLOBAL_CONFIG_PATH` 覆盖；权限 0600，不入库），可用 `GET/POST /api/global-config` 读取或局部更新（`{"theme": ...}` / `{"trade": ...}`）。
+设置页「全局配置」tab 分为两块：交易费率（场内 ETF 与场外基金合并为同一张卡片、修改后自动保存）由服务端持久化保存，主题外观保存在浏览器本地；两块均无保存按钮。
 
-- **主题外观**：五页共享 `web/js/theme.js` 主题系统；顶栏调色板按钮可快速切换 5 套预设主题（深空科技 / 深海蓝 / 星云紫 / 松林绿 / 清朗浅色）并自定义 7 项基础配色，设置页提供预设卡片、取色器与实时预览。服务端为主题唯一数据源，`/theme.js` 在首屏内联当前主题避免闪烁，`localStorage` 仅作本地缓存与离线回退；所有浏览器/设备共享同一配色，ECharts 图表随主题重绘，分享海报与离线日报存档仍固定使用深空配色。
-- **交易费率与参数**：以 `quant/core/config.py` 的 `TRADE_CONFIG` 为默认值，可在页面修改佣金费率、单笔最低佣金、印花税、单边滑点、初始资金与最小交易单位并持久化保存；回测、基准、模拟盘与定时推送统一通过 `config.trade_config()` 读取，**保存后立即生效，无需重启服务**。成交价（t+1 日开盘）与信号价（t 日收盘）为防未来函数的固定口径，不可修改；场外基金（016128）按 `OFF_EXCHANGE_FUNDS` 单独计申购费与分段赎回费，不适用场内佣金/滑点。
+- **主题外观**：五页共享 `web/js/theme.js` 主题系统；顶栏调色板按钮可快速切换 5 套预设主题（深空科技 / 深海蓝 / 星云紫 / 松林绿 / 清朗浅色）并自定义 7 项基础配色，设置页提供预设卡片、取色器与实时预览。配置保存在当前浏览器 `localStorage`，不上传服务器；五页与跨标签页实时同步，不同浏览器/设备各自独立。ECharts 图表随主题重绘，分享海报与离线日报存档仍固定使用深空配色。
+- **交易费率与参数（场内 ETF，与下方场外基金费率同卡片统一自动保存）**：以 `quant/core/config.py` 的 `TRADE_CONFIG` 为默认值，可在页面修改佣金费率、单笔最低佣金、印花税、单边滑点、初始资金与最小交易单位并持久化保存在 `data/global_config.json`（Docker 下位于 `/app/config/global_config.json`，可用 `GLOBAL_CONFIG_PATH` 覆盖；权限 0600，不入库），通过 `GET/POST /api/global-config` 读取或更新（`{"trade": {...}}`）。回测、基准、模拟盘与定时推送统一通过 `config.trade_config()` 读取，**修改后自动保存并立即生效，无需重启服务**。成交价（t+1 日开盘）与信号价（t 日收盘）为防未来函数的固定口径，不可修改；场内佣金/滑点不适用于场外基金。
+- **场外基金交易费率（同卡片内）**：按 A / B / C 份额类别设置全局默认费率（申购费率、销售服务费年率、按持有自然日分段的赎回费率），并支持对白名单内某一只基金单独覆盖（切换份额类别、覆盖部分或全部费率字段，未覆盖字段自动继承类别默认）。费率优先级为 **单只基金单独配置 > 所属份额类别默认 > `OFF_EXCHANGE_FUNDS` 代码内置兜底**，通过 `POST /api/global-config` 提交 `{"fund": {"classes": {...}, "funds": {...}}}`（可与 `trade` 一次组合提交；`funds` 中传 `null` 清除该基金覆盖，传 `{}` 清空全部覆盖）。回测引擎通过 `config.fund_fee_config()` 读取生效费率，按 FIFO 卖出份额的实际持有自然日匹配赎回费分段，**修改后自动保存并立即生效，无需重启服务**。场外基金按 T+1 日净值成交，不计佣金、印花税与滑点；销售服务费已逐日计入净值，引擎不重复扣减。
 
 ### 手机安装（PWA）
 
@@ -295,6 +297,8 @@ python3 web.py --port 9000
 | `SECTOR_ETFS` | 标的池白名单（换标的第一处）；`etf_name()` / `etf_short()` 动态生成标签与文案 |
 | `DATA_CONFIG` | 起止日期（默认 2012-01-01 至当年末）、复权方式、缓存与合成降级开关 |
 | `TRADE_CONFIG` | 交易费率与参数的**代码默认值**（初始资金、佣金、最低佣金、印花税、滑点、最小交易单位、成交价口径）；前 6 项可在设置页「全局配置」覆盖并持久化 |
+| `DEFAULT_ARCHIVE_KEEP` / `ARCHIVE_CONFIG_META` | 日报存档保留上限的初始值（来自 `REPORT_ARCHIVE_KEEP`，默认 100）与校验范围；可在「每日日报自动存档」任务卡片中覆盖并持久化 |
+| `OFF_EXCHANGE_FUNDS` / `FUND_SHARE_CLASSES` / `FUND_CLASS_LABELS` | 场外基金白名单（含 `share_class` 与代码内置兜底费率）与 A/B/C 份额类别的全局默认费率；可在「全局配置」覆盖类别费率或单只基金单独配置 |
 | `RISK_CONFIG` | 单标的上限、总仓位、止损、移动止盈、最小调仓偏离 |
 | `STRATEGY_PARAMS` | 策略默认参数（换标的第二处：`bear_code` / `code`） |
 | `STRATEGY_PARAM_META` | 参数中文名、提示与解释（仅用于展示） |
@@ -345,7 +349,7 @@ python3 cli.py sim --strategy cycle_rotation        # 生成模拟盘信号
 |---|---|---|
 | GET | `/api/health` | 健康检查 |
 | GET | `/api/config` | 白名单、策略、参数与基准配置 |
-| GET / POST | `/api/global-config` | 全局配置（主题外观与交易费率；POST 支持只提交 `theme` 或 `trade` 部分） |
+| GET / POST | `/api/global-config` | 全局配置（POST 可组合提交 `{"trade": {...}}`、`{"fund": {"classes": {...}, "funds": {...}}}`、`{"archive": {"keep": N}}`） |
 | GET | `/api/report?period=daily\|weekly\|monthly&refresh=1` | 区间报告数据（`refresh=1` 强制重抓行情） |
 | GET | `/api/report/archive?page=1&size=20` | 日报存档清单（支持分页，不传参数返回全量） |
 | POST | `/api/report/archive/run` | 手动生成并保存当天日报离线 HTML 存档 |
@@ -397,14 +401,14 @@ quant/                        # 仓库根目录即工作目录，web.py / cli.py
 │   │   ├── index.html        # 回测页
 │   │   ├── report.html       # 区间报告页（终端风格，适配手机）
 │   │   ├── bull.html         # 牛市雷达页
-│   │   ├── settings.html     # 设置页（微信推送、定时任务与全局配置）
+│   │   ├── settings.html     # 设置页（全局配置、微信推送与定时任务）
 │   │   └── compare.html      # 日报对比页（多份同步滚动）
 │   ├── css/
 │   │   ├── header.css        # 公共顶部标题栏样式
 │   │   └── theme.css         # 公共主题外观样式
 │   ├── js/
 │   │   ├── header.js         # 公共顶部标题栏与彩色图标
-│   │   ├── theme.js          # 主题切换与自定义配色（服务端全局配置 + 本地缓存）
+│   │   ├── theme.js          # 主题切换与自定义配色（浏览器 localStorage 持久化）
 │   │   └── echarts.min.js    # 本地 ECharts（离线可用）
 │   ├── pwa/
 │   │   ├── manifest.webmanifest  # PWA 清单
@@ -434,12 +438,12 @@ docker compose down -v              # 同时删除命名卷（清除配置、缓
 **升级已有部署**：务必使用仓库最新的 `docker-compose.yml`（新增 `quant_reports` 卷与 `REPORT_ARCHIVE_DIR`），执行 `git pull && docker compose up -d --build` 即可，不要执行 `down -v`。旧版 `wechat_config.json` 与 `scheduler_config.json` 自动沿用，新增的日报存档任务默认 18:20 开启；雷达缓存版本升级后会自动重抓 200 只 ETF 日线 / 分红 / 折算，首次进入牛市雷达会偏慢。
 
 - 命名卷（4 个）：
-  - `wechat_config:/app/config` — 微信推送配置、`scheduler_config.json`（三项定时任务）与 `global_config.json`（主题外观与交易费率）
+  - `wechat_config:/app/config` — 微信推送配置、`scheduler_config.json`（三项定时任务）与 `global_config.json`（交易费率与参数）
   - `quant_cache:/app/data/cache` — 行情与雷达独立缓存
   - `quant_output:/app/output` — 回测报告与模拟盘状态
   - `quant_reports:/app/reports` — 按数据日期命名的每日离线日报 HTML，可在设置页「定时任务」的已存档日报列表下载、并排对比或删除/清空
 - 首次挂载空的 `quant_cache` 卷时，Docker 会把镜像内置缓存复制进卷；后续升级不会覆盖已有卷，缓存按版本号自动失效重抓。
-- 环境变量：`PORT`（容器内固定 9000，宿主机端口可由 `.env` 的 `PORT` 调整）、`TZ`（默认 `Asia/Shanghai`）、`WECHAT_CONFIG_PATH`、`GLOBAL_CONFIG_PATH`（默认与微信配置同目录）、`SCHEDULER_CONFIG_PATH`（默认与微信配置同目录）、`REPORT_ARCHIVE_DIR`（默认 `/app/reports`）。
+- 环境变量：`PORT`（容器内固定 9000，宿主机端口可由 `.env` 的 `PORT` 调整）、`TZ`（默认 `Asia/Shanghai`）、`WECHAT_CONFIG_PATH`、`GLOBAL_CONFIG_PATH`（默认与微信配置同目录）、`SCHEDULER_CONFIG_PATH`（默认与微信配置同目录）、`REPORT_ARCHIVE_DIR`（默认 `/app/reports`）、`REPORT_ARCHIVE_KEEP`（日报存档保留份数的初始值，默认 100；设置页「每日日报自动存档」任务卡片可覆盖并持久化）。
 - 手动构建：`docker build -t quant-etf .`；不通过 Compose 运行时请同时挂载 `/app/config`、`/app/data/cache`、`/app/output`、`/app/reports`，并设置 `REPORT_ARCHIVE_DIR=/app/reports`。
 - 升级后自检：`docker compose ps` 查看健康状态，`docker compose exec quant-etf python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:9000/api/health').read().decode())"`；在设置页确认三项任务与微信配置，手动执行一次 `report` 任务验证 `/app/reports` 中生成当天日报。
 

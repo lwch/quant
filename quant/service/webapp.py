@@ -7,8 +7,8 @@ web.py - 本地 Web 回测界面后端
 
 提供 REST API：
     GET  /api/config          策略列表、标的池、默认参数、数据状态
-    GET  /api/global-config   全局配置（主题外观与交易费率）
-    POST /api/global-config   保存全局配置（支持只提交 theme 或 trade 部分）
+    GET  /api/global-config   全局配置（交易费率与参数、日报存档保留上限）
+    POST /api/global-config   保存全局配置
     POST /api/backtest     运行回测并返回图表/指标/信号数据
     POST /api/sim          仅生成模拟盘信号
     GET  /api/kline        单只 ETF 的 OHLCV + 均线数据（K 线图）
@@ -26,7 +26,7 @@ web.py - 本地 Web 回测界面后端
     GET  /api/bull-radar/table-stats 牛市雷达表格批量统计（当日涨跌与主力净流入）
     GET  /report           区间涨跌报告页面（日报/周报/月报）
     GET  /compare          日报对比页面（多份存档同步滚动）
-    GET  /settings         设置页面（微信推送、定时任务与全局配置）
+    GET  /settings         设置页面（全局配置、微信推送与定时任务）
     GET  /api/report/archive            日报存档清单（支持 ?page=&size= 分页）
     POST /api/report/archive/run        手动生成并保存当天日报离线 HTML
     GET  /api/report/archive/<filename> 下载或内联查看存档（?inline=1）
@@ -34,7 +34,7 @@ web.py - 本地 Web 回测界面后端
     GET  /header.css       公共顶部标题栏样式
     GET  /header.js        公共顶部标题栏与彩色图标
     GET  /theme.css        公共主题外观样式
-    GET  /theme.js         公共主题切换与自定义配色（内联服务端全局主题配置）
+    GET  /theme.js         公共主题切换与自定义配色（浏览器 localStorage 持久化）
     GET  /api/health       健康检查
 
 说明：本服务仅在本地运行，回测引擎与数据源完全复用项目内各模块；
@@ -559,12 +559,8 @@ def theme_css():
 
 @app.route("/theme.js")
 def theme_js():
-    """公共主题脚本：内联服务端全局主题配置，首屏即生效，避免闪烁。"""
-    src = (JS_DIR / "theme.js").read_text(encoding="utf-8")
-    boot = "window.__QUANT_GLOBAL_THEME__=" + json.dumps(
-        config.load_global_config()["theme"], ensure_ascii=False
-    ) + ";\n"
-    return app.response_class(boot + src, mimetype="application/javascript")
+    """公共主题脚本：主题配置保存在浏览器 localStorage，跨页与跨标签同步。"""
+    return send_from_directory(JS_DIR, "theme.js", mimetype="application/javascript")
 
 
 @app.route("/bull")
@@ -632,7 +628,8 @@ def api_report_archive_list():
     """
     all_files = archive.list_archives()
     total = len(all_files)
-    base = {"success": True, "dir": str(archive.ARCHIVE_DIR), "total": total}
+    base = {"success": True, "dir": str(archive.ARCHIVE_DIR), "total": total,
+            "keep_limit": archive.keep_limit()}
     page_arg = request.args.get("page")
     size_arg = request.args.get("size")
     if page_arg is None and size_arg is None:

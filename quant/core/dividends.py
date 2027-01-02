@@ -17,8 +17,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-import config
-import data
+from quant.core import config, data
 
 
 def events_for(code: str, dates: pd.DatetimeIndex) -> list[tuple[pd.Timestamp, float]]:

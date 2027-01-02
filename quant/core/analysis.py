@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-import config
+from quant.core import config
 
 TRADING_DAYS = 252
 

@@ -28,7 +28,7 @@ from abc import ABC, abstractmethod
 
 import pandas as pd
 
-import config
+from quant.core import config
 
 
 class Strategy(ABC):

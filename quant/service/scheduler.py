@@ -20,8 +20,8 @@ import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import config
-import notify
+from quant.core import config
+from quant.service import notify
 
 CONFIG_PATH = Path(
     os.environ.get("SCHEDULER_CONFIG_PATH")

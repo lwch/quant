@@ -24,11 +24,8 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-import bull_radar
-import config
-import data
-import engine
-import strategies
+from quant.core import config, data, engine, strategies
+from quant.reports import bull_radar
 
 CONFIG_PATH = Path(
     os.environ.get("WECHAT_CONFIG_PATH") or (config.BASE_DIR / "data" / "wechat_config.json")

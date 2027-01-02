@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-import config
+from quant.core import config
 
 _COLUMN_MAP = {
     "日期": "date",

@@ -13,7 +13,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
-import bull_radar
+from quant.reports import bull_radar
 
 PERIOD_META = {
     "daily": ("日报", 1, "近 1 个交易日"),

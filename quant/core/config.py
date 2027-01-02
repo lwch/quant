@@ -24,7 +24,8 @@ _YEAR_END = f"{datetime.now().year}-12-31"
 # ---------------------------------------------------------------------------
 # 路径
 # ---------------------------------------------------------------------------
-BASE_DIR = Path(__file__).resolve().parent
+# 仓库根目录：本文件位于 quant/core/ 下，parents[2] 即项目根（data/、output/、web/ 所在处）
+BASE_DIR = Path(__file__).resolve().parents[2]
 CACHE_DIR = BASE_DIR / "data" / "cache"
 OUTPUT_DIR = BASE_DIR / "output"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)

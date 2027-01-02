@@ -29,7 +29,7 @@ point-in-time 口径
 
 from __future__ import annotations
 
-import analysis, config, engine, strategies
+from quant.core import analysis, config, engine, strategies
 
 
 class FixedWeightStrategy(strategies.Strategy):

@@ -6,7 +6,7 @@
 
 ## 核心约束
 
-**系统只能交易白名单内的标的。** 标的池定义在 `config.py` 的 `SECTOR_ETFS`，数据层与回测层都会校验，任何非白名单代码（个股、债券、商品、跨境、池外 ETF / 基金）会被直接拒绝。
+**系统只能交易白名单内的标的。** 标的池定义在 `quant/core/config.py` 的 `SECTOR_ETFS`，数据层与回测层都会校验，任何非白名单代码（个股、债券、商品、跨境、池外 ETF / 基金）会被直接拒绝。
 
 当前标的池（3 只）：
 
@@ -245,7 +245,7 @@ python3 web.py --port 9000
 
 ## 配置与调优
 
-所有参数集中在 `config.py`：
+所有参数集中在 `quant/core/config.py`：
 
 | 配置项 | 作用 |
 |---|---|
@@ -261,7 +261,7 @@ python3 web.py --port 9000
 
 ## 新增策略
 
-1. 在 `strategies.py` 继承 `Strategy`，设置唯一 `name`，实现 `generate(date, data, current_weights)`：
+1. 在 `quant/core/strategies.py` 继承 `Strategy`，设置唯一 `name`，实现 `generate(date, data, current_weights)`：
 
 ```python
 class MyStrategy(Strategy):
@@ -273,8 +273,8 @@ class MyStrategy(Strategy):
         return {"159915": 1.0}
 ```
 
-2. 可选：在 `config.py` 的 `STRATEGY_PARAMS` 中加同名默认参数，在 `STRATEGY_PARAM_META` 补充中文展示信息。
-3. 在 `strategies.py` 末尾注册：`STRATEGY_REGISTRY = {"my_strategy": MyStrategy}`。
+2. 可选：在 `quant/core/config.py` 的 `STRATEGY_PARAMS` 中加同名默认参数，在 `STRATEGY_PARAM_META` 补充中文展示信息。
+3. 在 `quant/core/strategies.py` 末尾注册：`STRATEGY_REGISTRY = {"my_strategy": MyStrategy}`。
 
 注册后刷新页面或重跑命令行即可使用；策略只能输出白名单内标的。
 
@@ -316,20 +316,26 @@ python3 cli.py sim --strategy cycle_rotation        # 生成模拟盘信号
 ## 项目结构
 
 ```
-quant/                        # 仓库根目录即工作目录，模块平级导入
-├── config.py                 # 白名单、交易 / 风控参数、策略参数、基准与分红拆分表
-├── data.py                   # 行情获取、缓存、复权与降级
-├── strategies.py             # 策略基类与三个内置策略
-├── benchmarks.py             # 多基准（固定权重买入持有）
-├── engine.py                 # 回测引擎与模拟盘
-├── analysis.py               # 绩效指标与交易统计
-├── report.py                 # 回测 HTML 研报
-├── cli.py                    # 命令行入口
-├── web.py                    # Flask 后端与 REST API
-├── market_report.py          # 区间报告数据层（日报 / 周报 / 月报）
-├── bull_radar.py             # 牛市雷达：观察池、年线偏离、复权还原、多周期 K 线、日报
-├── notify.py                 # 微信推送通道与消息发送
-├── scheduler.py              # 内置每日定时任务调度器
+quant/                        # 仓库根目录即工作目录，web.py / cli.py 为启动入口
+├── web.py                    # 启动入口：python web.py --port 9000（实现见 quant/service/webapp.py）
+├── cli.py                    # 启动入口：python cli.py <data|backtest|compare|sim>（实现见 quant/cli.py）
+├── quant/                    # Python 包（按职责分层）
+│   ├── core/                 # 核心层：数据、配置、策略与回测引擎
+│   │   ├── config.py         # 白名单、交易 / 风控参数、策略参数、基准与分红拆分表
+│   │   ├── data.py           # 行情获取、缓存、复权与降级
+│   │   ├── dividends.py      # 现金分红与份额拆分事件处理
+│   │   ├── strategies.py     # 策略基类与三个内置策略
+│   │   ├── benchmarks.py     # 多基准（固定权重买入持有）
+│   │   ├── engine.py         # 回测引擎与模拟盘
+│   │   └── analysis.py       # 绩效指标与交易统计
+│   ├── reports/              # 报告层
+│   │   ├── report.py         # 回测 HTML 研报
+│   │   ├── market_report.py  # 区间报告数据层（日报 / 周报 / 月报）
+│   │   └── bull_radar.py     # 牛市雷达：观察池、年线偏离、复权还原、多周期 K 线、日报
+│   └── service/              # 服务层
+│       ├── webapp.py         # Flask 后端与 REST API
+│       ├── notify.py         # 微信推送通道与消息发送
+│       └── scheduler.py      # 内置每日定时任务调度器
 ├── web/
 │   ├── index.html            # 回测页
 │   ├── report.html           # 区间报告页（终端风格，适配手机）

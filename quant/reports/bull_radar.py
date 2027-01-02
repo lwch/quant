@@ -34,8 +34,7 @@ import pandas as pd
 import requests
 from requests.adapters import HTTPAdapter
 
-import config
-import data
+from quant.core import config, data
 
 RADAR_CACHE_DIR = config.CACHE_DIR / "radar"
 RADAR_CACHE_DIR.mkdir(parents=True, exist_ok=True)

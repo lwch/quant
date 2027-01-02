@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pandas as pd
 
-import config, dividends
+from quant.core import config, dividends
 
 
 class BacktestEngine:

@@ -138,8 +138,7 @@ section{margin-top:20px}
 .jg-watch b{color:var(--gold)}
 .heat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .tile{border-radius:7px;padding:12px 13px;border:1px solid var(--border2);position:relative;min-height:120px;
-  display:flex;flex-direction:column;justify-content:space-between;transition:transform .15s,border-color .15s;cursor:pointer}
-.tile:hover{transform:translateY(-2px);border-color:var(--txt)}
+  display:flex;flex-direction:column;justify-content:space-between}
 .tile .t-top{display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
 .tile .t-nm{font-size:13px;font-weight:700;letter-spacing:.2px}
 .tile .t-nm small{display:block;font-size:10px;color:var(--dim);font-family:var(--mono);font-weight:400}
@@ -692,7 +691,7 @@ function render(d, anchor){
   // 5. 热力网格
   var maxAbs = Math.max(0.02, Math.min(0.10, Math.abs(d.tiles[0].ret||0), Math.abs(d.tiles[d.tiles.length-1].ret||0)));
   html += '<section><div class="sec-hd"><div class="sec-title">ETF 涨跌热力网格</div>'
-    + '<div class="sec-note">红涨绿跌 · 点击色块跳转牛市雷达详情</div></div>'
+    + '<div class="sec-note">红涨绿跌 · 可切换涨跌两端与全部标的</div></div>'
     + '<div class="toolbar">'
     + '<span class="legend"><span>跌</span><i class="lg-bar"></i><span>涨</span></span>'
     + '<span class="heat-actions">'
@@ -837,7 +836,6 @@ function renderHeat(d, maxAbs){
       + (t.bias != null ? ("距年线 " + pctT(t.bias)) : "上市不足260日") + '</span></div>'
       + '<div class="t-flow"><span>主力(' + fl + ')</span><b class="' + (t.flow_yi == null ? "flat" : (t.flow_yi >= 0 ? "up" : "down")) + '">'
       + flowYiT(t.flow_yi) + '</b></div>';
-    el.onclick = function(){ location.href = "/bull"; };
     box.appendChild(el);
   });
 }

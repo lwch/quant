@@ -78,23 +78,6 @@ a.link:hover{text-decoration:underline}
 .chk:hover{color:var(--ink)}
 .fee-section-title{font-size:13px;font-weight:700;color:var(--ink);margin:20px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .task-head + .fee-section-title{margin-top:0}
-.fund-section-title{font-size:12px;font-weight:700;color:var(--muted);margin:14px 0 8px;display:flex;align-items:center;gap:6px}
-.fund-class-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
-.fund-class-card,.fund-override-card{background:var(--card2);border:1px solid var(--line);border-radius:9px;padding:12px}
-.fcc-head,.foc-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
-.fcc-head b,.foc-head b{font-size:13px}
-.foc-head .muted{font-size:11px;line-height:1.4}
-.fcc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.tier-head{font-size:11px;color:var(--muted);margin:10px 0 6px}
-.tier-list{display:flex;flex-direction:column;gap:6px}
-.tier-row{display:flex;align-items:center;gap:6px}
-.tier-row input{width:72px;padding:5px 7px;border:1px solid var(--line2);border-radius:6px;font-size:12px;font-family:var(--mono);background:var(--card);color:var(--ink)}
-.tier-row span{font-size:11px;color:var(--dim)}
-.tier-del{border:1px solid var(--line2);background:transparent;color:var(--dim);border-radius:5px;padding:2px 6px;cursor:pointer;font-size:11px}
-.tier-del:hover{color:var(--ink);border-color:var(--muted)}
-.tier-add{margin-top:7px}
-.fund-override-list{display:flex;flex-direction:column;gap:10px}
-.foc-body{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
 @media(max-width:640px){.fcc-grid{grid-template-columns:1fr}}
 
 /* 总览 */
@@ -234,8 +217,8 @@ a.link:hover{text-decoration:underline}
 
         <div class="card" id="tradeCard">
           <div class="task-head">
-            <h2>💰 交易费率与参数 <span class="badge" id="tradeBadge">—</span><span class="badge" id="fundBadge">—</span></h2>
-            <span class="muted">场内 ETF 与场外基金费率统一配置 · 修改后自动保存并立即生效</span>
+            <h2>💰 交易费率与参数 <span class="badge" id="tradeBadge">—</span></h2>
+            <span class="muted">场内 ETF 费率统一配置 · 修改后自动保存并立即生效</span>
           </div>
 
           <div class="fee-section-title">场内 ETF 费率与参数</div>
@@ -252,28 +235,19 @@ a.link:hover{text-decoration:underline}
                 费率与参数来自 <code>quant/core/config.py</code> 的 <code>TRADE_CONFIG</code> 默认值，在此修改后覆盖值写入服务端全局配置，
                 <strong>修改后自动保存并立即生效，无需重启服务</strong>；回测页的「初始资金」仍可按次覆盖这里的默认值。
                 成交价（t+1 日开盘）与信号价（t 日收盘）为防未来函数的固定口径，不可修改。
-                场外基金不适用上述场内佣金与滑点，其费率在下方统一配置。
+                场外基金不适用上述场内佣金与滑点，其交易费率自动抓取（见下方说明）。
               </div>
             </div>
           </div>
-
-          <div class="fee-section-title">场外基金交易费率 <span class="muted">按 A / B / C 份额类别设全局默认，支持单只基金单独覆盖</span></div>
-          <div class="fund-section-title">份额类别默认费率</div>
-          <div class="fund-class-grid" id="fundClassGrid"></div>
-          <div class="fund-section-title">单只基金单独配置</div>
-          <div class="fund-override-list" id="fundOverrideList"></div>
 
           <div class="row" style="margin-top:14px">
             <button class="btn ghost" id="feeReset" type="button">↺ 恢复默认费率</button>
           </div>
           <div class="result" id="feeResult"></div>
           <div class="note" style="margin-top:10px">
-            场外基金按 T+1 日净值成交，<strong>不计场内佣金、印花税与滑点</strong>；费率优先级为
-            <strong>单只基金单独配置 &gt; 所属份额类别默认 &gt; 代码内置兜底</strong>。
-            赎回费按 FIFO 卖出份额的实际持有自然日匹配分段（持有 &lt; 上限天数适用该档费率，超出最高档为 0）。
-            销售服务费按年从净值中逐日计提，引擎不重复扣减，仅作费率对照。
-            单只基金未与类别默认不同的字段会自动继承类别默认，之后修改类别费率时同步跟随；
-            若需恢复继承，取消勾选「单独配置费率」即可清除覆盖。修改后自动写入服务端全局配置，无需重启服务。
+            场外基金不适用上述场内佣金与滑点，按 T+1 日净值成交，<strong>不计场内佣金、印花税与滑点</strong>。
+            其交易费率（申购费、按持有自然日分段的赎回费、销售服务费）在回测时<strong>自动从天天基金 F10 费率页抓取</strong>，
+            申购费优先采用平台优惠费率，本地缓存 30 天；抓取失败自动回退默认费率，回测与模拟盘不受网络异常影响，此处无需任何配置。
           </div>
         </div>
 
@@ -946,7 +920,7 @@ function loadGlobalConfig(){
   return fetch('/api/global-config',{cache:'no-store'}).then(function(r){return r.json();}).then(function(resp){
     if(!resp.success) return;
     GLOBAL_CFG = resp.data;
-    if(!FEE_DIRTY){ renderTradeForm(); renderFundForm(); }
+    if(!FEE_DIRTY){ renderTradeForm(); }
     if(!ARCHIVE_DIRTY) renderArchiveForm();
   }).catch(function(){});
 }
@@ -959,7 +933,6 @@ function saveGlobalConfig(payload, out, okMsg){
         FEE_DIRTY = false; ARCHIVE_DIRTY = false;
         renderTradeForm();
         renderArchiveForm();
-        renderFundForm();
         out.textContent = '✅ ' + okMsg;
       } else {
         out.textContent = '❌ 保存失败：' + (resp.error || '未知错误');
@@ -971,8 +944,8 @@ function scheduleFeeAutoSave(){
   FEE_DIRTY = true;
   scheduleAutoSave('fee', function(){
     try {
-      saveGlobalConfig({trade:readTradeForm(), fund:readFundForm()}, byId('feeResult'),
-        'ETF 与场外基金费率已自动保存并全局生效');
+      saveGlobalConfig({trade:readTradeForm()}, byId('feeResult'),
+        '交易费率已自动保存并全局生效');
     } catch(e){ byId('feeResult').textContent = '❌ ' + e.message; }
   }, 700);
 }
@@ -1020,189 +993,16 @@ function saveArchiveKeep(){
 function initFeePanel(){
   byId('feeReset').addEventListener('click', function(){
     if(!GLOBAL_CFG) return;
-    if(!confirm('确定恢复 ETF 与场外基金的默认费率，并清除所有单只基金单独配置吗？')) return;
+    if(!confirm('确定恢复默认费率吗？将恢复 ETF 交易费率默认值。')) return;
     if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    saveGlobalConfig({trade:GLOBAL_CFG.defaults.trade, fund:GLOBAL_CFG.defaults.fund},
-      byId('feeResult'), 'ETF 与场外基金费率已恢复默认并全局生效');
+    saveGlobalConfig({trade:GLOBAL_CFG.defaults.trade},
+      byId('feeResult'), '默认费率已恢复并全局生效');
   });
+  // 场内 ETF 费率表单修改即自动保存
+  byId('tradeCard').addEventListener('input', function(){ scheduleFeeAutoSave(); });
 }
 function initArchivePanel(){
   byId('ac_keep').addEventListener('input', function(){ ARCHIVE_DIRTY = true; });
-}
-
-// ---------------- 全局配置：场外基金交易费率 ----------------
-function fundMeta(){ return (GLOBAL_CFG && GLOBAL_CFG.fund_meta) || {}; }
-function fundFields(){ return fundMeta().fields || {}; }
-function fundClsList(){ return fundMeta().classes || []; }
-function fundClsLabels(){ return fundMeta().class_labels || {}; }
-function fundClasses(){ return (GLOBAL_CFG && GLOBAL_CFG.fund && GLOBAL_CFG.fund.classes) || {}; }
-function fundOverrides(){ return (GLOBAL_CFG && GLOBAL_CFG.fund && GLOBAL_CFG.fund.funds) || {}; }
-function fundPct(field, v){
-  var m = fundFields()[field] || {factor:100};
-  return Number((Number(v || 0) * m.factor).toPrecision(10));
-}
-function fundEffectiveFee(code, cls){
-  var clsFee = fundClasses()[cls] || {};
-  var ov = fundOverrides()[code] || {};
-  return {
-    purchase_fee: ov.purchase_fee !== undefined ? ov.purchase_fee : clsFee.purchase_fee,
-    sales_service_fee: ov.sales_service_fee !== undefined ? ov.sales_service_fee : clsFee.sales_service_fee,
-    redemption_tiers: ov.redemption_tiers !== undefined ? ov.redemption_tiers : clsFee.redemption_tiers
-  };
-}
-function tierRowsHtml(tiers){
-  return (tiers || []).map(function(t){
-    return '<div class="tier-row">'
-      + '<input type="number" class="tier-days" value="'+esc(t.max_days)+'" min="1" max="3650" step="1" aria-label="持有天数上限">'
-      + '<span>天内</span>'
-      + '<input type="number" class="tier-fee" value="'+esc(fundPct('tier_fee', t.fee))+'" min="0" max="5" step="0.01" aria-label="赎回费率">'
-      + '<span>%</span>'
-      + '<button type="button" class="tier-del" title="删除该档">✕</button></div>';
-  }).join('');
-}
-function feeFieldsHtml(scope, key, cls, fee, withClassSelect){
-  var f = fundFields(), p = f.purchase_fee, s = f.sales_service_fee;
-  var selHtml = withClassSelect
-    ? '<div class="field"><label>份额类别</label><select class="fund-class-select" data-code="'+esc(key)+'">'
-      + fundClsList().map(function(c){
-          return '<option value="'+esc(c)+'"'+(c===cls?' selected':'')+'>'+esc(fundClsLabels()[c] || (c+' 类'))+'</option>';
-        }).join('')
-      + '</select><div class="field-hint">切换类别后未覆盖的字段自动跟随新类别默认</div></div>'
-    : '';
-  return '<div class="fcc-grid">'
-    + selHtml
-    + '<div class="field"><label for="fp_'+scope+'_'+key+'">'+esc(p.label)+'（'+esc(p.unit)+'）</label>'
-    + '<input type="number" id="fp_'+scope+'_'+key+'" data-field="purchase_fee" value="'+esc(fundPct('purchase_fee', fee.purchase_fee))+'" min="'+(p.min*p.factor)+'" max="'+(p.max*p.factor)+'" step="'+esc(p.step)+'">'
-    + '<div class="field-hint">'+esc(p.desc)+'</div></div>'
-    + '<div class="field"><label for="fs_'+scope+'_'+key+'">'+esc(s.label)+'（'+esc(s.unit)+'）</label>'
-    + '<input type="number" id="fs_'+scope+'_'+key+'" data-field="sales_service_fee" value="'+esc(fundPct('sales_service_fee', fee.sales_service_fee))+'" min="'+(s.min*s.factor)+'" max="'+(s.max*s.factor)+'" step="'+esc(s.step)+'">'
-    + '<div class="field-hint">'+esc(s.desc)+'</div></div>'
-    + '</div><div class="tier-head">赎回费分段（持有自然日 &lt; 上限天数）</div>'
-    + '<div class="tier-list" data-scope="'+scope+'" data-key="'+esc(key)+'">'+tierRowsHtml(fee.redemption_tiers)+'</div>'
-    + '<button type="button" class="btn ghost sm tier-add" data-scope="'+scope+'" data-key="'+esc(key)+'">+ 添加一档</button>';
-}
-function renderFundForm(){
-  if(!GLOBAL_CFG || !GLOBAL_CFG.fund
-     || byId('fundClassGrid').contains(document.activeElement)
-     || byId('fundOverrideList').contains(document.activeElement)) return;
-  var meta = fundMeta();
-  byId('fundClassGrid').innerHTML = fundClsList().map(function(cls){
-    return '<div class="fund-class-card" data-cls="'+esc(cls)+'">'
-      + '<div class="fcc-head"><b>'+esc(fundClsLabels()[cls] || (cls+' 类'))+'</b><span class="muted">全局默认</span></div>'
-      + feeFieldsHtml('class', cls, cls, fundClasses()[cls] || {}, false)
-      + '</div>';
-  }).join('');
-  byId('fundOverrideList').innerHTML = (meta.fund_list || []).map(function(item){
-    var ov = fundOverrides()[item.code] || {};
-    var on = !!Object.keys(ov).length;
-    var cls = ov.share_class || item.share_class || 'A';
-    return '<div class="fund-override-card" data-code="'+esc(item.code)+'">'
-      + '<div class="foc-head"><div><b>'+esc(item.code)+' · '+esc(item.short || item.name)+'</b>'
-      + '<div class="muted">'+esc(item.name)+'</div></div>'
-      + '<label class="chk" style="margin:0"><input type="checkbox" class="fund-override-toggle" data-code="'+esc(item.code)+'"'+(on?' checked':'')+'> 单独配置费率</label></div>'
-      + '<div class="foc-body"'+(on?'':' style="display:none"')+'>'
-      + feeFieldsHtml('fund', item.code, cls, fundEffectiveFee(item.code, cls), true)
-      + '</div></div>';
-  }).join('');
-  byId('fundBadge').className = 'badge on';
-  byId('fundBadge').textContent = fundClsList().join('/') + ' 类别 · ' + Object.keys(fundOverrides()).length + ' 只单独配置';
-}
-function readTierList(container){
-  var rows = [];
-  container.querySelectorAll('.tier-row').forEach(function(row){
-    var rawDays = parseFloat(row.querySelector('.tier-days').value);
-    var rawFee = parseFloat(row.querySelector('.tier-fee').value);
-    if(!isFinite(rawDays)) throw new Error('持有天数上限须填写有效数字');
-    if(!isFinite(rawFee)) throw new Error('赎回费率须填写有效数字');
-    if(Math.abs(rawDays - Math.round(rawDays)) > 1e-9) throw new Error('持有天数上限须为整数');
-    var d = Math.round(rawDays);
-    if(d < 1 || d > 3650) throw new Error('持有天数上限须在 1 ~ 3650 天之间');
-    if(rawFee < 0 || rawFee > 5) throw new Error('赎回费率须在 0 ~ 5% 之间');
-    if(rows.length && d <= rows[rows.length-1].max_days) throw new Error('赎回费分段的持有天数须严格递增');
-    rows.push({max_days: d, fee: Number((rawFee / 100).toPrecision(10))});
-  });
-  return rows;
-}
-function readFeeFields(container){
-  var p = fundFields().purchase_fee, s = fundFields().sales_service_fee;
-  function rate(sel, meta){
-    var raw = parseFloat(container.querySelector(sel).value);
-    if(!isFinite(raw)) throw new Error(meta.label + '须填写有效数字');
-    var v = raw / meta.factor;
-    if(v < meta.min || v > meta.max) throw new Error(meta.label + '须在 ' + (meta.min*meta.factor) + ' ~ ' + (meta.max*meta.factor) + ' ' + meta.unit + '之间');
-    return Number(v.toPrecision(10));
-  }
-  return {
-    purchase_fee: rate('[data-field="purchase_fee"]', p),
-    sales_service_fee: rate('[data-field="sales_service_fee"]', s),
-    redemption_tiers: readTierList(container.querySelector('.tier-list'))
-  };
-}
-function sameTiers(a, b){
-  var x = a || [], y = b || [];
-  if(x.length !== y.length) return false;
-  for(var i=0;i<x.length;i++){
-    if(Number(x[i].max_days) !== Number(y[i].max_days) || Math.abs(Number(x[i].fee) - Number(y[i].fee)) > 1e-9) return false;
-  }
-  return true;
-}
-function readFundForm(){
-  var classes = {};
-  document.querySelectorAll('#fundClassGrid .fund-class-card').forEach(function(card){
-    classes[card.getAttribute('data-cls')] = readFeeFields(card);
-  });
-  var funds = {};
-  document.querySelectorAll('#fundOverrideList .fund-override-card').forEach(function(card){
-    var code = card.getAttribute('data-code');
-    if(!card.querySelector('.fund-override-toggle').checked){ funds[code] = null; return; }
-    var cls = card.querySelector('.fund-class-select').value;
-    var fee = readFeeFields(card.querySelector('.foc-body'));
-    var base = classes[cls];
-    var entry = {share_class: cls};
-    if(Math.abs(fee.purchase_fee - base.purchase_fee) > 1e-9) entry.purchase_fee = fee.purchase_fee;
-    if(Math.abs(fee.sales_service_fee - base.sales_service_fee) > 1e-9) entry.sales_service_fee = fee.sales_service_fee;
-    if(!sameTiers(fee.redemption_tiers, base.redemption_tiers)) entry.redemption_tiers = fee.redemption_tiers;
-    funds[code] = entry;
-  });
-  return {classes: classes, funds: funds};
-}
-function initFundPanel(){
-  byId('tradeCard').addEventListener('input', function(){ scheduleFeeAutoSave(); });
-  byId('tradeCard').addEventListener('click', function(e){
-    var t = e.target;
-    if(t.classList.contains('tier-add')){
-      var list = t.closest('.fund-override-card, .fund-class-card').querySelector('.tier-list');
-      var rows = list.querySelectorAll('.tier-row');
-      var last = rows.length ? parseFloat(rows[rows.length-1].querySelector('.tier-days').value) : 0;
-      var days = (isFinite(last) ? Math.round(last) : 0) + 7;
-      var div = document.createElement('div');
-      div.className = 'tier-row';
-      div.innerHTML = '<input type="number" class="tier-days" value="'+days+'" min="1" max="3650" step="1" aria-label="持有天数上限">'
-        + '<span>天内</span><input type="number" class="tier-fee" value="0" min="0" max="5" step="0.01" aria-label="赎回费率">'
-        + '<span>%</span><button type="button" class="tier-del" title="删除该档">✕</button>';
-      list.appendChild(div);
-      scheduleFeeAutoSave();
-    } else if(t.classList.contains('tier-del')){
-      t.closest('.tier-row').remove();
-      scheduleFeeAutoSave();
-    }
-  });
-  byId('tradeCard').addEventListener('change', function(e){
-    var t = e.target;
-    if(t.classList.contains('fund-override-toggle')){
-      var body = t.closest('.fund-override-card').querySelector('.foc-body');
-      body.style.display = t.checked ? '' : 'none';
-      scheduleFeeAutoSave();
-    } else if(t.classList.contains('fund-class-select')){
-      var card = t.closest('.fund-override-card');
-      var fee = fundEffectiveFee(card.getAttribute('data-code'), t.value);
-      var body = card.querySelector('.foc-body');
-      body.querySelector('[data-field="purchase_fee"]').value = fundPct('purchase_fee', fee.purchase_fee);
-      body.querySelector('[data-field="sales_service_fee"]').value = fundPct('sales_service_fee', fee.sales_service_fee);
-      body.querySelector('.tier-list').innerHTML = tierRowsHtml(fee.redemption_tiers);
-      scheduleFeeAutoSave();
-    }
-  });
 }
 function initThemePanel(){
   byId('themePresets').addEventListener('click', function(e){
@@ -1220,7 +1020,6 @@ function initThemePanel(){
   renderThemePanel();
   initFeePanel();
   initArchivePanel();
-  initFundPanel();
 }
 byId('refreshBtn').addEventListener('click', function(){ loadConfig(); loadWechatConfig(); loadGlobalConfig(); loadArchiveFiles(); });
 initTabs();

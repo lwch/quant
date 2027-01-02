@@ -1,25 +1,30 @@
 """
 config.py - 全局配置与 ETF 标的池
 
-核心约束
---------
-本系统 **只能交易白名单内的 ETF**。所有标的必须通过下方 SECTOR_ETFS 白名单校验，
-数据层、策略层、回测层均会重复校验，从源头杜绝个股、债券、商品、跨境以及池外 ETF 进入。
+标的池说明
+----------
+SECTOR_ETFS 为系统的**默认标的池**（首页标的池标签、默认全选与基准配置的来源），
+系统不设强制白名单：数据层、策略层与回测层均接受任意场内 ETF / 已配置场外基金代码，
+数据按需从行情源抓取；池外标的的简称由 etf_name() 回退为代码本身显示。
 
-当前标的池：创业板ETF（159915）+ 银行ETF（512800）+ 红利低波100基金（016128，高抛低吸策略专用）。
+默认标的池：创业板ETF（159915）+ 银行ETF（512800）+ 红利低波100基金（016128，高抛低吸策略专用）。
 016128 为景顺长城中证红利低波动100ETF发起联接A（场外指数基金，按日净值申赎），与场内 515100
 跟踪同一指数；数据层按「分红再投复权净值」加载，引擎按 T+1 日净值成交、申购费 0.12%
 （平台 1 折优惠，原费率 1.20%）、持有 <7 天赎回 1.5%、7~30 天 0.3%、≥30 天 0。
 A 类无销售服务费，管理 0.50% + 托管 0.10%/年，长期持有费率低于 C 类（销售服务费 0.10%/年）。
-如需调整标的池，只修改 SECTOR_ETFS 与 STRATEGY_PARAMS 中的 bear_code / code 即可；
-策略展示标签、卖出原因文案、参数提示等会依据白名单动态生成。
+如需调整默认池，只修改 SECTOR_ETFS 与 STRATEGY_PARAMS 中的 bear_code / code 即可；
+策略展示标签、卖出原因文案、参数提示等会依据标的池动态生成。
 """
 
 import json
+import logging
 import os
+import re
 import threading
 from datetime import datetime
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 # 回测数据结束日默认到当年末（实际数据截止到数据源最新交易日），跨年自动跟随，无需手改
 _YEAR_END = f"{datetime.now().year}-12-31"
@@ -46,11 +51,12 @@ GLOBAL_CONFIG_PATH = Path(
 )
 
 # ---------------------------------------------------------------------------
-# 标的池（唯一白名单）
+# 标的池（默认标的池，非强制白名单）
 # 键：6 位代码；值：简称
 # 说明：创业板ETF + 银行ETF 为成长/防御轮动搭配；红利低波100基金（016128，场外）
 #       用于「均线偏离高抛低吸」策略，按分红再投复权净值成交。
-# 白名单校验机制仍然保留：数据层/策略层/回测层均拒绝池外代码。
+# 本表决定首页标的池标签、默认全选与基准配置的标的；系统不限制池外代码，
+# 数据层/策略层/回测层均接受任意场内 ETF / 已配置场外基金，按需抓取行情。
 # ---------------------------------------------------------------------------
 SECTOR_ETFS = {
     "159915": "创业板ETF",       # 易方达创业板ETF，2011-12 上市
@@ -77,10 +83,10 @@ OFF_EXCHANGE_FUNDS = {
     },
 }
 
-# 场外基金按份额类别（A/B/C 等）的全局默认交易费率
-# 优先级：单只基金单独配置 > 所属份额类别默认 > OFF_EXCHANGE_FUNDS 代码内置兜底。
-# 说明：purchase_fee 为平台实际执行申购费率（016128 原 1.20%，平台 1 折 0.12%）；
-# sales_service_fee 为销售服务费年费率，已逐日计入净值，引擎不重复扣减，仅作对照；
+# 场外基金按份额类别（A/B/C 等）的默认交易费率（仅作自动抓取失败时的兜底）。
+# 优先级：自动抓取（天天基金 F10 费率页，见 fund_fee_fetch）> 份额类别默认 > 代码内置兜底。
+# 手工费率配置已移除：设置页只支持基金的增删注册（name/inception/share_class）。
+# 说明：sales_service_fee 为销售服务费年费率，已逐日计入净值，引擎不重复扣减，仅作对照；
 # redemption_tiers 按持有自然日分段（持有 < max_days 适用该档费率，超出最高档为 0）。
 FUND_SHARE_CLASSES = {
     "A": {
@@ -115,9 +121,8 @@ FUND_CLASS_LABELS = {
 }
 
 # ---------------------------------------------------------------------------
-# 牛市雷达兜底观察池（独立于交易白名单 SECTOR_ETFS）
-# 仅用于 /bull 页面扫描「收盘价贴近 260 日线」的场内 ETF，不参与回测/模拟盘，
-# 也不改变「系统只能交易白名单内标的」的约束。
+# 牛市雷达兜底观察池（独立于默认标的池 SECTOR_ETFS）
+# 仅用于 /bull 页面扫描「收盘价贴近 260 日线」的场内 ETF，不参与回测/模拟盘。
 # 正常运行时观察池由 bull_radar 动态生成：全市场 ETF 剔除货币/债券后，
 # 按近 20 日日均成交额取前 200 名（缓存 data/cache/radar/_pool.json）；
 # 本表仅在全市场列表/成交额接口异常时作为兜底池使用。
@@ -147,19 +152,147 @@ BULL_RADAR_ETFS = {
 }
 
 
+# 场内 ETF 代码前缀（沪市 50/51/52/56/58 与深市 159）；16 开头的 LOF 归场外申赎口径
+ETF_CODE_PREFIXES = ("50", "51", "52", "56", "58", "159")
+
+
+def _is_etf_like(code: str) -> bool:
+    """场内 ETF 判定：标的池命中或场内代码前缀命中（优先于场外基金判定）。"""
+    return (code in SECTOR_ETFS or code in BULL_RADAR_ETFS
+            or code.startswith(ETF_CODE_PREFIXES))
+
+
+# 全市场场外基金代码列表（akshare fund_name_em）磁盘缓存：TTL 7 天
+FUND_LIST_CACHE_PATH = CACHE_DIR / "_fund_codes.json"
+FUND_LIST_TTL_SECONDS = 7 * 86400
+_FUND_LIST_MEMO: dict = {"ts": 0.0, "codes": None}
+
+
+def _fund_list() -> dict[str, str] | None:
+    """全市场场外基金 {代码: 简称}，带磁盘缓存与降级。
+
+    拉取失败时回退磁盘旧缓存；连缓存都没有则返回 None（is_fund 按代码前缀
+    兜底判定，非场内 ETF 前缀的 6 位代码仍按场外基金处理，不阻塞主流程）。
+    """
+    import time as _time
+
+    now = _time.time()
+    # 成功与失败（None）结果都做 5 分钟进程内缓存，避免高频调用反复拉取
+    if _FUND_LIST_MEMO["ts"] and now - _FUND_LIST_MEMO["ts"] < 300:
+        return _FUND_LIST_MEMO["codes"]
+
+    cached: dict[str, str] | None = None
+    try:
+        raw = json.loads(FUND_LIST_CACHE_PATH.read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and raw.get("codes"):
+            cached = {str(k): str(v) for k, v in raw["codes"].items()}
+            fresh = now - float(raw.get("ts") or 0) < FUND_LIST_TTL_SECONDS
+            if fresh:
+                _FUND_LIST_MEMO.update(ts=now, codes=cached)
+                return cached
+    except Exception:  # noqa: BLE001 - 缓存缺失/损坏时直接重新拉取
+        cached = None
+
+    codes: dict[str, str] | None = None
+    try:
+        import akshare as ak
+
+        df = ak.fund_name_em()
+        if df is not None and not df.empty:
+            codes = {str(r["基金代码"]).zfill(6): str(r["基金简称"])
+                     for _, r in df.iterrows()}
+    except Exception as exc:  # noqa: BLE001 - 网络失败时回退旧缓存
+        logger.warning("全市场基金列表拉取失败：%s", exc)
+
+    if codes is not None:
+        try:
+            FUND_LIST_CACHE_PATH.write_text(
+                json.dumps({"ts": now, "codes": codes}, ensure_ascii=False),
+                encoding="utf-8")
+        except OSError:
+            pass
+        _FUND_LIST_MEMO.update(ts=now, codes=codes)
+        return codes
+    if cached is not None:
+        _FUND_LIST_MEMO.update(ts=now, codes=cached)
+    return cached
+
+
+def fund_list_name(code) -> str | None:
+    """返回代码在全市场基金列表中的官方简称；不在列表或列表不可用时返回 None。"""
+    codes = _fund_list()
+    if not codes:
+        return None
+    return codes.get(str(code).zfill(6))
+
+
 def is_fund(code) -> bool:
-    """判断标的是否为场外开放式基金（按日净值成交）。"""
-    return str(code) in OFF_EXCHANGE_FUNDS
+    """判断标的是否为场外开放式基金（按日净值成交）。
+
+    判定顺序：内置 OFF_EXCHANGE_FUNDS > 全局配置注册基金 > 场内 ETF 优先排除
+    > 全市场基金列表（akshare，磁盘缓存 7 天）。场内 ETF（标的池命中或
+    场内代码前缀 50/51/52/56/58/159）优先排除，避免天天基金列表收录的
+    ETF 申赎代码（如 510300）被误判为场外。
+    全市场列表不可用时按代码前缀兜底：非场内 ETF 前缀的 6 位代码一律按场外
+    基金处理，保证任意场外基金在列表拉取失败时仍能走净值通道（不误送新浪）。
+    """
+    code = str(code)
+    if code in OFF_EXCHANGE_FUNDS or code in _configured_fund_codes():
+        return True
+    if _is_etf_like(code):
+        return False
+    name = fund_list_name(code)
+    if name is not None:
+        return True
+    # 列表不可用：非场内前缀的 6 位代码按场外基金兜底（无白名单语义）
+    return bool(re.fullmatch(r"\d{6}", code))
+
+
+_FUND_CODES_CACHE = {"key": None, "codes": frozenset()}
+
+
+def _config_file_key():
+    """全局配置文件的 (路径, mtime_ns, 大小) 指纹，用于失效缓存。"""
+    try:
+        st = GLOBAL_CONFIG_PATH.stat()
+        return (str(GLOBAL_CONFIG_PATH), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (str(GLOBAL_CONFIG_PATH), None, None)
+
+
+def _configured_fund_codes() -> frozenset:
+    """全局配置中建有费率配置的（非内置）基金代码集合，带文件指纹缓存。"""
+    key = _config_file_key()
+    if _FUND_CODES_CACHE["key"] != key:
+        try:
+            funds = load_global_config()["fund"]["funds"]
+        except Exception:  # noqa: BLE001 - 配置异常时按无自定义基金处理
+            funds = {}
+        _FUND_CODES_CACHE["key"] = key
+        _FUND_CODES_CACHE["codes"] = frozenset(
+            c for c in funds if c not in OFF_EXCHANGE_FUNDS)
+    return _FUND_CODES_CACHE["codes"]
 
 
 def etf_name(code) -> str:
-    """按白名单返回标的简称；未知代码回退为代码本身。
+    """返回标的简称；不在标的池内的代码回退为代码本身。
 
     展示文案（策略标签、卖出原因、参数提示）统一走这里，
-    这样调整防御标的时只需改白名单与 bear_code，不会残留旧标的名。
+    这样调整防御标的时只需改标的池与 bear_code，不会残留旧标的名。
+    费率配置中的基金返回其配置名称；未注册的场外基金回退到
+    全市场基金列表的官方简称。
     """
     code = str(code)
-    return SECTOR_ETFS.get(code, code)
+    if code in SECTOR_ETFS:
+        return SECTOR_ETFS[code]
+    try:
+        ov = load_global_config()["fund"]["funds"].get(code) or {}
+    except Exception:  # noqa: BLE001 - 展示名称不应中断业务
+        ov = {}
+    if ov.get("name"):
+        return ov["name"]
+    name = fund_list_name(code)
+    return name or code
 
 
 def etf_short(code) -> str:
@@ -259,21 +392,7 @@ ARCHIVE_CONFIG_META = {
              "desc": "每次日报存档成功后按数据日期倒序清理，仅保留最近 N 份离线 HTML"},
 }
 
-# 场外基金费率字段的展示与校验范围（值均为配置文件中的规范小数）
-FUND_FEE_META = {
-    "purchase_fee": {"label": "申购费率", "unit": "%", "factor": 100,
-                     "min": 0.0, "max": 0.05, "step": "0.01", "fmt": "g",
-                     "desc": "平台实际执行申购费率，如 0.12% 为原 1.20% 的 1 折"},
-    "sales_service_fee": {"label": "销售服务费（年）", "unit": "%", "factor": 100,
-                          "min": 0.0, "max": 0.02, "step": "0.01", "fmt": "g",
-                          "desc": "按日从净值计提，引擎不重复扣减，仅作费率对照"},
-    "tier_max_days": {"label": "持有天数上限", "unit": "天", "factor": 1,
-                      "min": 1, "max": 3650, "step": "1", "fmt": "d",
-                      "desc": "持有自然日小于该天数时适用对应档赎回费率"},
-    "tier_fee": {"label": "赎回费率", "unit": "%", "factor": 100,
-                 "min": 0.0, "max": 0.05, "step": "0.01", "fmt": "g",
-                 "desc": "按 FIFO 卖出份额的实际持有天数匹配分段"},
-}
+# 场外基金费率涉及的引擎字段（值由 fund_fee_fetch 自动抓取或类别默认兜底）
 FUND_FEE_KEYS = ("purchase_fee", "sales_service_fee", "redemption_tiers")
 _GLOBAL_LOCK = threading.Lock()
 
@@ -287,10 +406,9 @@ def _copy_fund_class(spec: dict) -> dict:
 
 
 def _default_fund_config() -> dict:
-    return {
-        "classes": {k: _copy_fund_class(v) for k, v in FUND_SHARE_CLASSES.items()},
-        "funds": {},
-    }
+    # 手工费率配置已移除：场外基金费率统一自动抓取（fund_fee_fetch），
+    # 持久化配置只保留基金注册信息（name/inception/share_class）。
+    return {"funds": {}}
 
 
 def _default_global_config() -> dict:
@@ -335,140 +453,122 @@ def _coerce_trade_value(key: str, value) -> float | int:
     return v
 
 
-def _coerce_fee_rate(key: str, value) -> float:
-    meta = FUND_FEE_META[key]
-    if isinstance(value, bool):
-        raise ValueError(f"{meta['label']}不是有效数值")
-    v = float(value)
-    if not (meta["min"] <= v <= meta["max"]):
-        raise ValueError(
-            f"{meta['label']}须在 {meta['min'] * meta['factor']:g} ~ "
-            f"{meta['max'] * meta['factor']:g} {meta['unit']}之间"
-        )
-    return round(v, 8)
-
-
-def _coerce_tiers(value) -> list[dict]:
-    if not isinstance(value, list):
-        raise ValueError("赎回费分段须为列表")
-    if len(value) > 6:
-        raise ValueError("赎回费分段最多 6 档")
-    out = []
-    prev_days = 0
-    for item in value:
-        if not isinstance(item, dict):
-            raise ValueError("赎回费分段格式错误")
-        raw_days = _coerce_fee_rate("tier_max_days", item.get("max_days"))
-        if abs(raw_days - round(raw_days)) > 1e-9:
-            raise ValueError("持有天数上限须为整数")
-        days = int(round(raw_days))
-        if days <= prev_days:
-            raise ValueError("赎回费分段的持有天数须严格递增")
-        prev_days = days
-        out.append({"max_days": days, "fee": _coerce_fee_rate("tier_fee", item.get("fee"))})
-    return out
-
-
-def _coerce_fund_fee_fields(partial: dict, base: dict) -> dict:
-    """以 base 为基线校验并合并场外基金费率字段，返回完整费率字典。"""
-    if not isinstance(partial, dict):
-        raise ValueError("场外基金费率配置格式错误")
-    unknown = set(partial) - set(FUND_FEE_KEYS)
-    if unknown:
-        raise ValueError(f"不支持的场外基金费率字段：{sorted(unknown)}")
-    out = _copy_fund_class(base)
-    for k, v in partial.items():
-        out[k] = _coerce_tiers(v) if k == "redemption_tiers" else _coerce_fee_rate(k, v)
-    return out
-
-
 def _coerce_fund_section(partial: dict, base: dict) -> dict:
-    """合并校验 fund 分组（classes 类别默认 / funds 单只基金单独覆盖）。
+    """合并校验 fund 分组（仅基金注册信息，不含费率——费率统一自动抓取）。
 
-    单只基金单独配置只保存显式提交的字段，未覆盖的字段随所属份额类别的全局默认动态变化。
-    funds 中传 null 或 {} 表示清除该基金的单独配置，恢复继承类别默认。
+    funds 为可动态增删的场外基金注册表：
+    - 添加：提交任意 6 位基金代码 + name（名称，用于展示），可附 inception 与
+      share_class；费率自动从天天基金 F10 费率页抓取（fund_fee_fetch），
+      旧版提交的费率字段（purchase_fee 等）一律忽略。
+    - 删除：传 null 或 {} 移除该基金的注册（内置基金恢复仅内置信息）。
+    注册的基金在回测/模拟盘中按场外基金口径（T+1 日净值申赎）计费。
     """
     if not isinstance(partial, dict):
-        raise ValueError("场外基金费率配置格式错误")
+        raise ValueError("场外基金配置格式错误")
+    # classes 为旧版手工费率配置，已废弃：读取旧配置文件时忽略，不再报错
     unknown = set(partial) - {"classes", "funds"}
     if unknown:
         raise ValueError(f"不支持的场外基金配置分组：{sorted(unknown)}")
-    out = {
-        "classes": {k: _copy_fund_class(v) for k, v in base["classes"].items()},
-        "funds": {k: dict(v) for k, v in base["funds"].items()},
-    }
-    classes = partial.get("classes")
-    if classes is not None:
-        if not isinstance(classes, dict):
-            raise ValueError("份额类别费率配置格式错误")
-        for cls, val in classes.items():
-            if cls not in FUND_SHARE_CLASSES:
-                raise ValueError(f"不支持的份额类别：{cls}")
-            out["classes"][cls] = _coerce_fund_fee_fields(val, FUND_SHARE_CLASSES[cls])
+    out = {"funds": {k: dict(v) for k, v in base["funds"].items()}}
     funds = partial.get("funds")
     if funds is not None:
         if not isinstance(funds, dict):
-            raise ValueError("单只基金费率配置格式错误")
-        # 显式传空对象表示清除所有单只基金单独配置（如「恢复默认」）
+            raise ValueError("场外基金注册配置格式错误")
+        # 显式传空对象表示清空全部基金注册（如「恢复默认」）
         if not funds:
             out["funds"] = {}
         for code, val in funds.items():
             code = str(code)
-            if code not in OFF_EXCHANGE_FUNDS:
-                raise ValueError(f"不支持的场外基金代码：{code}")
+            if not re.fullmatch(r"\d{6}", code):
+                raise ValueError(f"无效的基金代码：{code}（须为 6 位数字）")
             if val is None or val == {}:
                 out["funds"].pop(code, None)
                 continue
             if not isinstance(val, dict):
-                raise ValueError(f"基金 {code} 的费率配置格式错误")
-            allowed = set(FUND_FEE_KEYS) | {"share_class"}
-            unknown = set(val) - allowed
+                raise ValueError(f"基金 {code} 的配置格式错误")
+            # 费率字段（FUND_FEE_KEYS）为旧版手工配置残留：忽略不报错
+            allowed = {"share_class", "name", "inception"}
+            unknown = set(val) - allowed - set(FUND_FEE_KEYS)
             if unknown:
-                raise ValueError(f"不支持的基金费率字段：{sorted(unknown)}")
-            cls = val.get("share_class") or OFF_EXCHANGE_FUNDS[code].get("share_class") or "A"
+                raise ValueError(f"不支持的基金配置字段：{sorted(unknown)}")
+            if "name" in val and (not isinstance(val["name"], str) or not val["name"].strip()):
+                raise ValueError(f"基金 {code} 的名称须为非空字符串")
+            if "inception" in val and val["inception"] is not None:
+                try:
+                    datetime.strptime(str(val["inception"]), "%Y-%m-%d")
+                except ValueError as exc:
+                    raise ValueError(f"基金 {code} 的成立日期格式须为 YYYY-MM-DD") from exc
+            prev = out["funds"].get(code) or {}
+            # 基础信息：以上次保存值为基线，本次显式提交的覆盖之
+            info = {k: prev[k] for k in ("name", "inception", "share_class") if k in prev}
+            for k in ("name", "inception"):
+                v = val.get(k)
+                if v is not None and str(v).strip():
+                    info[k] = str(v).strip()
+            if code not in OFF_EXCHANGE_FUNDS and not info.get("name"):
+                raise ValueError(f"新增基金 {code} 须提供基金名称（name）")
+            cls = (val.get("share_class") or prev.get("share_class")
+                   or OFF_EXCHANGE_FUNDS.get(code, {}).get("share_class") or "A")
             if cls not in FUND_SHARE_CLASSES:
                 raise ValueError(f"不支持的份额类别：{cls}")
-            fee_partial = {k: v for k, v in val.items() if k != "share_class"}
-            validated = _coerce_fund_fee_fields(fee_partial, out["classes"][cls])
-            out["funds"][code] = {"share_class": cls, **{k: validated[k] for k in fee_partial}}
+            out["funds"][code] = {**info, "share_class": cls}
     return out
 
 
-def load_global_config() -> dict:
-    """读取全局配置；文件缺失或损坏时回退到代码默认值。"""
-    cfg = _default_global_config()
-    if not GLOBAL_CONFIG_PATH.exists():
-        return cfg
+_CFG_CACHE = {"key": None, "cfg": None}
+
+
+def _config_file_key():
+    """全局配置文件的 (路径, mtime_ns, 大小) 指纹，用于失效缓存。"""
     try:
-        raw = json.loads(GLOBAL_CONFIG_PATH.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 - 配置损坏时静默回退默认值
-        return cfg
-    if not isinstance(raw, dict):
-        return cfg
-    trade = raw.get("trade") or {}
-    if isinstance(trade, dict):
-        for k in TRADE_CONFIG_META:
-            if k in trade:
-                try:
-                    cfg["trade"][k] = _coerce_trade_value(k, trade[k])
-                except (ValueError, TypeError):
-                    pass
-    archive = raw.get("archive") or {}
-    if isinstance(archive, dict):
-        for k in ARCHIVE_CONFIG_META:
-            if k in archive:
-                try:
-                    cfg["archive"][k] = _coerce_archive_value(k, archive[k])
-                except (ValueError, TypeError):
-                    pass
-    fund = raw.get("fund") or {}
-    if isinstance(fund, dict):
+        st = GLOBAL_CONFIG_PATH.stat()
+        return (str(GLOBAL_CONFIG_PATH), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (str(GLOBAL_CONFIG_PATH), None, None)
+
+
+def load_global_config() -> dict:
+    """读取全局配置；文件缺失或损坏时回退到代码默认值。
+
+    结果按文件指纹（mtime/大小）缓存，未变化时返回深拷贝，避免反复解析 JSON。
+    """
+    key = _config_file_key()
+    cached = _CFG_CACHE
+    if cached["key"] == key and cached["cfg"] is not None:
+        return json.loads(json.dumps(cached["cfg"]))
+    cfg = _default_global_config()
+    if GLOBAL_CONFIG_PATH.exists():
         try:
-            cfg["fund"] = _coerce_fund_section(fund, cfg["fund"])
-        except (ValueError, TypeError, KeyError):
-            pass
-    cfg["updated_at"] = raw.get("updated_at")
-    return cfg
+            raw = json.loads(GLOBAL_CONFIG_PATH.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 - 配置损坏时静默回退默认值
+            raw = None
+        if isinstance(raw, dict):
+            trade = raw.get("trade") or {}
+            if isinstance(trade, dict):
+                for k in TRADE_CONFIG_META:
+                    if k in trade:
+                        try:
+                            cfg["trade"][k] = _coerce_trade_value(k, trade[k])
+                        except (ValueError, TypeError):
+                            pass
+            archive = raw.get("archive") or {}
+            if isinstance(archive, dict):
+                for k in ARCHIVE_CONFIG_META:
+                    if k in archive:
+                        try:
+                            cfg["archive"][k] = _coerce_archive_value(k, archive[k])
+                        except (ValueError, TypeError):
+                            pass
+            fund = raw.get("fund") or {}
+            if isinstance(fund, dict):
+                try:
+                    cfg["fund"] = _coerce_fund_section(fund, cfg["fund"])
+                except (ValueError, TypeError, KeyError):
+                    pass
+            cfg["updated_at"] = raw.get("updated_at")
+    cached["key"] = key
+    cached["cfg"] = cfg
+    return json.loads(json.dumps(cfg))
 
 
 def save_global_config(payload: dict) -> dict:
@@ -504,6 +604,8 @@ def save_global_config(payload: dict) -> dict:
         tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         os.chmod(tmp, 0o600)
         os.replace(tmp, GLOBAL_CONFIG_PATH)
+        _CFG_CACHE["key"] = None   # 立即失效缓存，确保本次保存结果可被读到
+        _FUND_CODES_CACHE["key"] = None
     return public_global_config()
 
 
@@ -519,11 +621,16 @@ def public_global_config() -> dict:
         "fund_meta": {
             "classes": list(FUND_SHARE_CLASSES),
             "class_labels": FUND_CLASS_LABELS,
-            "fields": FUND_FEE_META,
             "fund_list": [
                 {"code": code, "name": spec["name"], "short": etf_name(code),
-                 "share_class": spec.get("share_class", "A")}
+                 "share_class": spec.get("share_class", "A"), "custom": False}
                 for code, spec in OFF_EXCHANGE_FUNDS.items()
+            ] + [
+                {"code": code, "name": ov.get("name") or code,
+                 "short": ov.get("name") or code,
+                 "share_class": ov.get("share_class", "A"), "custom": True}
+                for code, ov in cfg["fund"]["funds"].items()
+                if code not in OFF_EXCHANGE_FUNDS
             ],
         },
         "defaults": {
@@ -550,23 +657,43 @@ def archive_config() -> dict:
 
 
 def fund_fee_config(code) -> dict:
-    """场外基金当前生效的费率配置：单只基金单独配置 > 份额类别默认 > 代码内置兜底。
+    """场外基金当前生效的费率配置（优先级从高到低）：
 
-    返回字典包含基金基础信息（name/inception）与 purchase_fee / sales_service_fee /
-    redemption_tiers / share_class 等费率字段，供回测引擎与模拟盘统一使用。
+    1. 自动抓取（天天基金 F10 费率页，本地缓存 30 天，见 fund_fee_fetch）
+    2. 份额类别默认费率（代码级 FUND_SHARE_CLASSES，仅作抓取失败时的兜底）
+    3. OFF_EXCHANGE_FUNDS 代码内置兜底
+
+    手工费率配置已移除：持久化配置只保留基金注册信息（name/inception/share_class），
+    费率不再支持手工覆盖。返回字典包含基金基础信息与 purchase_fee /
+    sales_service_fee / redemption_tiers / share_class / fee_source 等字段，
+    供回测引擎与模拟盘统一使用。fee_source 标识费率来源：auto（自动抓取）/
+    default（类别默认）。自动抓取失败时静默回退到类别默认，不阻塞回测。
     """
     code = str(code)
     spec = dict(OFF_EXCHANGE_FUNDS.get(code, {}))
     cfg = load_global_config()["fund"]
     override = cfg["funds"].get(code) or {}
+    for k in ("name", "inception"):
+        if override.get(k):
+            spec[k] = override[k]
     share_class = override.get("share_class") or spec.get("share_class") or "A"
-    fee = _copy_fund_class(cfg["classes"].get(share_class, FUND_SHARE_CLASSES[share_class]))
-    for k in FUND_FEE_KEYS:
-        if k in override:
-            fee[k] = override[k]
+    fee = _copy_fund_class(FUND_SHARE_CLASSES[share_class])
+    fee_source = "default"
+    if is_fund(code):
+        from quant.core import fund_fee_fetch  # 延迟导入，避免无网络环境影响启动
+
+        auto = fund_fee_fetch.cached_fund_fee(code)
+        if auto:
+            fee_source = "auto"
+            for k in FUND_FEE_KEYS:
+                if auto.get(k) is not None:
+                    fee[k] = auto[k]
+            fetched_at = auto.get("fetched_at")
+            if fetched_at:
+                spec["fee_fetched_at"] = fetched_at
     fee.setdefault("short_redemption_days", spec.get("short_redemption_days", 7))
     fee.setdefault("short_redemption_fee", spec.get("short_redemption_fee", 0.015))
-    return {**spec, **fee, "share_class": share_class}
+    return {**spec, **fee, "share_class": share_class, "fee_source": fee_source}
 
 
 # ---------------------------------------------------------------------------
@@ -653,13 +780,13 @@ STRATEGY_PARAM_META: dict[str, dict[str, dict]] = {
         },
         "bull_code": {
             "label": "牛市标的",
-            "desc": "判定为牛市时满仓持有的 ETF 代码。",
-            "hint": f"{STRATEGY_PARAMS['cycle_rotation']['bull_code']} = {etf_name(STRATEGY_PARAMS['cycle_rotation']['bull_code'])}",
+            "desc": "判定为牛市时满仓持有的标的（场内 ETF / 场外基金均可）。",
+            "hint": "可填任意场内 ETF / 场外基金代码",
         },
         "bear_code": {
             "label": "熊市标的",
-            "desc": "判定为熊市时切换持有的 ETF 代码。",
-            "hint": f"{STRATEGY_PARAMS['cycle_rotation']['bear_code']} = {etf_name(STRATEGY_PARAMS['cycle_rotation']['bear_code'])}",
+            "desc": "判定为熊市时切换持有的标的（场内 ETF / 场外基金均可）。",
+            "hint": "可填任意场内 ETF / 场外基金代码",
         },
         "rebalance_days": {
             "label": "状态检查频率（交易日）",
@@ -680,13 +807,13 @@ STRATEGY_PARAM_META: dict[str, dict[str, dict]] = {
     "monthly_rebalance": {
         "bull_code": {
             "label": "成长端标的",
-            "desc": "再平衡组合中的成长风格 ETF 代码。",
-            "hint": f"{STRATEGY_PARAMS['monthly_rebalance']['bull_code']} = {etf_name(STRATEGY_PARAMS['monthly_rebalance']['bull_code'])}",
+            "desc": "再平衡组合中的成长风格标的（场内 ETF / 场外基金均可）。",
+            "hint": "可填任意场内 ETF / 场外基金代码",
         },
         "bear_code": {
             "label": "防御端标的",
-            "desc": "再平衡组合中的防御风格 ETF 代码。",
-            "hint": f"{STRATEGY_PARAMS['monthly_rebalance']['bear_code']} = {etf_name(STRATEGY_PARAMS['monthly_rebalance']['bear_code'])}",
+            "desc": "再平衡组合中的防御风格标的（场内 ETF / 场外基金均可）。",
+            "hint": "可填任意场内 ETF / 场外基金代码",
         },
         "weight_bull": {
             "label": "成长端目标权重",
@@ -702,9 +829,8 @@ STRATEGY_PARAM_META: dict[str, dict[str, dict]] = {
     "dividend_swing": {
         "code": {
             "label": "操作标的",
-            "desc": "高抛低吸操作的标的代码，需处于白名单内；场外基金按日净值申赎。",
-            "hint": f"{STRATEGY_PARAMS['dividend_swing']['code']} = "
-                    f"{etf_name(STRATEGY_PARAMS['dividend_swing']['code'])}",
+            "desc": "高抛低吸操作的标的代码；场外基金按日净值申赎。",
+            "hint": "可填任意场内 ETF / 场外基金代码",
         },
         "ma_window": {
             "label": "锚定均线（日）",
@@ -752,7 +878,7 @@ STRATEGY_PARAM_META: dict[str, dict[str, dict]] = {
 # ---------------------------------------------------------------------------
 # 回测基准（多基准对照）
 # 说明：基准由 benchmarks.py 独立运行，不注册到策略注册表，不出现在策略选择列表。
-#       weights 中的代码必须在 SECTOR_ETFS 白名单内，否则该基准会被自动跳过。
+#       weights 中的代码须在回测标的池内，否则该基准会因缺少行情数据被自动跳过。
 #       基准关闭止损/熔断，与策略共用同一引擎与交易成本，口径可比。
 #       rebalance_days=60 表示季度再平衡；单标的基准目标恒定，几乎不产生额外交易。
 # ---------------------------------------------------------------------------
@@ -863,12 +989,15 @@ def split_adjust_lot(code, buy_date, until_date, shares, price, fee_per=0.0):
 
 
 def validate_codes(codes):
-    """校验标的代码全部属于 ETF 白名单；返回 (合法代码列表, 被拒绝列表)。"""
-    valid, rejected = [], []
+    """规范化标的代码并去重；返回 (代码列表, 被拒绝列表)。
+
+    系统不设强制白名单，任何场内 ETF / 场外开放式基金代码均放行，
+    rejected 恒为空列表（保留返回结构以兼容调用方）。
+    """
+    valid, seen = [], set()
     for code in codes:
         code = normalize_code(code)
-        if code in SECTOR_ETFS:
+        if code and code not in seen:
+            seen.add(code)
             valid.append(code)
-        else:
-            rejected.append(code)
-    return valid, rejected
+    return valid, []

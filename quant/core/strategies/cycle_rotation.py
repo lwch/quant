@@ -35,7 +35,7 @@ class CycleRotation(Strategy):
     use_take_profit = True
 
     def stop_loss_codes(self) -> set[str]:
-        # 只对进攻端（创业板）设个股止损；防御端（银行）已是在转熊后买入，
+        # 只对进攻端设个股止损；防御端已是在转熊后买入，
         # 再按 10% 止损会割在熊市低点、随后又买回，只产生无谓亏损。
         # 防御端的退出由「创业板转牛，切回创业板」信号承担。
         return {str(self.params["bull_code"])}
@@ -93,11 +93,11 @@ class CycleRotation(Strategy):
         p = self.params
         bull = str(p["bull_code"])
         bear = str(p["bear_code"])
-        # 文案按白名单动态取名，避免换防御标的后仍显示旧标的名
+        # 文案按标的池动态取名，避免换防御标的后仍显示旧标的名
         bull_name = config.etf_short(bull)
         bear_name = config.etf_short(bear)
         if code == bull and bear in target:
-            return f"{bull_name}转熊，切{bear_name}ETF"
+            return f"{bull_name}转熊，切{config.etf_name(bear)}"
         if code == bear and bull in target:
             return f"{bull_name}转牛，切回{bull_name}"
         return "策略调仓"

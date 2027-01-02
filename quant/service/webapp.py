@@ -88,22 +88,13 @@ def _sample_idx(n: int, max_points: int = 600) -> np.ndarray:
     return np.unique(np.linspace(0, n - 1, max_points).astype(int))
 
 
-def _strategy_label(key: str) -> str:
-    """按策略参数里的标的代码动态生成中文标签，避免防御标的名硬编码。"""
-    p = config.STRATEGY_PARAMS.get(key, {})
-    if key == "dividend_swing":
-        return f"{config.etf_short(p.get('code', ''))}高抛低吸"
-    bull = config.etf_short(p.get("bull_code", ""))
-    bear = config.etf_short(p.get("bear_code", ""))
-    if not bull and not bear:
-        return key
-    if key == "cycle_rotation":
-        return f"牛熊风格轮动({bull}↔{bear})"
-    if key == "monthly_rebalance":
-        wb = p.get("weight_bull", 0.5)
-        wa = p.get("weight_bear", 0.5)
-        return f"月末再平衡({bull}+{bear} {wb:g}/{wa:g})"
-    return key
+def _strategy_label(key: str, params: dict | None = None) -> str:
+    """策略中文名称：不附带具体标的/板块名，避免改标的后标题残留旧名称。"""
+    return {
+        "cycle_rotation": "牛熊风格轮动",
+        "monthly_rebalance": "月末再平衡",
+        "dividend_swing": "基金高抛低吸",
+    }.get(key, key)
 
 
 def _jsonable(obj):
@@ -149,7 +140,7 @@ def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = N
 
     daily = result["daily"]
     # 月度持仓图的标的顺序须与前端 d.codes（用户勾选的标的及顺序）一致，
-    # 否则列标签与数据错位。未传时用完整白名单顺序兜底。
+    # 否则列标签与数据错位。未传时用完整默认标的池顺序兜底。
     heat_codes = list(codes) if codes else list(config.SECTOR_ETFS.keys())
 
     def _div_rows(frame) -> list[dict]:
@@ -286,9 +277,9 @@ def _serialize_result(result: dict, idx: np.ndarray, codes: list[str] | None = N
 
 def _kline_payload(code: str, start: str, end: str) -> dict:
     """构造单只 ETF 的 K 线数据：日期 + OHLCV + 成交量 + 均线 + MACD。"""
-    valid, rejected = config.validate_codes([code])
-    if rejected or not valid:
-        raise ValueError(f"非白名单 ETF 代码：{code}")
+    valid, _ = config.validate_codes([code])
+    if not valid:
+        raise ValueError(f"无效的 ETF 代码：{code}")
     code = valid[0]
 
     # 用全历史计算复权与均线，再切片到请求区间：窄区间也能看到正确的牛熊分界年线，
@@ -330,7 +321,7 @@ def _kline_payload(code: str, start: str, end: str) -> dict:
     ]
     return {
         "code": code,
-        "name": config.SECTOR_ETFS[code],
+        "name": config.etf_name(code),
         "dates": dates,
         "ohlc": ohlc,                       # [open, close, low, high] —— ECharts candlestick 顺序
         "volume": ([0.0] * len(df)) if config.is_fund(code)
@@ -374,16 +365,14 @@ def _run_backtest(payload: dict) -> dict:
         raise ValueError("strategies 必须是非空数组；当前已注册策略："
                          f"{list(strategies.STRATEGY_REGISTRY) or '（空）'}")
 
-    # 白名单校验：只接受已注册的策略
+    # 策略校验：只接受已注册的策略
     names = [n for n in names if n in strategies.STRATEGY_REGISTRY]
     if not names:
         raise ValueError("没有有效的策略；当前已注册策略："
                          f"{list(strategies.STRATEGY_REGISTRY) or '（空）'}")
 
     codes = payload.get("codes") or list(config.SECTOR_ETFS.keys())
-    valid, rejected = config.validate_codes(codes)
-    if rejected:
-        raise ValueError(f"非白名单 ETF 代码被拒绝：{rejected}")
+    valid, _ = config.validate_codes(codes)
     if not valid:
         raise ValueError("标的池为空")
 
@@ -411,7 +400,7 @@ def _run_backtest(payload: dict) -> dict:
             c = (strat_params.get(n) or {}).get(key)
             if c:
                 c = config.normalize_code(c)
-                if c in config.SECTOR_ETFS and c not in valid:
+                if c not in valid:
                     valid.append(c)
 
     universe, meta = data.load_universe(valid, start, end)
@@ -433,13 +422,6 @@ def _run_backtest(payload: dict) -> dict:
                 meta["start"] = inception
                 meta["trading_days"] = len(universe[next(iter(universe))])
 
-    # 专属基准（如满仓红利低波100）同样记录上市日：多策略混跑时曲线从上市日起画，不补空仓平线
-    dedicated_bench_keys = {
-        s["key"] for s in benchmarks.benchmark_specs()
-        if s["key"] not in config.DEFAULT_BENCHMARK_KEYS
-    }
-    bench_specs = {s["key"]: s for s in benchmarks.benchmark_specs()}
-
     results = {}
     listed_from = {}
     for name in names:
@@ -450,9 +432,10 @@ def _run_backtest(payload: dict) -> dict:
         code = strat.params.get("code")
         listed_from[name] = _inception_date(universe, [str(code)]) if code else None
 
-    # 基准对照：按所选策略决定基准集合（专属基准策略只对比自身满仓持有）
-    bench_keys = benchmarks.select_benchmark_keys(names)
-    bench_results = (benchmarks.run_benchmarks(universe, trade_cfg, keys=bench_keys)
+    # 基准对照：按本次回测实际用到的标的动态生成（等权买入持有 + 各标的满仓持有）
+    used_codes = benchmarks.used_codes(results, valid)
+    bench_specs = benchmarks.dynamic_specs(used_codes)
+    bench_results = (benchmarks.run_specs(universe, bench_specs, trade_cfg, risk_cfg)
                      if payload.get("with_benchmark", True) else {})
 
     idx = _sample_idx(len(next(iter(results.values()))["equity_curve"]))
@@ -472,14 +455,16 @@ def _run_backtest(payload: dict) -> dict:
         n: _serialize_result(r, idx, valid, listed_from.get(n)) for n, r in results.items()
     }
 
-    bm_labels = benchmarks.label_map()
+    spec_map = {s["key"]: s for s in bench_specs}
+    bm_labels = {s["key"]: s["label"] for s in bench_specs}
     serial_benchmarks = []
     for key, res in bench_results.items():
         bq = res["equity_curve"].astype(float)
         bdd = res["daily"]["drawdown"].astype(float)
-        spec = bench_specs.get(key)
+        spec = spec_map.get(key)
+        # 单标的满仓基准记录上市日：从上市日起画，不补空仓平线
         b_inception = (_inception_date(universe, list(spec["weights"]))
-                       if key in dedicated_bench_keys and spec else None)
+                       if spec and len(spec["weights"]) == 1 else None)
         serial_benchmarks.append({
             "key": key,
             "label": bm_labels.get(key, key),
@@ -489,17 +474,14 @@ def _run_backtest(payload: dict) -> dict:
             "drawdown": [round(float(bdd.iloc[i]) * 100, 4) for i in idx],
             "metrics": analysis.compute_metrics(res),
         })
-    # 保留主基准别名，供「超额(vs基准)」KPI 与旧版前端逻辑使用
-    primary_key = benchmarks.primary_benchmark_key(names)
-    serial_benchmark = next(
-        (b for b in serial_benchmarks if b["key"] == primary_key), None
-    )
+    # 保留主基准别名，供「超额(vs基准)」KPI 与旧版前端逻辑使用：多标的取等权，单标的取满仓
+    serial_benchmark = serial_benchmarks[0] if serial_benchmarks else None
 
     # 对比表：策略行 + 基准行（基准标记为 is_benchmark，前端不参与最优策略排名）
     cmp = analysis.compare(results)
     comparison = [_comparison_row(row, name) for name, row in cmp.iterrows()]
     comparison += [_comparison_row(r, r["strategy"], True)
-                   for r in benchmarks.metric_rows(bench_results)]
+                   for r in benchmarks.metric_rows(bench_results, bm_labels)]
 
     # 模拟盘信号（可选）
     signals = {}
@@ -514,8 +496,8 @@ def _run_backtest(payload: dict) -> dict:
     return _jsonable({
         "meta": {k: meta[k] for k in ("source", "start", "end", "trading_days", "codes",
                                       "names", "is_synthetic", "adjust_note", "note", "fetched_at")},
-        "codes": codes,
-        "etf_names": {c: config.SECTOR_ETFS[c] for c in codes},
+        "codes": valid,
+        "etf_names": {c: config.etf_name(c) for c in valid},
         "results": serial_results,
         "benchmarks": serial_benchmarks,
         "benchmark": serial_benchmark,
@@ -745,6 +727,24 @@ def health():
     return jsonify({"ok": True, "service": "quant-web"})
 
 
+@app.route("/api/strategy-labels", methods=["POST"])
+def api_strategy_labels():
+    """按前端当前输入的参数返回策略标签与标的简称，供改标的时实时刷新页面文案。"""
+    payload = request.get_json(force=True) or {}
+    params = payload.get("params") or {}
+    names_req = payload.get("strategies") or list(strategies.STRATEGY_REGISTRY)
+    labels = {n: _strategy_label(n, params.get(n))
+              for n in names_req if n in strategies.STRATEGY_REGISTRY}
+    codes: set[str] = set()
+    for p in params.values():
+        if isinstance(p, dict):
+            for k in config.CODE_PARAM_KEYS:
+                if p.get(k):
+                    codes.add(config.normalize_code(p[k]))
+    return jsonify({"success": True, "labels": labels,
+                    "names": {c: config.etf_name(c) for c in codes}})
+
+
 @app.route("/api/config")
 def api_config():
     return jsonify(_jsonable({
@@ -783,6 +783,50 @@ def api_global_config_save():
         return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
 
 
+@app.route("/api/fund-fee/<code>", methods=["GET"])
+def api_fund_fee_get(code):
+    """单只场外基金当前生效的交易费率（含来源：manual/auto/default）。"""
+    try:
+        code = str(code).strip()
+        if not config.is_fund(code):
+            return jsonify({"success": False, "error": "该代码不是已配置的场外基金"}), 404
+        fee = config.fund_fee_config(code)
+        return jsonify({
+            "success": True,
+            "data": {
+                "code": code,
+                "name": config.etf_name(code),
+                "fee": fee,
+            },
+        })
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
+@app.route("/api/fund-fee/<code>/refresh", methods=["POST"])
+def api_fund_fee_refresh(code):
+    """强制刷新单只基金的自动抓取费率（忽略 30 天缓存 TTL）。"""
+    try:
+        code = str(code).strip()
+        if not config.is_fund(code):
+            return jsonify({"success": False, "error": "该代码不是已配置的场外基金"}), 404
+        from quant.core import fund_fee_fetch
+
+        fetched = fund_fee_fetch.cached_fund_fee(code, force=True)
+        fee = config.fund_fee_config(code)
+        return jsonify({
+            "success": True,
+            "data": {
+                "code": code,
+                "name": config.etf_name(code),
+                "fee": fee,
+                "fetched": fetched is not None,
+            },
+        })
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
+
+
 @app.route("/api/kline")
 def api_kline():
     """返回指定 ETF 的 K 线数据（OHLCV + 均线），供前端 K 线图使用。"""
@@ -803,6 +847,7 @@ def api_backtest():
         result = _run_backtest(payload)
         return jsonify({"success": True, "data": result})
     except Exception as exc:  # noqa: BLE001 - 统一返回错误信息给前端
+        app.logger.exception("回测失败：%s", exc)
         return jsonify({"success": False, "error": f"{type(exc).__name__}: {exc}"}), 400
 
 

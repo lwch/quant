@@ -122,7 +122,7 @@ def cmd_sim(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="ETF 量化交易系统（白名单标的，支持回测与模拟盘）")
+    parser = argparse.ArgumentParser(description="ETF 量化交易系统（支持回测与模拟盘）")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     def common(p):

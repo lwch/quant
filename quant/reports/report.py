@@ -113,7 +113,7 @@ def _build_payload(results: dict, cmp: pd.DataFrame, bench_results: dict | None 
         dd = res["daily"]["drawdown"].astype(float)
         drawdown[name] = [round(float(dd.iloc[i]) * 100, 4) for i in idx]
 
-    # 买入点按标的配色并直接标注简称（名称从白名单动态派生）
+    # 买入点按标的配色并直接标注简称（名称从标的池动态派生）
     buy_palette = ["#c0392b", "#2980b9", "#8e44ad", "#16a085", "#e67e22"]
     buy_color = {c: buy_palette[i % len(buy_palette)]
                  for i, c in enumerate(config.SECTOR_ETFS.keys())}
@@ -411,7 +411,7 @@ __DIV_HTML__
 
 <h2>风控与交易约束</h2>
 <div class="card">
-<p>本系统 <b>仅允许交易白名单内的 ETF</b>，标的池白名单共 __N_CODES__ 只，任何非白名单代码在数据层被直接拒绝。</p>
+<p>默认标的池共 __N_CODES__ 只；系统不设强制白名单，可指定任意场内 ETF / 已配置场外基金参与回测，行情按需抓取。</p>
 <p>约束：单标的权重 ≤ __SINGLE_CAP__ ｜ 总仓位 ≤ 100%（无杠杆）｜ 个股止损 __STOP_LOSS__ ｜ 移动止盈 __TP_TRAIL__（仅轮动策略，冷却 __TP_COOLDOWN__ 个交易日）。持仓数由策略目标权重决定，不设上限；组合回撤熔断已移除，主动风控为个股止损与移动止盈。</p>
 <p class="muted">提示：历史回测收益通常偏乐观，实盘收益常见折扣约 3–5 成；策略拥挤、流动性变化与市场制度改变均可能导致失效。回测拟合度 80–90% 较合理，超过 95% 需警惕过拟合。</p>
 </div>

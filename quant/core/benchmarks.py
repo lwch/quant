@@ -46,10 +46,10 @@ class FixedWeightStrategy(strategies.Strategy):
 
 
 def benchmark_specs() -> list[dict]:
-    """返回有效基准配置（过滤掉引用白名单外代码的配置项）。"""
+    """返回有效基准配置（过滤掉权重为 0 或缺失的标的）。"""
     out = []
     for spec in config.BENCHMARKS:
-        weights = {c: w for c, w in spec["weights"].items() if c in config.SECTOR_ETFS}
+        weights = {c: w for c, w in spec["weights"].items() if float(w) > 0}
         if weights:
             out.append({**spec, "weights": weights})
     return out
@@ -88,20 +88,68 @@ def primary_benchmark_key(strategy_names=None) -> str:
 def run_benchmarks(universe: dict, trade_config: dict | None = None,
                    risk_config: dict | None = None, keys=None) -> dict[str, dict]:
     """跑指定基准（默认只跑默认基准集合），返回 {key: 回测结果}，结果与策略回测同构。"""
+    allow = set(select_benchmark_keys() if keys is None else keys)
+    specs = [s for s in benchmark_specs() if s["key"] in allow]
+    return run_specs(universe, specs, trade_config, risk_config)
+
+
+def used_codes(results: dict, universe_codes=None) -> list[str]:
+    """提取回测中实际成交或持仓过的标的，按 universe_codes 顺序排列。"""
+    used: set[str] = set()
+    for res in (results or {}).values():
+        trades = res.get("trades")
+        if trades is not None and not trades.empty and "code" in trades.columns:
+            used.update(str(c) for c in trades["code"].dropna().unique())
+        mh = res.get("monthly_holdings") or {}
+        codes = mh.get("codes") or []
+        weights = mh.get("weights") or []
+        for ci, c in enumerate(codes):
+            if any(len(row) > ci and float(row[ci]) > 0 for row in weights):
+                used.add(str(c))
+    if not used:
+        return [str(c) for c in (universe_codes or [])]
+    order = {str(c): i for i, c in enumerate(universe_codes or [])}
+    return sorted(used, key=lambda c: order.get(c, 999))
+
+
+def dynamic_specs(codes) -> list[dict]:
+    """按回测实际用到的标的生成基准：等权买入持有 + 各标的满仓持有。"""
+    codes = [str(c) for c in (codes or []) if c]
+    if not codes:
+        return []
+    specs: list[dict] = []
+    if len(codes) >= 2:
+        w = 1.0 / len(codes)
+        specs.append({
+            "key": "used_equal_weight",
+            "label": "等权买入持有(" + "+".join(config.etf_short(c) for c in codes) + ")",
+            "weights": {c: w for c in codes},
+            "rebalance_days": 60,
+        })
+    for c in codes:
+        specs.append({
+            "key": f"hold_{c}",
+            "label": f"满仓{config.etf_short(c)}",
+            "weights": {c: 1.0},
+            # 每日评估以便在标的上市后首个交易日立即建仓，建仓后目标恒定不再换手
+            "rebalance_days": 1,
+        })
+    return specs
+
+
+def run_specs(universe: dict, specs: list[dict], trade_config: dict | None = None,
+              risk_config: dict | None = None) -> dict[str, dict]:
+    """跑一组显式基准规格，与策略回测共用引擎、成本与区间，但不叠加主动风控。"""
     tc = {**config.trade_config(), **(trade_config or {})}
     rc = {
         **config.RISK_CONFIG,
-        # 关闭主动风控，保证基准是纯买入持有（组合熔断已移除）
         "stop_loss": 99.0,
         "take_profit_trail": 0.0,
         "max_single_weight": 1.0,
         **(risk_config or {}),
     }
-    allow = set(select_benchmark_keys() if keys is None else keys)
     results = {}
-    for spec in benchmark_specs():
-        if allow is not None and spec["key"] not in allow:
-            continue
+    for spec in specs:
         strat = FixedWeightStrategy({
             "weights": spec["weights"],
             "rebalance_days": spec.get("rebalance_days", 60),
@@ -110,9 +158,9 @@ def run_benchmarks(universe: dict, trade_config: dict | None = None,
     return results
 
 
-def metric_rows(bench_results: dict[str, dict]) -> list[dict]:
+def metric_rows(bench_results: dict[str, dict], labels: dict[str, str] | None = None) -> list[dict]:
     """生成与 analysis.compare 列兼容的基准指标行（供对比表 / 柱状图使用）。"""
-    labels = label_map()
+    labels = label_map() if labels is None else labels
     rows = []
     for key, res in bench_results.items():
         m = analysis.compute_metrics(res)

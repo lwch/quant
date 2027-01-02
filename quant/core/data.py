@@ -85,10 +85,22 @@ def fetch_open_fund(code: str, start: str = "2000-01-01", end: str = "2100-01-01
     """
     import akshare as ak
 
-    unit = ak.fund_open_fund_info_em(symbol=str(code), indicator="单位净值走势")
-    cum = ak.fund_open_fund_info_em(symbol=str(code), indicator="累计净值走势")
+    # 东财净值接口偶发限流/超时，重试一次可显著降低偶发失败
+    unit = cum = None
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        try:
+            unit = ak.fund_open_fund_info_em(symbol=str(code), indicator="单位净值走势")
+            cum = ak.fund_open_fund_info_em(symbol=str(code), indicator="累计净值走势")
+            if unit is not None and not unit.empty and cum is not None and not cum.empty:
+                break
+            last_exc = ValueError(f"akshare 未返回 {code} 的基金净值数据")
+        except Exception as exc:  # noqa: BLE001 - 记录后重试
+            last_exc = exc
+        if attempt == 0:
+            time.sleep(1.5)
     if unit is None or unit.empty or cum is None or cum.empty:
-        raise ValueError(f"akshare 未返回 {code} 的基金净值数据")
+        raise ValueError(f"akshare 未返回 {code} 的基金净值数据") from last_exc
     df = unit.merge(cum, on="净值日期", how="inner")
     df["净值日期"] = pd.to_datetime(df["净值日期"])
     df = df.set_index("净值日期").sort_index()
@@ -229,7 +241,7 @@ def load_full_history(code: str) -> tuple[pd.DataFrame, str]:
     """
     valid, _ = config.validate_codes([code])
     if not valid:
-        raise ValueError(f"非白名单 ETF 代码：{code}")
+        raise ValueError(f"无效的 ETF 代码：{code}")
     code = valid[0]
     cached = _read_cache(code)
     if cached is not None and not cached.empty:
@@ -239,8 +251,21 @@ def load_full_history(code: str) -> tuple[pd.DataFrame, str]:
         raw = fetch_open_fund(code)
         source = "fund_nav"
     else:
-        raw = fetch_sina(code, "2000-01-01", "2100-01-01")
+        try:
+            raw = fetch_sina(code, "2000-01-01", "2100-01-01")
+        except Exception:  # noqa: BLE001 - 场内通道失败时尝试净值通道兜底
+            raw = None
         source = "sina"
+        if raw is None or raw.empty:
+            # 全市场基金列表不可用（拉取失败且无缓存）时会漏识别场外基金，
+            # 把它误送进新浪通道；此处回退净值通道兜底，自愈后按净值落缓存
+            try:
+                raw = fetch_open_fund(code)
+                source = "fund_nav"
+            except Exception:  # noqa: BLE001 - 两条通道都失败才向上抛错
+                raw = None
+        if raw is None or raw.empty:
+            raise ValueError(f"未获取到 {code} 的行情数据（场内与基金净值通道均失败）")
     if config.DATA_CONFIG["use_cache"]:
         _write_cache(code, raw)
         source_map = _read_source_map()
@@ -437,10 +462,13 @@ def load_universe(
     strict_latest: bool = False,
 ) -> tuple[dict[str, pd.DataFrame], dict]:
     """
-    加载白名单 ETF 行情，返回 (数据字典, 元数据)。
+    加载标的行情，返回 (数据字典, 元数据)。
+
+    接受任意场内 ETF / 已配置场外基金代码（不设强制白名单），
+    未传 codes 时使用默认标的池 SECTOR_ETFS。
 
     数据字典：{code: DataFrame(DatetimeIndex, open/high/low/close/volume)}
-    元数据：包含 source / 抓取时点 / 被拒绝代码 / 是否合成等关键信息，供报告标注。
+    元数据：包含 source / 抓取时点 / 是否合成等关键信息，供报告标注。
 
     strict_latest=True 时按「最新交易日」判定缓存：
     - 先探测数据源最新可得的交易日（见 latest_trade_date）；
@@ -456,11 +484,6 @@ def load_universe(
     allow_synthetic = cfg["synthetic_fallback"] if allow_synthetic is None else allow_synthetic
 
     valid, rejected = config.validate_codes(codes)
-    if rejected:
-        raise ValueError(
-            f"检测到非白名单 ETF 代码，已拒绝：{rejected}。"
-            f"系统仅允许交易白名单内的 ETF：{list(config.SECTOR_ETFS.keys())}"
-        )
     if not valid:
         raise ValueError("标的池为空")
 
@@ -522,6 +545,14 @@ def load_universe(
                     fetch_log[code] = "sina"
                 except Exception as exc:  # noqa: BLE001
                     errors[code] = (errors.get(code, "") + f" | sina: {type(exc).__name__}: {exc}").strip(" |")
+            # 场内两条通道都失败，且该代码未被判定为基金 → 可能是全市场基金列表
+            # 不可用时漏识别的场外基金，回退净值通道兜底（列表恢复后自动回到最优路径）
+            if (raw_full is None or raw_full.empty) and not config.is_fund(code):
+                try:
+                    raw_full = fetch_open_fund(code)
+                    fetch_log[code] = "fund_nav"
+                except Exception as exc:  # noqa: BLE001
+                    errors[code] = (errors.get(code, "") + f" | fund_nav: {type(exc).__name__}: {exc}").strip(" |")
             if raw_full is not None and not raw_full.empty:
                 # 缓存写全量历史，后续任意区间回测都能命中
                 if cfg["use_cache"]:
@@ -608,7 +639,7 @@ def load_universe(
         "end": str(all_dates.max().date()) if len(all_dates) else end,
         "trading_days": len(all_dates),
         "codes": valid,
-        "names": {c: config.SECTOR_ETFS[c] for c in valid},
+        "names": {c: config.etf_name(c) for c in valid},
         "rejected": rejected,
         "errors": errors,
         "synthetic_codes": [c for c, s in fetch_log.items() if s == "synthetic"],

@@ -319,7 +319,7 @@ def send_message(
 def collect_daily_signal() -> dict:
     """用最新交易日行情生成模拟盘信号数据（不依赖 Web 服务常驻）。
 
-    定时推送前按「最新交易日」补抓：严格模式下只要白名单标的缓存落后于数据源
+    定时推送前按「最新交易日」补抓：严格模式下只要标的缓存落后于数据源
     已披露的最新交易日，就只重新抓取这些标的并写回缓存，确保推送的是当日收盘数据。
     """
     codes = list(config.SECTOR_ETFS.keys())
@@ -333,7 +333,7 @@ def collect_daily_signal() -> dict:
     for name, label in (
         ("cycle_rotation", "牛熊轮动"),
         ("monthly_rebalance", "月末再平衡"),
-        ("dividend_swing", "红利低波100高抛低吸"),
+        ("dividend_swing", "基金高抛低吸"),
     ):
         sim = engine.SimAccount(universe, strategies.build_strategy(name), trade_cfg, risk_cfg)
         sig = sim.get_signal()

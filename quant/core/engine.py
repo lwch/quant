@@ -105,7 +105,7 @@ class BacktestEngine:
     def _apply_risk(self, target: dict[str, float]) -> dict[str, float]:
         if not target:
             return {}
-        valid = {c: w for c, w in target.items() if c in config.SECTOR_ETFS and w > 0}
+        valid = {c: w for c, w in target.items() if w > 0}
         # 单标的上限
         cap = float(self.rc["max_single_weight"])
         valid = {c: min(w, cap) for c, w in valid.items()}
@@ -190,7 +190,7 @@ class BacktestEngine:
                 desc = getattr(self.strategy, "describe_sell", None)
                 reason = (desc(date, c, target, held_value) if callable(desc) else None) or "策略调仓"
             trades.append({
-                "date": date, "code": c, "name": config.SECTOR_ETFS[c],
+                "date": date, "code": c, "name": config.etf_name(c),
                 "side": "SELL", "shares": sell_shares, "price": round(exec_px, 4),
                 "amount": round(amount, 2), "fee": round(fee, 2), "cash_after": round(cash, 2),
                 "reason": reason,
@@ -236,7 +236,7 @@ class BacktestEngine:
                                 "first_buy_date": date, "peak": exec_px,
                                 "lots": [[date, shares]]}
             trades.append({
-                "date": date, "code": c, "name": config.SECTOR_ETFS[c],
+                "date": date, "code": c, "name": config.etf_name(c),
                 "side": "BUY", "shares": shares, "price": round(exec_px, 4),
                 "amount": round(amount, 2), "fee": round(fee, 2), "cash_after": round(cash, 2),
             })
@@ -314,7 +314,7 @@ class BacktestEngine:
                 # 峰值同步下调，避免除权跳空被误判为「从高点回撤」而假止盈
                 pos["peak"] = max(0.0, pos.get("peak", pos["cost"]) - per_share)
                 dividend_records.append({
-                    "date": date, "code": c, "name": config.SECTOR_ETFS[c],
+                    "date": date, "code": c, "name": config.etf_name(c),
                     "shares": pos["shares"], "per_share": per_share,
                     "income": round(income, 2), "cash_after": round(cash, 2),
                 })
@@ -325,7 +325,7 @@ class BacktestEngine:
                 if not pos or pos["shares"] <= 0:
                     continue
                 fund_dividend_records.append({
-                    "date": date, "code": c, "name": config.SECTOR_ETFS[c],
+                    "date": date, "code": c, "name": config.etf_name(c),
                     "shares": pos["shares"], "per_share": per_share,
                     "income": round(pos["shares"] * per_share, 2), "in_nav": True,
                 })
@@ -522,10 +522,10 @@ class SimAccount:
         orders = []
         for c, w in target.items():
             if c not in current:
-                orders.append({"code": c, "name": config.SECTOR_ETFS[c], "action": "买入", "target_weight": w})
+                orders.append({"code": c, "name": config.etf_name(c), "action": "买入", "target_weight": w})
         for c in current:
             if c not in target:
-                orders.append({"code": c, "name": config.SECTOR_ETFS[c], "action": "卖出", "target_weight": 0.0})
+                orders.append({"code": c, "name": config.etf_name(c), "action": "卖出", "target_weight": 0.0})
         return {
             "as_of": str(dates[i].date()),
             "source": "simulation",

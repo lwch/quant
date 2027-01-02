@@ -70,9 +70,6 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
 #paramTooltip .tt-key{color:var(--accent2);font-family:var(--mono);font-weight:400;font-size:11px;margin-left:6px}
 #paramTooltip .tt-hint{color:var(--accent);margin-top:4px}
 #paramTooltip .tt-desc{color:var(--muted);margin-top:4px}
-.etf-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;max-height:150px;overflow:auto;border:1px solid var(--line2);border-radius:8px;padding:8px}
-.etf-grid label{font-size:11px;color:var(--ink);display:flex;align-items:center;gap:4px;cursor:pointer;margin:0}
-.etf-grid input{accent-color:var(--accent2)}
 .btn{width:100%;padding:11px;border:none;border-radius:8px;background:var(--accent);color:var(--onAccent);font-size:14px;font-weight:700;cursor:pointer;margin-top:6px}
 .btn:hover{background:var(--accent);filter:brightness(1.1)}
 .btn:disabled{opacity:.55;cursor:not-allowed}
@@ -157,10 +154,6 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
       <input type="number" id="capital" value="1000000" min="10000" step="10000">
     </div>
     <div class="field">
-      <label>标的池（白名单，默认全选）</label>
-      <div id="etfGrid" class="etf-grid"></div>
-    </div>
-    <div class="field">
       <label>风控参数</label>
       <div class="row">
         <input type="number" id="stopLoss" step="0.01" title="个股止损比例" placeholder="止损">
@@ -185,7 +178,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
 
   <!-- 结果区 -->
   <main class="main" id="resultArea">
-    <div class="card">
+    <div class="card" id="klineCard" style="display:none">
       <h2>🕯️ ETF K 线图 <span id="klineNote" class="muted"></span>
         <button class="btn ghost" id="klineRefresh" style="width:auto;padding:5px 12px;margin:0 0 0 10px;font-size:12px">↻ 刷新</button>
       </h2>
@@ -193,10 +186,10 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
       <div id="chartKline" class="chart" style="height:640px"></div>
       <div class="muted" id="klineFoot" style="margin-top:6px"></div>
     </div>
-    <div class="card">
+    <div class="card" id="compareCard" style="display:none">
       <h2>📊 ETF 走势对比 <span id="compareNote" class="muted"></span>
         <select id="compareScale" title="切换上下两图的刻度方式" style="float:right;width:auto;padding:5px 10px;font-size:12px;border:1px solid var(--line2);border-radius:7px;background:var(--card2);color:var(--ink)">
-          <option value="separate" selected>独立刻度（放大银行波动）</option>
+          <option value="separate" selected>独立刻度（放大波动差异）</option>
           <option value="shared">共同刻度（直比涨幅）</option>
         </select>
       </h2>
@@ -238,7 +231,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Bl
       <div class="card">
         <div class="muted">
           <b>回测口径</b>：t 日收盘生成信号，t+1 开盘成交 · A股 T+1 · 佣金万2.5(最低5元) · 滑点万5 · ETF 免印花税；
-          场外基金（016128）按分红再投复权净值、t+1 日净值成交，申购费 0.12%（平台 1 折，原 1.20%），赎回费按持有天数：&lt;7 日 1.5% · 7~30 日 0.3% · ≥30 日 0。
+          场外基金按分红再投复权净值、t+1 日净值成交，申购费按平台优惠费率、赎回费按持有天数分档自动拉取。
           <br><b>免责声明</b>：以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。市场有风险，投资需谨慎。过往表现不预示未来收益。
         </div>
       </div>
@@ -251,8 +244,10 @@ var CFG = null;
 var CHARTS = {};
 var LABELS = {};
 var DATA = null;
-var KLINE_ACTIVE = null;      // 当前选中的 K 线 ETF 代码
+var KLINE_ACTIVE = null;      // 当前选中的 K 线标的
+var KLINE_CODES = [];         // 本次回测实际用到的标的 [{code, name}]
 var KLINE_DATA = {};          // 缓存已加载的 K 线数据 {code: payload}
+var KLINE_RANGE_KEY = '';     // 当前 K 线缓存对应的标的集合与区间
 var TRADE_STRATEGY = null;    // 当前选中的操作详情策略
 var TRADE_FILTER_CODE = null; // 操作详情标的筛选（null=全部，跟随K线标签切换）
 
@@ -260,29 +255,49 @@ function fmtPct(x){ return (x*100).toFixed(2)+'%'; }
 function cls(x){ return x>0?'up':(x<0?'down':''); }
 function bestResult_div(d, key){ return d.results[key] ? (d.results[key].total_dividend_income!==undefined?d.results[key].total_dividend_income:(d.results[key].dividend_income||0)) : 0; }
 
-// 基准集合随勾选策略自适应：专属基准策略（如红利低波高抛低吸）只对比自身满仓持有
-function benchKeysFor(sel){
-  var all = (CFG && CFG.benchmarks) ? CFG.benchmarks.map(function(b){return b.key;}) : [];
-  var map = (CFG && CFG.strategy_benchmarks) || {};
-  if(sel.length && sel.every(function(k){return !!map[k];})){
-    var want = {};
-    sel.forEach(function(k){ (map[k]||[]).forEach(function(b){ want[b]=1; }); });
-    return all.filter(function(k){ return want[k]; });
-  }
-  var def = (CFG && CFG.default_benchmark_keys) || all;
-  return all.filter(function(k){ return def.indexOf(k)>=0; });
-}
+// 基准随回测实际用到的标的动态生成：等权买入持有 + 各标的满仓持有
 function updateBenchHint(){
-  if(!CFG || !CFG.benchmarks) return;
-  var sel = [];
-  document.querySelectorAll('#stratList .strat-item input[type=checkbox]:checked').forEach(function(c){
-    var k = c.closest('.strat-item').querySelector('.pkey');
-    if(k) sel.push(k.textContent.trim());
+  document.getElementById('benchHint').textContent = '显示基准对照（按回测标的自动生成）';
+}
+
+// 按当前输入框里的标的代码实时刷新策略标签与参数提示，避免改熊市标的后仍显示默认标的名
+var LABEL_TIMER = null;
+function currentStrategyParams(){
+  var out = {};
+  document.querySelectorAll('#stratList .strat-item').forEach(function(item){
+    var key = item.querySelector('.pkey').textContent.trim();
+    var p = {};
+    item.querySelectorAll('[data-param]').forEach(function(inp){
+      var k = inp.getAttribute('data-param');
+      p[k] = inp.getAttribute('data-code') === '1' ? inp.value.trim() : parseFloat(inp.value);
+    });
+    out[key] = p;
   });
-  var bmap = {};
-  CFG.benchmarks.forEach(function(b){ bmap[b.key] = b.label; });
-  var labels = benchKeysFor(sel).map(function(k){ return bmap[k] || k; });
-  document.getElementById('benchHint').textContent = '显示基准对照（'+(labels.join('/')||'无')+'）';
+  return out;
+}
+function refreshStrategyLabels(){
+  clearTimeout(LABEL_TIMER);
+  LABEL_TIMER = setTimeout(function(){
+    var params = currentStrategyParams();
+    fetch('/api/strategy-labels', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({strategies:Object.keys(params), params:params})
+    }).then(function(r){return r.json();}).then(function(resp){
+      if(!resp.success) return;
+      var labels = resp.labels || {}, names = resp.names || {};
+      document.querySelectorAll('#stratList .strat-item').forEach(function(item){
+        var key = item.querySelector('.pkey').textContent.trim();
+        var pn = item.querySelector('.pname');
+        if(pn && labels[key]) pn.textContent = labels[key];
+        if(labels[key]) LABELS[key] = labels[key];
+        item.querySelectorAll('[data-code="1"]').forEach(function(inp){
+          var c = inp.value.trim();
+          var help = item.querySelector('.param-help[data-key="'+inp.getAttribute('data-param')+'"]');
+          if(help) help.setAttribute('data-hint', c ? (c+' = '+(names[c]||c)) : '可填任意场内 ETF / 场外基金代码');
+        });
+      });
+    }).catch(function(){});
+  }, 150);
 }
 
 function loadConfig(){
@@ -338,21 +353,15 @@ function loadConfig(){
       cb.addEventListener('change', function(){ div.className = 'strat-item' + (cb.checked?' on':''); updateBenchHint(); });
       sl.appendChild(div);
     });
-    // 顶部标的池标签（按白名单动态生成）
+    // 顶部标的池标签（按默认标的池动态生成）
     if(cfg.etfs && cfg.etfs.length){
       var ht = document.getElementById('headerTag');
       if(ht) ht.textContent = cfg.etfs.map(function(e){return e.name;}).join(' + ')+' · 本地引擎';
     }
-    // 基准对照提示文字（按当前勾选策略与 API 返回的基准动态生成）
+    // 基准对照提示文字（按回测标的动态生成）
     updateBenchHint();
-    // ETF 网格
-    var eg = document.getElementById('etfGrid');
-    eg.innerHTML = '';
-    cfg.etfs.forEach(function(e){
-      var lab = document.createElement('label');
-      lab.innerHTML = '<input type="checkbox" value="'+e.code+'" checked> '+e.code+' '+e.name;
-      eg.appendChild(lab);
-    });
+    sl.addEventListener('input', refreshStrategyLabels);
+    refreshStrategyLabels();
     // 默认值
     document.getElementById('startDate').value = cfg.defaults.start;
     document.getElementById('endDate').value = cfg.defaults.end;
@@ -361,9 +370,7 @@ function loadConfig(){
     document.getElementById('tpTrail').value = cfg.defaults.risk.take_profit_trail;
     document.getElementById('tpCooldown').value = cfg.defaults.risk.take_profit_cooldown;
     document.getElementById('tpGap').value = cfg.defaults.risk.take_profit_min_gap;
-    // K 线图标签页（独立于回测，可随时查看）
-    initKlineTabs();
-    if(KLINE_ACTIVE){ loadKline(KLINE_ACTIVE); }
+    // K 线图在回测完成后按本次回测实际用到的标的生成，不在页面加载时预展示
   });
 }
 
@@ -391,8 +398,8 @@ function collectPayload(){
     });
     params[key] = p;
   });
-  var codes = [];
-  document.querySelectorAll('#etfGrid input:checked').forEach(function(c){ codes.push(c.value); });
+  // 标的固定为默认标的池
+  var codes = (CFG && CFG.etfs) ? CFG.etfs.map(function(e){ return e.code; }) : [];
   return {
     strategies: strategies,
     params: params,
@@ -412,7 +419,7 @@ function collectPayload(){
 function runBacktest(){
   var payload = collectPayload();
   if(!payload.strategies.length){ alert('请至少选择一个策略'); return; }
-  if(!payload.codes.length){ alert('请至少选择一个 ETF'); return; }
+  if(!payload.codes.length){ alert('默认标的池为空，请检查服务端配置'); return; }
   var btn = document.getElementById('runBtn');
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span>回测中（'+payload.strategies.length+' 个策略，约需 5-10 秒）…';
@@ -423,8 +430,9 @@ function runBacktest(){
     if(!resp.success){ alert('回测失败：'+resp.error); return; }
     DATA = resp.data;
     render(DATA);
-    // 回测区间更新后，重新加载当前 ETF 的 K 线
-    loadKline(KLINE_ACTIVE);
+    // 回测完成后才展示 K 线图，且标签只列出本次回测实际用到的标的
+    initKlineTabs(DATA);
+    if(KLINE_ACTIVE){ loadKline(KLINE_ACTIVE, true); }
   }).catch(function(e){
     btn.disabled = false; btn.textContent = '▶ 运行回测';
     alert('请求失败：'+e);
@@ -465,7 +473,8 @@ function renderTrades(d){
     '<button class="fchip'+(TRADE_FILTER_CODE===null?' on':'')+'" data-c="" style="padding:4px 10px;font-size:11px;border:1px solid var(--line);border-radius:7px;cursor:pointer;background:'+(TRADE_FILTER_CODE===null?'color-mix(in srgb,var(--accent2) 16%,transparent)':'var(--card2)')+'">全部标的</button>'+
     codesInTrades.map(function(c){
       var on = TRADE_FILTER_CODE===c;
-      var nm = allRows.filter(function(r){return r.code===c;})[0].name;
+      var hit = allRows.filter(function(r){return r.code===c;})[0];
+      var nm = hit ? (hit.name || c) : c;
       return '<button class="fchip'+(on?' on':'')+'" data-c="'+c+'" style="padding:4px 10px;font-size:11px;border:1px solid var(--line);border-radius:7px;cursor:pointer;background:'+(on?'color-mix(in srgb,var(--accent2) 16%,transparent)':'var(--card2)')+'">'+c+' '+nm+'</button>';
     }).join('')+'</div>';
   h += '<div class="muted" style="margin-bottom:10px">'+(TRADE_FILTER_CODE?'仅显示 '+TRADE_FILTER_CODE+' · ':'')+'筛选后 '+rows.length+' / 全部 '+allRows.length+' 笔 · 买入 '+buys+' 笔 · 卖出 '+sells+' 笔 · 平仓 '+closed+' 笔（胜率 '+(closed?((wins/closed)*100).toFixed(1):'0.0')+'%） · 总费用 ¥'+Number(fees).toLocaleString()+' · 已实现盈亏 <span class="'+cls(pnl)+'">¥'+Number(pnl).toLocaleString()+'</span> <br>切换上方 K 线标签会自动筛选对应标的；点「全部标的」看完整清单。成交价为 t+1 开盘价（含滑点，未复权实际成交价）；「前复权价」按同一天复权因子换算，与 K 线图坐标一致。已实现盈亏按 FIFO 配对、含双边费用，不含现金分红；持有天数按自然日计算。卖出原因区分「个股止损 / 移动止盈 / 策略调仓」三类，策略调仓附带具体切换方向。</div>';
@@ -563,7 +572,7 @@ function render(d){
     var out = new Array(si - axisStart).fill(null);
     return out.concat(arr.slice(si));
   }
-  // 买入点按标的配色并显示简称（名称从白名单动态派生，不硬编码）
+  // 买入点按标的配色并显示简称（名称从标的池动态派生，不硬编码）
   var BUY_PALETTE = [QT.up, QT.accent2, '#a78bfa', '#2dd4bf', QT.accent];
   var buyColor = {};
   (d.codes||[]).forEach(function(c,i){ buyColor[c] = BUY_PALETTE[i % BUY_PALETTE.length]; });
@@ -709,7 +718,7 @@ function render(d){
   var bestResult = d.results[bestKey];
   var mh = bestResult.monthly_holdings;
   if(mh && mh.months.length){
-    var mNames = mh.codes.map(function(c){return d.etf_names[c];});
+    var mNames = mh.codes.map(function(c){return d.etf_names[c] || c;});
     // 图例只保留该策略实际持有过的标的，去掉从未持仓、点了也没效果的空图例
     var legendNames = mNames.filter(function(_, ci){
       return mh.weights.some(function(row){ return row[ci] > 0; });
@@ -797,14 +806,69 @@ function klineRange(){
   };
 }
 
-function initKlineTabs(){
+// 从回测结果中提取实际用到的标的：成交记录 + 月度持仓权重 > 0 的标的
+function klineSymbols(d){
+  var used = {}, out = [];
+  function add(c){
+    c = String(c || '');
+    if(!c || used[c]) return;
+    used[c] = 1;
+    out.push({code:c, name:(d.etf_names && d.etf_names[c]) || c});
+  }
+  Object.keys(d.results || {}).forEach(function(sk){
+    var r = d.results[sk] || {};
+    (r.trades || []).forEach(function(t){ add(t.code); });
+    var mh = r.monthly_holdings;
+    if(mh && mh.codes && mh.weights){
+      mh.codes.forEach(function(c, ci){
+        var held = (mh.weights || []).some(function(row){ return Number(row[ci]) > 0; });
+        if(held) add(c);
+      });
+    }
+  });
+  if(!out.length){ (d.codes || []).forEach(add); }
+  var order = {};
+  (d.codes || []).forEach(function(c, i){ order[c] = i; });
+  out.sort(function(a, b){
+    var ia = order[a.code] === undefined ? 999 : order[a.code];
+    var ib = order[b.code] === undefined ? 999 : order[b.code];
+    return ia - ib;
+  });
+  return out;
+}
+
+function clearChart(id){
+  if(CHARTS[id]){ CHARTS[id].dispose(); delete CHARTS[id]; }
+  var el = document.getElementById(id);
+  if(el) el.innerHTML = '';
+}
+
+function initKlineTabs(d){
   var tabs = document.getElementById('klineTabs');
-  if(!CFG || !CFG.etfs){ return; }
-  var wanted = new URLSearchParams(location.search).get('kline');
-  var startCode = CFG.etfs.some(function(e){return e.code===wanted;}) ? wanted
-                  : (CFG.etfs.length ? CFG.etfs[0].code : null);
+  var symbols = klineSymbols(d);
+  KLINE_CODES = symbols;
+  KLINE_DATA = {};
+  KLINE_RANGE_KEY = '';
+  KLINE_ACTIVE = null;
+  TRADE_FILTER_CODE = null;
+  clearChart('chartKline');
+  clearChart('chartCompare');
+  document.getElementById('klineNote').textContent = '';
+  document.getElementById('klineFoot').textContent = '';
+  document.getElementById('compareNote').textContent = '';
+  document.getElementById('compareFoot').textContent = '';
+  document.getElementById('klineCard').style.display = symbols.length ? 'block' : 'none';
+  document.getElementById('compareCard').style.display = symbols.length >= 2 ? 'block' : 'none';
+  var ht = document.getElementById('headerTag');
+  if(ht && symbols.length) ht.textContent = symbols.map(function(e){return e.name;}).join(' + ')+' · 本地引擎';
   tabs.innerHTML = '';
-  CFG.etfs.forEach(function(e){
+  if(!symbols.length) return;
+
+  var wanted = new URLSearchParams(location.search).get('kline');
+  var startCode = symbols.some(function(e){ return e.code===KLINE_ACTIVE; }) ? KLINE_ACTIVE
+                  : (symbols.some(function(e){ return e.code===wanted; }) ? wanted
+                  : symbols[0].code);
+  symbols.forEach(function(e){
     var t = document.createElement('div');
     t.className = 'tab' + (e.code===startCode?' on':'');
     t.textContent = e.code + ' ' + e.name;
@@ -813,7 +877,7 @@ function initKlineTabs(){
       document.querySelectorAll('#klineTabs .tab').forEach(function(x){ x.classList.remove('on'); });
       t.classList.add('on');
       KLINE_ACTIVE = e.code;
-      // K 线标签与操作详情标的筛选联动：看哪只 ETF 的 K 线，详情就筛哪只
+      // K 线标签与操作详情标的筛选联动：看哪只标的的 K 线，详情就筛哪只
       TRADE_FILTER_CODE = e.code;
       if(DATA){ renderTrades(DATA); }
       loadKline(e.code);
@@ -823,15 +887,20 @@ function initKlineTabs(){
   KLINE_ACTIVE = startCode;
 }
 
-function loadKline(code){
-  if(!code){ return; }
+function loadKline(code, force){
+  if(!code || !KLINE_CODES.length){ return; }
   var r = klineRange();
+  var codes = KLINE_CODES.map(function(e){ return e.code; });
+  var key = codes.join(',') + '|' + r.start + '|' + r.end;
+  if(!force && key === KLINE_RANGE_KEY && KLINE_DATA[code]){
+    renderKline(KLINE_DATA[code]);
+    renderCompare();
+    return;
+  }
   var btn = document.getElementById('klineRefresh');
   btn.disabled = true;
   btn.textContent = '加载中…';
-  // 同时加载白名单内全部 ETF：K 线与走势对比共用，避免切换标签重复请求
-  var codes = (CFG && CFG.etfs && CFG.etfs.length)
-    ? CFG.etfs.map(function(e){ return e.code; }) : [code];
+  // 同时加载本次回测用到的全部标的：K 线与走势对比共用，避免切换标签重复请求
   Promise.all(codes.map(function(c){
     var url = '/api/kline?code='+encodeURIComponent(c)+
               '&start='+encodeURIComponent(r.start)+'&end='+encodeURIComponent(r.end);
@@ -840,11 +909,12 @@ function loadKline(code){
       .then(function(resp){ return {code:c, resp:resp}; });
   })).then(function(items){
     btn.disabled = false; btn.textContent = '↻ 刷新';
+    KLINE_DATA = {};
+    KLINE_RANGE_KEY = key;
     var errs = [];
     items.forEach(function(it){
       if(it.resp && it.resp.success){ KLINE_DATA[it.code] = it.resp.data; }
       else{
-        delete KLINE_DATA[it.code];
         errs.push(it.code+'：'+((it.resp && it.resp.error) || '未知错误'));
       }
     });
@@ -859,10 +929,15 @@ function loadKline(code){
 
 // ---------------- ETF 走势对比（前复权归一化 + 相对强弱） ----------------
 function renderCompare(){
-  var etfs = (CFG && CFG.etfs) ? CFG.etfs : [];
+  var etfs = KLINE_CODES.slice();
   var el = document.getElementById('chartCompare');
   var foot = document.getElementById('compareFoot');
-  if(etfs.length < 2){ el.innerHTML=''; foot.textContent=''; return; }
+  if(etfs.length < 2){
+    clearChart('chartCompare');
+    document.getElementById('compareNote').textContent = '';
+    foot.textContent = '';
+    return;
+  }
   var loaded = etfs.filter(function(e){ return !!KLINE_DATA[e.code]; });
   if(loaded.length < 2){ foot.textContent = '走势对比加载中…'; return; }
   var base = KLINE_DATA[loaded[0].code], other = KLINE_DATA[loaded[1].code];
@@ -889,7 +964,7 @@ function renderCompare(){
   var rs = nA.map(function(v,i){ return +(v/nB[i]*100).toFixed(2); });
   var nameA = base.code+' '+base.name, nameB = other.code+' '+other.name;
   document.getElementById('compareNote').textContent = '（'+nameA+' vs '+nameB+'）';
-  // 独立双刻度：左右轴各自按自身波动自适应缩放，放大银行端的小幅震荡；共同刻度用于直比累计涨幅
+  // 独立双刻度：左右轴各自按自身波动自适应缩放，放大波动差异；共同刻度用于直比累计涨幅
   var scaleSel = document.getElementById('compareScale');
   var separate = !scaleSel || scaleSel.value === 'separate';
 
@@ -901,8 +976,8 @@ function renderCompare(){
     '<span style="color:'+colB+'">'+nameB+' '+(retB>=0?'+':'')+retB.toFixed(1)+'%</span> · '+
     '区间领先：<b>'+lead+'</b>。<br/>上：前复权收盘价归一化（共同起点=100）；'+
     (separate
-      ? '当前为<b>独立双刻度</b>（左轴 '+base.name+'、右轴 '+other.name+'，各自按自身波动自适应缩放以放大银行波动；曲线数值仍为归一化真实指数，可切换「共同刻度」直比涨幅）'
-      : '当前为<b>共同刻度</b>（两条线共用左轴，可直接比较涨幅；可切换「独立刻度」放大银行波动）')+
+      ? '当前为<b>独立双刻度</b>（左轴 '+base.name+'、右轴 '+other.name+'，各自按自身波动自适应缩放以看清波动差异；曲线数值仍为归一化真实指数，可切换「共同刻度」直比涨幅）'
+      : '当前为<b>共同刻度</b>（两条线共用左轴，可直接比较涨幅；可切换「独立刻度」放大波动差异）')+
     '；下：相对强弱 '+base.code+'/'+other.code+'（起点=100，>100 表示 '+base.name+' 跑赢 '+other.name+'）。支持滚轮缩放、触摸板双指左右滑动平移与滑块拖动。';
 
   var total = dates.length;
@@ -1202,7 +1277,7 @@ document.getElementById('withMarkers').addEventListener('change', function(){
   if(KLINE_ACTIVE && KLINE_DATA[KLINE_ACTIVE]){ renderKline(KLINE_DATA[KLINE_ACTIVE]); }
 });
 document.getElementById('klineRefresh').addEventListener('click', function(){
-  loadKline(KLINE_ACTIVE);
+  loadKline(KLINE_ACTIVE, true);
 });
 
 // 参数 ? 图标：hover 显示说明浮层（fixed 定位挂 body，避免被左侧面板 overflow 裁剪）

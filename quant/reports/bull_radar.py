@@ -15,8 +15,8 @@ bull_radar.py - 牛市雷达：筛选「当前收盘价在 260 日线附近」�
 - 观察池为「全市场场内 ETF 剔除货币/债券/跨境/商品后，按近 20 个交易日日均成交额取前 200 名」
   动态生成（缓存于 data/cache/radar/_pool.json，每日刷新一次）；列表来自新浪
   `fund_etf_category_sina`，近 20 日成交额优先用新浪日线 `成交量×收盘价` 估算（腾讯日线兜底）。
-  拉取失败时回退到 config.BULL_RADAR_ETFS 的 22 只兜底池。观察池与交易白名单
-  SECTOR_ETFS 完全隔离，不改变回测/模拟盘的白名单约束。
+  拉取失败时回退到 config.BULL_RADAR_ETFS 的 22 只兜底池。观察池与默认标的池
+  SECTOR_ETFS 完全隔离，不影响回测/模拟盘标的。
 - 行情沿用 data.fetch_sina（全历史日线）并按 config.ETF_SPLITS 做拆分前复权，
   雷达缓存独立放在 data/cache/radar/，不污染主回测缓存。
 """

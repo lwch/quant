@@ -4,7 +4,10 @@ bull_radar.py - 牛市雷达：筛选「当前收盘价在 260 日线附近」�
 口径
 ----
 - 牛市候选定义：最新收盘价相对 260 交易日简单移动平均线的偏离度
-  `bias = close / MA260 - 1` 满足 `|bias| <= threshold`（默认 ±3%，页面可调）。
+  `bias = close / MA260 - 1` 满足 `|bias| <= threshold`（默认 ±3%，页面可调），
+  **且必须同时满足均线形态硬性条件**：MA5/MA20/MA60/MA120 多头排列
+  （`close > MA5 > MA20 > MA60 > MA120`）或均线粘合
+  （`(max(MA) - min(MA)) / min(MA) <= 2%`）。
 - 在命中的基础上按「即将进入」的程度细分状态：
   below_approaching（年线下方贴近且向上靠近，最优先）、
   just_above（近 20 日刚上穿或刚站上，次优先）、
@@ -40,6 +43,13 @@ RADAR_CACHE_DIR = config.CACHE_DIR / "radar"
 RADAR_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 MA_WINDOW = 260
 DEFAULT_THRESHOLD = 0.03
+# 均线形态硬性条件：多头排列或粘合（与大盘报告的多头排列口径一致）
+MA_PATTERN_WINDOWS = (5, 20, 60, 120)
+MA_CONVERGENCE_THRESHOLD = 0.02
+MA_PATTERN_RULE_TEXT = (
+    "MA5/MA20/MA60/MA120 多头排列（close > MA5 > MA20 > MA60 > MA120）"
+    "或均线粘合（(max−min)/min ≤ 2%）"
+)
 SPARK_DAYS = 120
 # A 股场内 ETF 单日涨跌幅上限 10%/20%（科创、创业板相关 ETF 为 20%）：
 # 超过 20% 的跌幅（份额折算/拆分、大额除息）与超过 25% 的涨幅（份额合并，如 510100
@@ -1237,12 +1247,45 @@ def _universe_spec(code: str, refresh: bool = False) -> dict | None:
     return None
 
 
+def _ma_pattern(close: pd.Series, ma_map: dict[int, pd.Series]) -> dict:
+    """判定当前均线形态：多头排列或粘合，二者满足其一即通过硬性条件。"""
+    vals = [ma_map[w].iloc[-1] for w in MA_PATTERN_WINDOWS]
+    if any(pd.isna(v) for v in vals) or min(float(v) for v in vals) <= 0:
+        return {
+            "ma_pattern": "insufficient", "ma_pattern_label": "均线数据不足",
+            "ma_pattern_ok": False, "ma_spread": None,
+            "ma_bull_align": False, "ma_converging": False,
+            "ma_values": None,
+        }
+    mas = [round(float(v), 4) for v in vals]
+    cur_close = float(close.iloc[-1])
+    spread = (max(mas) - min(mas)) / min(mas)
+    bull_align = cur_close > mas[0] > mas[1] > mas[2] > mas[3]
+    converging = spread <= MA_CONVERGENCE_THRESHOLD
+    if bull_align:
+        pattern, label = "bull_align", ("多头排列·粘合" if converging else "多头排列")
+    elif converging:
+        pattern, label = "converging", "均线粘合"
+    else:
+        pattern, label = "divergent", "均线发散"
+    return {
+        "ma_pattern": pattern,
+        "ma_pattern_label": label,
+        "ma_pattern_ok": bull_align or converging,
+        "ma_spread": round(spread, 6),
+        "ma_bull_align": bull_align,
+        "ma_converging": converging,
+        "ma_values": mas,
+    }
+
+
 def _analyze(code: str, spec: dict, threshold: float, refresh: bool,
              div_refresh: bool | None = None) -> dict:
     df, source, splits, dividends, div_ok = load_history(code, refresh, div_refresh=div_refresh)
     close = df["close"].astype(float)
     ma = close.rolling(MA_WINDOW, min_periods=MA_WINDOW).mean()
     ma20 = close.rolling(20, min_periods=20).mean()
+    ma_map = {w: close.rolling(w, min_periods=w).mean() for w in MA_PATTERN_WINDOWS}
     last_date = close.index[-1]
     item = {
         "code": code,
@@ -1257,6 +1300,13 @@ def _analyze(code: str, spec: dict, threshold: float, refresh: bool,
         "short_bias": None,
         "bias_change_20d": None,
         "crossed_up_20d": False,
+        "ma_pattern": "insufficient",
+        "ma_pattern_label": "均线数据不足",
+        "ma_pattern_ok": False,
+        "ma_spread": None,
+        "ma_bull_align": False,
+        "ma_converging": False,
+        "ma_values": None,
         "status": "insufficient",
         "status_label": "上市不足260日",
         "hit": False,
@@ -1273,6 +1323,7 @@ def _analyze(code: str, spec: dict, threshold: float, refresh: bool,
     cur_ma = float(ma.iloc[-1])
     bias = cur_close / cur_ma - 1.0
     short_bias = cur_close / float(ma20.iloc[-1]) - 1.0 if not pd.isna(ma20.iloc[-1]) else None
+    mp = _ma_pattern(close, ma_map)
 
     # 20 日前偏离度：判断是「从下向上靠近年线」还是「从上方回落」
     prev_bias = None
@@ -1285,10 +1336,14 @@ def _analyze(code: str, spec: dict, threshold: float, refresh: bool,
     crossed_up = bool(((recent["c"].shift(1) < recent["m"].shift(1))
                        & (recent["c"] >= recent["m"])).any()) if len(recent) >= 2 else False
 
-    hit = abs(bias) <= threshold
-    if not hit:
+    near_ma260 = abs(bias) <= threshold
+    # 硬性条件：年线附近 + 均线粘合/多头排列，两者缺一不可
+    hit = near_ma260 and mp["ma_pattern_ok"]
+    if not near_ma260:
         status = "confirmed_bull" if bias > threshold else "bearish"
         label = "已站上年线" if bias > threshold else "年线下方"
+    elif not mp["ma_pattern_ok"]:
+        status, label = "ma_filtered", "均线未达标"
     elif bias < 0:
         if bias_change is not None and bias_change > 0:
             status, label = "below_approaching", "即将上穿"
@@ -1308,6 +1363,7 @@ def _analyze(code: str, spec: dict, threshold: float, refresh: bool,
         "short_bias": round(short_bias, 6) if short_bias is not None else None,
         "bias_change_20d": round(bias_change, 6) if bias_change is not None else None,
         "crossed_up_20d": crossed_up,
+        **mp,
         "status": status,
         "status_label": label,
         "hit": hit,
@@ -1325,9 +1381,10 @@ _STATUS_PRIORITY = {
     "just_above": 1,
     "above": 2,
     "below": 3,
-    "confirmed_bull": 4,
-    "bearish": 5,
-    "insufficient": 6,
+    "ma_filtered": 4,
+    "confirmed_bull": 5,
+    "bearish": 6,
+    "insufficient": 7,
 }
 
 # 详情 K 线支持的周期：日线直接取日线，周/月/季线由日线 OHLCV 聚合。
@@ -1355,8 +1412,11 @@ def kline(code: str, period: str = "day", bars: int | None = None,
     df, source, splits, dividends, div_ok = load_history(code, refresh)
     df = df.copy()
     close = df["close"].astype(float)
-    df["ma260"] = close.rolling(MA_WINDOW, min_periods=MA_WINDOW).mean()
-    df["ma20"] = close.rolling(20, min_periods=20).mean()
+    # 均线沿用日线口径：与硬条件 MA_PATTERN_WINDOWS 及 MA260 一致，
+    # 周/月/季线取该周期最后一个实际交易日对应的日线均线值。
+    for w in (*MA_PATTERN_WINDOWS, MA_WINDOW):
+        df[f"ma{w}"] = close.rolling(w, min_periods=w).mean()
+    ma_cols = [f"ma{w}" for w in (*MA_PATTERN_WINDOWS, MA_WINDOW)]
 
     if period == "day":
         agg = df.copy()
@@ -1372,8 +1432,7 @@ def kline(code: str, period: str = "day", bars: int | None = None,
             "low": df["low"].astype(float).groupby(key).min(),
             "close": df["close"].astype(float).groupby(key).last(),
             "volume": vol.astype(float).groupby(key).sum(),
-            "ma260": df["ma260"].groupby(key).last(),
-            "ma20": df["ma20"].groupby(key).last(),
+            **{c: df[c].groupby(key).last() for c in ma_cols},
         })
         # 用该周期最后一个实际交易日作为 K 线日期（不用日历周末/月末）
         agg.index = pd.DatetimeIndex(last_idx.values)
@@ -1414,8 +1473,7 @@ def kline(code: str, period: str = "day", bars: int | None = None,
         "low": [_clean(v) for v in agg["low"].values],
         "close": [_clean(v) for v in agg["close"].values],
         "volume": [_clean(v, 0) for v in agg["volume"].values],
-        "ma260": [_clean(v) for v in agg["ma260"].values],
-        "ma20": [_clean(v) for v in agg["ma20"].values],
+        **{c: [_clean(v) for v in agg[c].values] for c in ma_cols},
         "dif": [_clean(v) for v in dif.values],
         "dea": [_clean(v) for v in dea.values],
         "macd": [_clean(v) for v in hist.values],
@@ -2004,6 +2062,9 @@ def _scan_impl(threshold: float, refresh: bool, codes: list[str] | None) -> dict
     return {
         "ma_window": MA_WINDOW,
         "threshold": threshold,
+        "ma_pattern_windows": list(MA_PATTERN_WINDOWS),
+        "ma_convergence_threshold": MA_CONVERGENCE_THRESHOLD,
+        "ma_pattern_rule": MA_PATTERN_RULE_TEXT,
         "as_of": max(dates) if dates else None,
         "universe_size": len(selected),
         "hit_count": len(hits),
@@ -2060,6 +2121,9 @@ def _compact_hit(x: dict, new_codes: set[str]) -> dict:
         "amount_20d": x.get("amount_20d"),
         "status": x.get("status"),
         "status_label": x.get("status_label"),
+        "ma_pattern": x.get("ma_pattern"),
+        "ma_pattern_label": x.get("ma_pattern_label"),
+        "ma_spread": x.get("ma_spread"),
         "is_new": x.get("code") in new_codes,
     }
 
@@ -2086,6 +2150,7 @@ def build_report_markdown(r: dict) -> str:
         f"**数据截止**：{as_of} · 更新于 {r.get('generated_at', '—')}",
         f"**观察池**：{r.get('universe_size', 0)} 只（{pool.get('rule') or POOL_RULE_TEXT}）",
         f"**扫描口径**：|收盘 / MA{MA_WINDOW} − 1| ≤ ±{r.get('threshold', DEFAULT_THRESHOLD) * 100:.1f}%"
+        f" + 均线形态硬条件（{MA_PATTERN_RULE_TEXT}）"
         f" · 命中 **{r.get('hit_count', 0)}** 只"
         f"（即将上穿 {counts.get('below_approaching', 0)} · 刚站上年线 {counts.get('just_above', 0)}）",
     ]
@@ -2109,6 +2174,7 @@ def build_report_markdown(r: dict) -> str:
                 new_tag = "🆕 " if h.get("is_new") else ""
                 lines.append(
                     f"- {new_tag}**{h['name']}**（{h['code']}）· {h.get('group') or '其他'}"
+                    f" · {h.get('ma_pattern_label') or '均线达标'}"
                     f" · 偏离 {_pct_text(h.get('bias'))} · 20日均额 {_amount_text(h.get('amount_20d'))}"
                 )
             remain = max(0, remain - len(group))
@@ -2117,7 +2183,10 @@ def build_report_markdown(r: dict) -> str:
             lines.append(f"*其余 {r['hit_count'] - REPORT_HIT_LIMIT} 只命中未列出，详见牛市雷达页面。*")
             lines.append("")
     else:
-        lines.append(f"今日没有 ETF 收盘价落在年线 ±{r.get('threshold', DEFAULT_THRESHOLD) * 100:.1f}% 区间内。")
+        lines.append(
+            f"今日没有 ETF 同时满足「年线 ±{r.get('threshold', DEFAULT_THRESHOLD) * 100:.1f}% 附近」"
+            "与「均线多头排列 / 粘合」的硬性条件。"
+        )
         nearest = r.get("nearest") or []
         if nearest:
             lines.append("**最接近年线的 5 只**：")
@@ -2147,7 +2216,7 @@ def build_report_html(r: dict) -> str:
         '<div style="background:#1e3a8a;color:#ffffff;padding:16px 18px;border-radius:10px">',
         '<div style="font-size:18px;font-weight:700;letter-spacing:.3px">📡 牛市雷达 · 年线附近扫描</div>',
         f'<div style="font-size:12px;opacity:.85;margin-top:6px">数据截止 {esc(str(as_of))} · '
-        f'观察池 {r.get("universe_size", 0)} 只 · 阈值 ±{th:.1f}%</div>',
+        f'观察池 {r.get("universe_size", 0)} 只 · 阈值 ±{th:.1f}% · 均线多头排列/粘合</div>',
         "</div>",
     ]
 
@@ -2203,6 +2272,7 @@ def build_report_html(r: dict) -> str:
                     f'<b>{esc(str(h.get("name")))}</b> '
                     f'<span style="color:#94a3b8;font-size:12px">{esc(str(h.get("code")))}</span>'
                     f'<div style="font-size:11px;color:#64748b;margin-top:1px">{esc(str(h.get("group") or "其他"))}'
+                    f' · {esc(str(h.get("ma_pattern_label") or "均线达标"))}'
                     f' · 20日均额 {esc(_amount_text(h.get("amount_20d")))}</div></td>'
                     f'<td style="padding:6px 0;border-bottom:1px solid #f1f5f9;text-align:right;'
                     f'font-weight:700;color:{bias_color};white-space:nowrap">{esc(_pct_text(h.get("bias")))}</td>'
@@ -2282,6 +2352,7 @@ def daily_report(threshold: float = DEFAULT_THRESHOLD, refresh: bool = True,
     if (not force and cached
             and cached.get("generated_date") == today
             and abs(float(cached.get("threshold", 0)) - threshold) < 1e-9
+            and cached.get("ma_pattern_rule") == MA_PATTERN_RULE_TEXT
             and _report_cache_fresh(cached, now)):
         return cached
 
@@ -2319,6 +2390,7 @@ def daily_report(threshold: float = DEFAULT_THRESHOLD, refresh: bool = True,
         "as_of": res.get("as_of"),
         "threshold": threshold,
         "ma_window": res.get("ma_window", MA_WINDOW),
+        "ma_pattern_rule": res.get("ma_pattern_rule", MA_PATTERN_RULE_TEXT),
         "universe_size": res.get("universe_size", 0),
         "hit_count": res.get("hit_count", 0),
         "crossing_count": res.get("crossing_count", 0),

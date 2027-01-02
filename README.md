@@ -127,8 +127,8 @@ python3 web.py --port 9000
 ### 牛市雷达 `/bull`
 
 - **观察池**：全市场场内 ETF（约 1700 只，新浪目录）剔除货币 / 债券、跨境 / 海外 / QDII 与商品后，按近 20 日日均成交额取前 200 名；缓存 `data/cache/radar/_pool.json`，接口异常时回退 `config.BULL_RADAR_ETFS` 兜底池。
-- **命中条件**：`|close / MA260 − 1| ≤ 阈值`（默认 ±3%，可选 ±1% / ±2% / ±3% / ±5% / ±8%）。按状态排序：即将上穿、刚站上年线、年线上方贴近、贴近年线（下方）。
-- **列表与详情**：展示 20 日偏离变化、20 日动能、20 日均额与近 120 日迷你走势；点击行查看日 / 周 / 月 / 季 K 线（MA260 始终取日线 260 日均线），附成交量与 MACD 副图、折算记录。
+- **命中条件（硬性）**：`|close / MA260 − 1| ≤ 阈值`（默认 ±3%，可选 ±1% / ±2% / ±3% / ±5% / ±8%）**且**满足均线形态条件之一：`MA5/MA20/MA60/MA120 多头排列`（`close > MA5 > MA20 > MA60 > MA120`）或 `均线粘合`（`(max−min)/min ≤ 2%`）。按状态排序：即将上穿、刚站上年线、年线上方贴近、贴近年线（下方）；未通过均线形态的标的在「全部观察池」中标记为「均线未达标」。微信日报沿用同一命中口径。
+- **列表与详情**：展示均线形态、20 日偏离变化、20 日动能、20 日均额与近 120 日迷你走势；点击行查看日 / 周 / 月 / 季 K 线（叠加 MA5 / MA20 / MA60 / MA120 / MA260，均为日线口径，与硬条件一致），附成交量与 MACD 副图、折算记录。
 - **数据与复权**：行情独立缓存于 `data/cache/radar/`；对现金分红除息前复权（新浪 hfq.js 累计分红为主，东财分红送配页合并校验），自动识别份额折算（单日跌幅 > 20%）与份额合并（单日涨幅 > 25%）并按比例前复权；异常跳空写入忽略记录并在页面标注。分红记录与观察池按 TTL 自动刷新。
 - **每日自动更新**：`/bull` 页面可设置每日执行时间（默认 18:10）、启用开关与错过补发，并「立即更新并推送」。
 
@@ -308,7 +308,7 @@ python3 cli.py sim --strategy cycle_rotation        # 生成模拟盘信号
 | GET | `/api/config` | 白名单、策略、参数与基准配置 |
 | GET | `/api/report?period=daily\|weekly\|monthly&refresh=1` | 区间报告数据（`refresh=1` 强制重抓行情） |
 | GET | `/api/bull-radar?threshold=0.03&refresh=0` | 牛市雷达扫描结果 |
-| GET | `/api/bull-radar/kline?code=515220&period=day\|week\|month\|quarter&bars=120` | 雷达标的 K 线（OHLCV、MA260、MA20、MACD、折算记录） |
+| GET | `/api/bull-radar/kline?code=515220&period=day\|week\|month\|quarter&bars=120` | 雷达标的 K 线（OHLCV、MA5/20/60/120/260、MACD、折算记录） |
 | GET | `/api/kline?code=159915&start=2019-01-01&end=2025-12-31` | 前复权 K 线、均线、MACD、分红事件 |
 | POST | `/api/backtest` | 运行回测（结果含逐笔 `trades` 与 `monthly_holdings`） |
 | POST | `/api/sim` | 生成模拟盘信号 |

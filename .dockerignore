@@ -8,6 +8,7 @@ __pycache__/
 output/
 data/wechat_config.json
 data/scheduler_config.json
+data/global_config.json
 *.egg-info/
 .pytest_cache/
 Dockerfile

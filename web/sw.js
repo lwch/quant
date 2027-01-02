@@ -4,7 +4,7 @@
  *  - 静态资源（echarts.min.js、图标、manifest）cache-first + 后台更新（stale-while-revalidate）
  * 缓存版本升级时旧缓存自动清理。
  */
-var CACHE_NAME = 'quant-pwa-v5';
+var CACHE_NAME = 'quant-pwa-v6';
 var PRECACHE = [
   '/echarts.min.js',
   '/manifest.webmanifest',

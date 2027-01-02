@@ -23,7 +23,6 @@ web.py - 本地 Web 回测界面后端
     GET  /api/bull-radar/detail 牛市雷达详情（涨跌情况与主力资金流）
     GET  /api/bull-radar/table-stats 牛市雷达表格批量统计（当日涨跌与主力净流入）
     GET  /report           区间涨跌报告页面（日报/周报/月报）
-    GET  /rotation         板块轮动观点独立页（便于单独转发）
     GET  /api/health       健康检查
 
 说明：本服务仅在本地运行，回测引擎与数据源完全复用项目内各模块；
@@ -548,12 +547,6 @@ def pwa_icons(filename):
 def report_page():
     """区间涨跌报告页（日报/周报/月报）。"""
     return send_from_directory(WEB_DIR, "report.html")
-
-
-@app.route("/rotation")
-def rotation_page():
-    """板块轮动观点独立页（便于单独转发分享）。"""
-    return send_from_directory(WEB_DIR, "rotation.html")
 
 
 @app.route("/api/report")

@@ -58,8 +58,6 @@ section{margin-top:20px}
 .sec-title{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:700;letter-spacing:.3px}
 .sec-title::before{content:"";width:3px;height:15px;background:var(--gold);border-radius:2px}
 .sec-note{font-size:11px;color:var(--dim);line-height:1.6}
-.rot-link{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border:1px solid rgba(245,185,66,.45);border-radius:5px;background:rgba(245,185,66,.1);color:var(--gold);font-size:11.5px;font-weight:600;text-decoration:none;white-space:nowrap}
-.rot-link:hover{border-color:var(--gold);background:rgba(245,185,66,.2)}
 .panel-hd{font-size:11.5px;color:var(--cyan);font-weight:700;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .panel-sub{font-size:10px;color:var(--dim);font-weight:400;font-family:var(--mono)}
 .toolbar{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:10px}
@@ -317,6 +315,13 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
 .share-mask[hidden]{display:none}
 .share-modal{width:min(880px,100%);max-height:92vh;overflow:auto;background:var(--panel);border:1px solid var(--border2);border-radius:12px}
 .share-hd{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border);font-size:14px;font-weight:700;color:var(--gold)}
+.share-mods{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 16px 0}
+.share-mods .mod{text-align:left;border:1px solid var(--border2);border-radius:7px;background:var(--panel2);color:var(--txt);padding:9px 11px;cursor:pointer;font-family:var(--sans);transition:.15s}
+.share-mods .mod:hover{border-color:var(--cyan)}
+.share-mods .mod.on{border-color:var(--gold);background:rgba(245,185,66,.12);color:var(--gold)}
+.share-mods .mod b{display:block;font-size:12.5px;font-weight:700}
+.share-mods .mod small{display:block;font-size:10px;color:var(--dim);margin-top:3px}
+.share-mods .mod.on small{color:rgba(245,185,66,.75)}
 .share-x{border:none;background:transparent;color:var(--muted);font-size:18px;cursor:pointer;line-height:1;padding:2px 6px}
 .share-body{display:grid;grid-template-columns:minmax(0,290px) minmax(0,1fr);gap:18px;padding:16px}
 .share-poster{width:100%;height:auto;border-radius:8px;border:1px solid var(--border);display:block}
@@ -335,6 +340,8 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
   .share-body{grid-template-columns:1fr}
   .share-poster{max-width:320px;margin:0 auto}
   .share-btn{padding:0 9px;font-size:11.5px;height:34px}
+  .share-mods{grid-template-columns:repeat(2,1fr);padding:10px 12px 0}
+  .share-mods .mod{padding:7px 9px}
 }
 </style>
 </head>
@@ -391,6 +398,12 @@ footer{margin-top:26px;border-top:1px solid var(--border);padding-top:14px;font-
 <div class="share-mask" id="shareMask" hidden>
   <div class="share-modal" role="dialog" aria-label="分享区间报告">
     <div class="share-hd"><span id="shareTitle">分享区间报告</span><button class="share-x" id="shareClose" aria-label="关闭">✕</button></div>
+    <div class="share-mods" id="shareMods">
+      <button class="mod" data-mod="all"><b>全部内容</b><small>完整报告长图</small></button>
+      <button class="mod" data-mod="market"><b>① 大盘情况</b><small>指数 · 研判 · 资金 · 广度</small></button>
+      <button class="mod" data-mod="etf"><b>② ETF 情况</b><small>涨跌 · 榜单 · 全表</small></button>
+      <button class="mod" data-mod="rotation"><b>③ 轮动情况</b><small>状态 · 观点 · 失效条件</small></button>
+    </div>
     <div class="share-body">
       <canvas class="share-poster" id="posterCanvas" width="1500" height="8000"></canvas>
       <div class="share-side">
@@ -497,7 +510,7 @@ function render(d, anchor){
     var turn = d.turnover_total_yi != null ? "两市成交 <b class='num'>" + d.turnover_total_yi.toFixed(0) + "</b> 亿 · " : "";
     var srcTxt = d.market_source === "tencent" ? "腾讯行情（东财不可达备源）"
       : (d.market_source === "east" ? "东方财富" : "指数行情源暂不可用");
-    html += '<section><div class="sec-hd"><div class="sec-title">大盘概览</div>'
+    html += '<section data-mod="market"><div class="sec-hd"><div class="sec-title">大盘概览</div>'
       + '<div class="sec-note">' + turn + '区间口径：' + d.days_text + ' · 数据源：' + srcTxt + '</div></div>';
     html += '<div class="mkt-grid">';
     d.indices.forEach(function(ix){
@@ -568,7 +581,7 @@ function render(d, anchor){
     if(d.market_judge){ html += judgeHtml('研判', d.market_judge); }
     html += '</section>';
   } else {
-    html += '<section><div class="sec-hd"><div class="sec-title">大盘概览</div>'
+    html += '<section data-mod="market"><div class="sec-hd"><div class="sec-title">大盘概览</div>'
       + '<div class="sec-note">暂无指数数据</div></div>'
       + '<div class="src-warn">大盘指数与风格行情源（东方财富主源 / 腾讯备源）本次均未取到数据，'
       + '大盘概览、风格轮动等指数相关模块暂缺；其余 ETF 池内统计不受影响。稍后刷新或下次定时更新会自动重试。</div></section>';
@@ -576,7 +589,7 @@ function render(d, anchor){
 
   // 1. KPI 概览
   var upRatio = k.up_ratio != null ? (k.up_ratio*100) : null;
-  html += '<section><div class="sec-hd"><div class="sec-title">' + PERIOD_TEXT[d.period]
+  html += '<section data-mod="market etf"><div class="sec-hd"><div class="sec-title">' + PERIOD_TEXT[d.period]
     + ' · 市场概览</div><div class="sec-note">观察池：全市场 ETF 近20日成交额前200（前复权） · '
     + d.days_text + '</div></div>';
   html += '<div class="idx-grid">';
@@ -666,7 +679,7 @@ function render(d, anchor){
   // 2. 板块排行 + 广度趋势
   var gs = d.groups;
   var gAbs = Math.max(0.005, Math.abs(gs[0].median||0), Math.abs(gs[gs.length-1].median||0));
-  html += '<section><div class="sec-hd"><div class="sec-title">板块轮动 · 中位收益排行</div>'
+  html += '<section data-mod="rotation"><div class="sec-hd"><div class="sec-title">板块轮动 · 中位收益排行</div>'
     + '<div class="sec-note">按板块内 ETF 中位涨跌幅排序 · 红=领涨 / 绿=落后 · 标注「' + fl + '」主力净流入（' + flowSrc + '）</div></div>'
     + '<div class="flow-wrap"><div class="flow-list">';
   gs.forEach(function(g){
@@ -692,7 +705,7 @@ function render(d, anchor){
     var mainLabel = d.flows.main_label || "今日";
     var subLabel = d.flows.sub_label;
     var degradeNote = d.flows.degraded ? ' · 区间资金流暂不可用，当前为当日快照' : '';
-    html += '<section><div class="sec-hd"><div class="sec-title">主力资金 · 板块净流入排行</div>'
+    html += '<section data-mod="market"><div class="sec-hd"><div class="sec-title">主力资金 · 板块净流入排行</div>'
       + '<div class="sec-note">' + flowSrcNote + degradeNote + ' · 覆盖 ' + d.flows.matched + ' 只</div></div>'
       + '<div class="flow-wrap"><div class="flow-list">';
     fg.forEach(function(g){
@@ -753,7 +766,7 @@ function render(d, anchor){
         + ' · 120日 <b class="' + sCls(r["120"]) + '">' + sPct(r["120"]) + '</b><br>'
         + '5日 ' + sPct(r["5"]) + ' · 20日 ' + sPct(r["20"]) + ' · 60日 ' + sPct(r["60"]) + '</div></div>';
     }).join('');
-    html += '<section><div class="sec-hd"><div class="sec-title">风格轮动 · 强弱象限与相对收益</div>'
+    html += '<section data-mod="rotation"><div class="sec-hd"><div class="sec-title">风格轮动 · 强弱象限与相对收益</div>'
       + '<div class="sec-note">国证风格系列＋沪深300/中证1000 · 卡片大字为「' + st.main_label + '」收益</div></div>'
       + '<div class="toolbar"><span class="heat-actions">'
       + '<button class="btn-mini' + (state.styleTable ? '' : ' on') + '" id="stChart">图</button>'
@@ -775,7 +788,7 @@ function render(d, anchor){
 
   // 5. 热力网格
   var maxAbs = Math.max(0.02, Math.min(0.10, Math.abs(d.tiles[0].ret||0), Math.abs(d.tiles[d.tiles.length-1].ret||0)));
-  html += '<section><div class="sec-hd"><div class="sec-title">ETF 涨跌热力网格</div>'
+  html += '<section data-mod="etf"><div class="sec-hd"><div class="sec-title">ETF 涨跌热力网格</div>'
     + '<div class="sec-note">红涨绿跌 · 可切换涨跌两端与全部标的</div></div>'
     + '<div class="toolbar">'
     + '<span class="legend"><span>跌</span><i class="lg-bar"></i><span>涨</span></span>'
@@ -790,7 +803,7 @@ function render(d, anchor){
   html += '</section>';
 
   // 6. 雷达状态 + 成交额
-  html += '<section><div class="sec-hd"><div class="sec-title">牛市雷达 · 年线信号</div>'
+  html += '<section data-mod="etf"><div class="sec-hd"><div class="sec-title">牛市雷达 · 年线信号</div>'
     + '<div class="sec-note">口径：前复权收盘 vs 260 日年线，|偏离|≤3% 计入命中</div></div>'
     + '<div class="flow-wrap"><div><div class="kv"><span>年线上方 / 下方</span><b class="num"><i class="up">' + k.above_ma260 + '</i> / <i class="down">' + k.below_ma260 + '</i></b></div>'
     + '<div class="kv"><span>即将上穿年线</span><b class="num up">' + (k.status_counts.below_approaching||0) + '</b></div>'
@@ -822,10 +835,8 @@ function render(d, anchor){
   var rot = d.rotation || {};
   var st = rot.state || {};
   var stCls = st.cls === "ow" ? "ow" : (st.cls === "uw" ? "uw" : "n");
-  html += '<section><div class="sec-hd"><div class="sec-title">轮动研判 · 板块配置排序</div>'
-    + '<div class="sec-note">基于区间收益 / 主力资金 / 风格象限交叉统计的条件化判断，含驱动、风险与失效条件</div>'
-    + '<a class="rot-link" id="rotPageLink" href="/rotation?period=' + encodeURIComponent(d.period || state.period)
-    + '">单独转发轮动观点 ↗</a></div>';
+  html += '<section data-mod="rotation"><div class="sec-hd"><div class="sec-title">轮动研判 · 板块配置排序</div>'
+    + '<div class="sec-note">基于区间收益 / 主力资金 / 风格象限交叉统计的条件化判断，含驱动、风险与失效条件</div></div>';
   if(st.title){
     html += '<div class="rot-state ' + stCls + '"><div class="rs-hd"><div class="rs-title">市场状态判定：'
       + st.title + '</div><div class="v-rating">' + (st.rating || "中性") + '</div></div>'
@@ -1049,33 +1060,20 @@ function renderStyle(d){
   }
 }
 
-/* ---------- 分享：纯内容（竖版海报 + 离线 HTML 报告 + 文字摘要，不含链接） ---------- */
-function shareSummary(d){
-  var k = d.kpi || {}, f = d.flows || {};
-  var lines = ["【ETF区间涨跌报告 · " + (PERIOD_TEXT[d.period] || "") + "】" + (d.as_of || "")];
-  lines.push("平均涨跌幅 " + pctT(k.mean) + " · 上涨占比 " + (k.up_ratio != null ? (k.up_ratio * 100).toFixed(1) + "%" : "—")
-    + "（涨" + k.up + "/跌" + k.down + "）");
-  if(f.pool_main_yi != null) lines.push((f.main_label || "主力") + "主力净流入 " + (f.pool_main_yi >= 0 ? "+" : "") + f.pool_main_yi.toFixed(1) + "亿");
-  if(d.indices && d.indices.length) lines.push(d.indices.slice(0,3).map(function(i){ return i.name + " " + pctT(i.ret); }).join(" · "));
-  if(d.groups && d.groups.length) lines.push("板块前三：" + d.groups.slice(0,3).map(function(g){ return g.group + " " + pctT(g.mean); }).join(" · "));
-  return lines.join("\n");
-}
-function shareMsg(t){ document.getElementById("shareMsg").textContent = t || ""; }
-function shareGuide(){
-  document.getElementById("shareGuide").innerHTML =
-    "<b>纯内容分享</b>：本服务部署在内网，分享内容不含任何访问链接；对方收到海报图片、离线报告文件或文字摘要即可直接查看，无需联网访问服务。<br>"
-    + "<b>微信</b>：手机端点「微信分享」可唤起系统分享面板选微信发送海报；电脑端保存海报或「下载离线报告」，在微信里发送图片/文件，或粘贴「文字摘要」。<br>"
-    + "<b>抖音</b>：网页无法直接调用抖音私有分享接口，点「分享到抖音」会保存竖版海报，在抖音发布图文时选用即可；手机端支持系统分享时可直接选抖音。<br>"
-    + "<b>打印</b>：长图为 2 倍高清分辨率，包含全部 ETF 明细；点「打印长图」会自动切换白底省墨版并调起打印，也可保存 PNG 后直接打印。";
-}
-function roundRect(ctx, x, y, w, h, r){
-  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
-}
+/* ---------- 分享：三块内容（大盘情况 / ETF 情况 / 轮动情况）+ 全部，纯内容无链接 ---------- */
+var SHARE_MOD = "all";
+var SHARE_MODS = {
+  all:      {title:"ETF 区间涨跌报告", file:"ETF区间报告", note:"涨跌家数 · 资金流向 · 板块热力 · 轮动观点 · 全部 ETF 明细"},
+  market:   {title:"ETF 大盘情况", file:"ETF大盘情况", note:"主要指数 · 市场研判 · 板块资金 · 市场广度与风格"},
+  etf:      {title:"ETF 情况", file:"ETF情况", note:"涨跌家数 · 涨跌榜 · 成交额 · 年线信号 · 全部 ETF 明细"},
+  rotation: {title:"ETF 板块轮动情况", file:"ETF板块轮动情况", note:"市场状态 · 配置排序 · 风格校验 · 风险与失效条件"}
+};
+function shareMod(){ return SHARE_MODS[SHARE_MOD] || SHARE_MODS.all; }
 function posterPlain(s){
-  return String(s == null ? "" : s).replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ").replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+  return String(s == null ? "" : s).replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ").replace(/&gt;/g, ">").replace(/&lt;/g, "<")
+    .replace(/&amp;/g, "&").replace(/&quot;/g, "\"").replace(/&#39;/g, "'")
+    .replace(/\s+\n/g, "\n").replace(/\n{2,}/g, "\n").trim();
 }
 function posterFit(ctx, s, maxW, font){
   ctx.font = font; s = String(s == null ? "" : s);
@@ -1084,20 +1082,84 @@ function posterFit(ctx, s, maxW, font){
   return out === s ? out : out.slice(0, -1) + "…";
 }
 function posterWrap(ctx, s, maxW, font, maxLines){
-  ctx.font = font; s = posterPlain(s);
-  var lines = [], cur = "";
-  for(var i = 0; i < s.length; i++){
-    var t = cur + s[i];
-    if(ctx.measureText(t).width > maxW && cur){
-      if(lines.length === maxLines - 1){
-        lines.push(posterFit(ctx, t.slice(0, -1) + "…", maxW, font));
-        return lines;
-      }
-      lines.push(cur); cur = s[i];
-    } else cur = t;
-  }
-  if(cur) lines.push(cur);
+  ctx.font = font;
+  var raw = posterPlain(s), lines = [], paras = raw.split("\n");
+  paras.forEach(function(p){
+    var cur = "";
+    for(var i = 0; i < p.length; i++){
+      var t = cur + p[i];
+      if(ctx.measureText(t).width > maxW && cur){
+        if(maxLines && lines.length >= maxLines - 1){
+          lines.push(posterFit(ctx, t.slice(0, -1) + "…", maxW, font));
+          return;
+        }
+        lines.push(cur); cur = p[i];
+      } else cur = t;
+    }
+    if(cur && (!maxLines || lines.length < maxLines)) lines.push(cur);
+  });
   return lines.slice(0, maxLines);
+}
+function roundRect(ctx, x, y, w, h, r){
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function marketText(d){
+  var lines = ["【ETF大盘情况 · " + (PERIOD_TEXT[d.period] || "") + "】" + (d.as_of || "")];
+  var ix = d.indices || [];
+  if(ix.length) lines.push("主要指数：" + ix.slice(0, 4).map(function(i){ return i.name + " " + pctT(i.ret); }).join(" · "));
+  if(d.turnover_total_yi != null) lines.push("两市成交额 " + d.turnover_total_yi.toFixed(0) + " 亿");
+  var mj = d.market_judge || {}, hj = d.heat_judge || {}, ins = d.insight || {};
+  if(mj.regime || hj.regime) lines.push("格局：" + posterPlain(mj.regime || hj.regime));
+  if(mj.verdict || hj.verdict) lines.push("研判：" + posterPlain(mj.verdict || hj.verdict));
+  if(ins.mainline) lines.push("主线：" + posterPlain(ins.mainline));
+  var gs = (d.groups || []).slice().sort(function(a, b){ return (b.mean == null ? -9 : b.mean) - (a.mean == null ? -9 : a.mean); });
+  if(gs.length) lines.push("板块前三：" + gs.slice(0, 3).map(function(g){ return g.group + " " + pctT(g.mean); }).join(" · "));
+  var f = d.flows || {};
+  if(f.pool_main_yi != null) lines.push((f.main_label || "主力") + "净流入 " + (f.pool_main_yi >= 0 ? "+" : "") + f.pool_main_yi.toFixed(1) + "亿");
+  return lines.join("\n");
+}
+function etfText(d){
+  var k = d.kpi || {}, f = d.flows || {}, tiles = (d.tiles || []).slice().sort(function(a, b){ return (b.ret == null ? -9 : b.ret) - (a.ret == null ? -9 : a.ret); });
+  var lines = ["【ETF情况 · " + (PERIOD_TEXT[d.period] || "") + "】" + (d.as_of || "")];
+  lines.push("平均涨跌幅 " + pctT(k.mean) + " · 上涨占比 " + (k.up_ratio != null ? (k.up_ratio * 100).toFixed(1) + "%" : "—")
+    + "（涨" + k.up + "/跌" + k.down + "） · 创新高/新低 " + k.new_high + "/" + k.new_low);
+  if(f.pool_main_yi != null) lines.push((f.main_label || "主力") + "净流入 " + (f.pool_main_yi >= 0 ? "+" : "") + f.pool_main_yi.toFixed(1) + "亿");
+  if(tiles.length) lines.push("涨幅前三：" + tiles.slice(0, 3).map(function(t){ return t.name + " " + pctT(t.ret); }).join(" · "));
+  if(tiles.length > 2) lines.push("跌幅前三：" + tiles.slice(-3).reverse().map(function(t){ return t.name + " " + pctT(t.ret); }).join(" · "));
+  if(d.amount_top && d.amount_top.length) lines.push("成交额前三：" + d.amount_top.slice(0, 3).map(function(t){ return t.name + " " + (t.amount / 1e8).toFixed(1) + "亿"; }).join(" · "));
+  return lines.join("\n");
+}
+function rotationText(d){
+  var rot = d.rotation || {}, st = rot.state || {}, views = rot.views || [];
+  var lines = ["【ETF板块轮动情况 · " + (PERIOD_TEXT[d.period] || "") + "】" + (d.as_of || "")];
+  lines.push("市场状态：" + posterPlain(st.title || "—") + "（" + (st.rating || "中性") + "）");
+  views.forEach(function(v, i){
+    lines.push((i + 1) + ". " + posterPlain(v.rating || "") + " " + posterPlain(v.title || ""));
+    var drv = (v.tags || []).filter(function(t){ return t.kind === "drv"; }).slice(0, 3).map(function(t){ return t.text; });
+    if(drv.length) lines.push("   驱动：" + drv.join(" / "));
+  });
+  if(st.watch) lines.push("结构风险：" + posterPlain(st.watch));
+  if(rot.foot && rot.foot.length) lines.push("失效条件：" + posterPlain(rot.foot[rot.foot.length - 1]));
+  return lines.join("\n");
+}
+function shareSummary(d, mod){
+  mod = mod || SHARE_MOD;
+  d = d || {};
+  if(mod === "all") return [marketText(d), etfText(d), rotationText(d)].join("\n\n");
+  if(mod === "market") return marketText(d);
+  if(mod === "etf") return etfText(d);
+  return rotationText(d);
+}
+function shareMsg(t){ document.getElementById("shareMsg").textContent = t || ""; }
+function shareGuide(){
+  document.getElementById("shareGuide").innerHTML =
+    "<b>三块独立分享</b>：可先在上方选择「大盘情况 / ETF 情况 / 轮动情况」或「全部内容」，海报、离线报告与文字摘要都会只含所选内容。<br>"
+    + "<b>纯内容无链接</b>：本服务部署在内网，分享内容不含任何访问地址；对方收到图片、离线 HTML 或文字即可直接查看，无需访问你的服务。<br>"
+    + "<b>微信</b>：手机端「微信分享」可唤起系统分享面板选微信；电脑端保存海报 / 下载离线报告后在微信发图片或文件，或粘贴文字摘要。<br>"
+    + "<b>抖音</b>：网页无法直接调用抖音私有接口，点「分享到抖音」保存竖版海报，在抖音发布图文时选用；手机端支持系统分享时可直接选抖音。<br>"
+    + "<b>打印</b>：长图为 2 倍高清分辨率，点「打印长图」自动切白底省墨版并调起打印，也可另存 PDF。";
 }
 var POSTER_THEME = "dark";
 function posterPalette(){
@@ -1109,19 +1171,18 @@ function posterPalette(){
        muted:"#93a4bd", dim:"#62748f", gold:"#f5b942", goldBg:"rgba(245,185,66,.14)", goldLine:"rgba(245,185,66,.45)",
        cyan:"#38bdf8", up:"#ff4d5e", down:"#14c38e", upSoft:"#ff8592", downSoft:"#4ee0b2"};
 }
-function drawPoster(d){
-  var cv = document.getElementById("posterCanvas");
-  var scale = 2, W = 750, P = posterPalette();
-  var tiles = (d.tiles || []).slice().sort(function(a, b){ return (b.ret == null ? -9 : b.ret) - (a.ret == null ? -9 : a.ret); });
-  var pairRows = Math.ceil(tiles.length / 2);
-  var logicalH = 3200 + pairRows * 24;
+function drawPoster(d, mod){
+  mod = mod || SHARE_MOD;
+  var cfg = SHARE_MODS[mod] || SHARE_MODS.all;
+  var cv = document.getElementById("posterCanvas"), scale = 2, W = 750;
+  var logicalH = 6000;
   cv.width = Math.round(W * scale); cv.height = Math.round(logicalH * scale);
   var ctx = cv.getContext("2d");
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  var H = logicalH;
+  var P = posterPalette();
   var S = '-apple-system,"PingFang SC","Microsoft YaHei",sans-serif', M = 'Menlo,Consolas,monospace';
   var col = function(v){ return v == null ? P.muted : (v > 0 ? P.up : (v < 0 ? P.down : P.muted)); };
-  var yi = function(v){ return v == null ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(1) + "亿"; };
+  var yi = function(v){ return v == null ? "—" : sgn(v, 1) + "亿"; };
   var box = function(x, y, w, h, bg){
     roundRect(ctx, x, y, w, h, 7); ctx.fillStyle = bg || P.panel; ctx.fill();
     ctx.strokeStyle = P.line; ctx.lineWidth = 1; ctx.stroke();
@@ -1130,68 +1191,76 @@ function drawPoster(d){
     ctx.fillStyle = P.gold; ctx.fillRect(44, y - 16, 4, 18);
     ctx.fillStyle = P.txt; ctx.font = "700 19px " + S; ctx.fillText(title, 58, y);
     if(note){
-      ctx.font = "12px " + S; ctx.textAlign = "right";
-      ctx.fillStyle = P.dim; ctx.fillText(posterFit(ctx, note, 340, "12px " + S), W - 44, y);
-      ctx.textAlign = "left";
+      ctx.font = "12px " + S; ctx.textAlign = "right"; ctx.fillStyle = P.dim;
+      ctx.fillText(posterFit(ctx, note, 320, "12px " + S), W - 44, y); ctx.textAlign = "left";
     }
-    return y + 18;
+    return y + 20;
   };
-  ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, logicalH);
   if(POSTER_THEME !== "print"){
     var g1 = ctx.createRadialGradient(110, 50, 10, 110, 50, 420);
     g1.addColorStop(0, "rgba(56,189,248,.16)"); g1.addColorStop(1, "rgba(56,189,248,0)");
-    ctx.fillStyle = g1; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = g1; ctx.fillRect(0, 0, W, logicalH);
     var g2 = ctx.createRadialGradient(660, 110, 10, 660, 110, 390);
     g2.addColorStop(0, "rgba(245,185,66,.14)"); g2.addColorStop(1, "rgba(245,185,66,0)");
-    ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = g2; ctx.fillRect(0, 0, W, logicalH);
   }
-
+  // 头部
   ctx.fillStyle = P.gold; ctx.fillRect(44, 48, 5, 48);
-  ctx.fillStyle = P.txt; ctx.font = "700 34px " + S; ctx.fillText("ETF 区间涨跌报告", 64, 84);
+  ctx.fillStyle = P.txt; ctx.font = "700 34px " + S; ctx.fillText(cfg.title, 64, 84);
   var badge = (PERIOD_TEXT[d.period] || "") + " · " + (d.days_text || "");
   ctx.font = "600 17px " + S;
   var bw = ctx.measureText(badge).width + 30;
   roundRect(ctx, 44, 116, bw, 34, 6); ctx.fillStyle = P.goldBg; ctx.fill();
   ctx.strokeStyle = P.goldLine; ctx.lineWidth = 1; ctx.stroke();
   ctx.fillStyle = P.gold; ctx.fillText(badge, 59, 139);
-  ctx.fillStyle = P.muted; ctx.font = "16px " + M;
-  ctx.textAlign = "right"; ctx.fillText("截至 " + (d.as_of || "—"), W - 44, 139); ctx.textAlign = "left";
+  ctx.fillStyle = P.muted; ctx.font = "15px " + M; ctx.textAlign = "right";
+  ctx.fillText("截至 " + (d.as_of || "—"), W - 44, 139); ctx.textAlign = "left";
+  var y = 180;
 
   var k = d.kpi || {}, f = d.flows || {}, fl = f.main_label || "主力";
-  var cards = [
-    ["平均涨跌幅", pctT(k.mean), "中位数 " + pctT(k.median), k.mean],
-    ["上涨占比", k.up_ratio != null ? (k.up_ratio * 100).toFixed(1) + "%" : "—", "涨 " + k.up + " / 跌 " + k.down + " · " + k.valid + " 只有效", k.up_ratio],
-    ["创新高 / 新低", k.new_high + " / " + k.new_low, "年线上方 " + k.above_ma260 + " / " + k.valid + " · 命中 " + (d.hits || []).length, null],
-    [fl + "净流入", yi(f.pool_main_yi), "观察池合计 · " + (f.source === "sina" ? "新浪财经" : "东方财富"), f.pool_main_yi]
-  ];
-  var cw = 322, ch = 134, gap = 18, y = 168;
-  cards.forEach(function(c, i){
-    var x = 44 + (i % 2) * (cw + gap), yy = y + Math.floor(i / 2) * (ch + gap);
-    box(x, yy, cw, ch);
-    ctx.fillStyle = P.muted; ctx.font = "15px " + S; ctx.fillText(c[0], x + 20, yy + 32);
-    ctx.fillStyle = col(c[3]); ctx.font = "700 38px " + M; ctx.fillText(c[1], x + 20, yy + 84);
-    ctx.fillStyle = P.dim; ctx.font = "13px " + S;
-    ctx.fillText(posterFit(ctx, c[2], cw - 40, "13px " + S), x + 20, yy + 114);
-  });
-  y += 2 * ch + gap + 32;
+  var colW = 324, colGap = 14, x2 = 44 + colW + colGap;
 
-  // 市场研判
-  var mj = d.market_judge || {}, hj = d.heat_judge || {}, ins = d.insight || {};
-  y = sec(y, "市场研判", mj.regime || hj.regime || "");
-  box(44, y, W - 88, 132, P.panel2);
-  var lines = posterWrap(ctx, mj.verdict || hj.verdict || "", W - 132, "14.5px " + S, 3);
-  lines.forEach(function(ln, i){
-    ctx.fillStyle = P.txt; ctx.font = "14.5px " + S; ctx.fillText(ln, 62, y + 30 + i * 24);
-  });
-  if(ins.mainline){
-    var ml = posterWrap(ctx, "主线：" + ins.mainline, W - 132, "13px " + S, 1);
-    ctx.fillStyle = P.gold; ctx.font = "13px " + S; ctx.fillText(ml[0] || "", 62, y + 112);
+  // 版块：KPI 四卡
+  function blockKpi(y){
+    var cards = [
+      ["平均涨跌幅", pctT(k.mean), "中位数 " + pctT(k.median), k.mean],
+      ["上涨占比", k.up_ratio != null ? (k.up_ratio * 100).toFixed(1) + "%" : "—", "涨 " + k.up + " / 跌 " + k.down + " · " + k.valid + " 只有效", k.up_ratio],
+      ["创新高 / 新低", k.new_high + " / " + k.new_low, "年线上方 " + k.above_ma260 + " / " + k.valid + " · 命中 " + (d.hits || []).length, null],
+      [fl + "净流入", yi(f.pool_main_yi), "观察池合计 · " + (f.source === "sina" ? "新浪财经" : "东方财富"), f.pool_main_yi]
+    ];
+    var cw = 322, ch = 134, gap = 18;
+    cards.forEach(function(c, i){
+      var xx = 44 + (i % 2) * (cw + gap), yy = y + Math.floor(i / 2) * (ch + gap);
+      box(xx, yy, cw, ch);
+      ctx.fillStyle = P.muted; ctx.font = "15px " + S; ctx.fillText(c[0], xx + 20, yy + 32);
+      ctx.fillStyle = col(c[3]); ctx.font = "700 38px " + M; ctx.fillText(c[1], xx + 20, yy + 84);
+      ctx.fillStyle = P.dim; ctx.font = "13px " + S;
+      ctx.fillText(posterFit(ctx, c[2], cw - 40, "13px " + S), xx + 20, yy + 114);
+    });
+    return y + 2 * ch + gap + 32;
   }
-  y += 150;
-
-  // 主要指数
-  var ix = d.indices || [];
-  if(ix.length){
+  // 版块：市场研判
+  function blockJudge(y){
+    var mj = d.market_judge || {}, hj = d.heat_judge || {}, ins = d.insight || {};
+    y = sec(y, "市场研判", mj.regime || hj.regime || "");
+    var verdict = mj.verdict || hj.verdict || "";
+    var lines = posterWrap(ctx, verdict, W - 132, "14.5px " + S, 5);
+    var ml = ins.mainline ? posterWrap(ctx, "主线：" + ins.mainline, W - 132, "13px " + S, 2) : [];
+    var bh = 20 + lines.length * 23 + ml.length * 21 + 14;
+    box(44, y, W - 88, bh, P.panel2);
+    lines.forEach(function(ln, i){
+      ctx.fillStyle = P.txt; ctx.font = "14.5px " + S; ctx.fillText(ln, 62, y + 28 + i * 23);
+    });
+    ml.forEach(function(ln, i){
+      ctx.fillStyle = P.gold; ctx.font = "13px " + S; ctx.fillText(ln, 62, y + 28 + lines.length * 23 + 12 + i * 21);
+    });
+    return y + bh + 22;
+  }
+  // 版块：主要指数
+  function blockIndices(y){
+    var ix = d.indices || [];
+    if(!ix.length) return y;
     y = sec(y, "主要指数", ix.length + " 个 · 两市成交 " + (d.turnover_total_yi != null ? d.turnover_total_yi.toFixed(0) + " 亿" : "—"));
     ix.slice(0, 8).forEach(function(o, i){
       var yy = y + i * 35;
@@ -1203,12 +1272,12 @@ function drawPoster(d){
       ctx.fillStyle = col(o.ret); ctx.font = "700 15px " + M;
       ctx.fillText(pctT(o.ret), W - 60, yy + 21); ctx.textAlign = "left";
     });
-    y += ix.slice(0, 8).length * 35 + 22;
+    return y + ix.slice(0, 8).length * 35 + 22;
   }
-
-  // 板块表现
-  var gs = d.groups || [];
-  if(gs.length){
+  // 版块：板块表现
+  function blockGroups(y){
+    var gs = d.groups || [];
+    if(!gs.length) return y;
     y = sec(y, "板块涨跌幅与" + fl + "资金", "均值 / 净流入");
     var sorted = gs.slice().sort(function(a, b){ return (b.mean == null ? -9 : b.mean) - (a.mean == null ? -9 : a.mean); });
     sorted.forEach(function(g, i){
@@ -1221,50 +1290,51 @@ function drawPoster(d){
       ctx.fillStyle = col(g.flow_main_yi); ctx.font = "13px " + M;
       ctx.fillText(yi(g.flow_main_yi), W - 60, yy + 18); ctx.textAlign = "left";
     });
-    y += sorted.length * 30 + 22;
+    return y + sorted.length * 30 + 22;
   }
-
-  var colW = 324, colGap = 14, x2 = 44 + colW + colGap;
-  // 资金动向 TOP5
-  y = sec(y, fl + "资金动向", "净流入 / 净流出前 5");
-  [["净流入 TOP5", f.top_in || []], ["净流出 TOP5", (f.top_out || []).slice().reverse()]].forEach(function(pair, ci){
-    var xx = ci ? x2 : 44;
-    box(xx, y, colW, 26, P.panel2);
-    ctx.fillStyle = P.gold; ctx.font = "700 13px " + S; ctx.fillText(pair[0], xx + 12, y + 18);
-    pair[1].slice(0, 5).forEach(function(o, i){
-      var yy = y + 30 + i * 30;
-      box(xx, yy, colW, 26);
-      ctx.fillStyle = P.txt; ctx.font = "13px " + S;
-      ctx.fillText(posterFit(ctx, o.name, 178, "13px " + S), xx + 12, yy + 18);
-      ctx.fillStyle = col(o.main_yi); ctx.font = "700 13px " + M; ctx.textAlign = "right";
-      ctx.fillText(yi(o.main_yi), xx + colW - 12, yy + 18); ctx.textAlign = "left";
+  // 版块：资金动向 TOP5
+  function blockFlows(y){
+    y = sec(y, fl + "资金动向", "净流入 / 净流出前 5");
+    [["净流入 TOP5", f.top_in || []], ["净流出 TOP5", (f.top_out || []).slice().reverse()]].forEach(function(pair, ci){
+      var xx = ci ? x2 : 44;
+      box(xx, y, colW, 26, P.panel2);
+      ctx.fillStyle = P.gold; ctx.font = "700 13px " + S; ctx.fillText(pair[0], xx + 12, y + 18);
+      pair[1].slice(0, 5).forEach(function(o, i){
+        var yy = y + 30 + i * 30;
+        box(xx, yy, colW, 26);
+        ctx.fillStyle = P.txt; ctx.font = "13px " + S;
+        ctx.fillText(posterFit(ctx, o.name, 178, "13px " + S), xx + 12, yy + 18);
+        ctx.fillStyle = col(o.main_yi); ctx.font = "700 13px " + M; ctx.textAlign = "right";
+        ctx.fillText(yi(o.main_yi), xx + colW - 12, yy + 18); ctx.textAlign = "left";
+      });
     });
-  });
-  y += 30 + 5 * 30 + 22;
-
-  // ETF 涨跌榜 TOP5
-  var upTop = tiles.slice().sort(function(a, b){ return b.ret - a.ret; }).slice(0, 5);
-  var dnTop = tiles.slice().sort(function(a, b){ return a.ret - b.ret; }).slice(0, 5);
-  y = sec(y, "ETF 涨跌榜", "观察池极值");
-  [["涨幅 TOP5", upTop], ["跌幅 TOP5", dnTop]].forEach(function(pair, ci){
-    var xx = ci ? x2 : 44;
-    box(xx, y, colW, 26, P.panel2);
-    ctx.fillStyle = ci ? P.downSoft : P.upSoft; ctx.font = "700 13px " + S;
-    ctx.fillText(pair[0], xx + 12, y + 18);
-    pair[1].forEach(function(o, i){
-      var yy = y + 30 + i * 30;
-      box(xx, yy, colW, 26);
-      ctx.fillStyle = P.txt; ctx.font = "13px " + S;
-      ctx.fillText(posterFit(ctx, o.name, 178, "13px " + S), xx + 12, yy + 18);
-      ctx.fillStyle = col(o.ret); ctx.font = "700 13px " + M; ctx.textAlign = "right";
-      ctx.fillText(pctT(o.ret), xx + colW - 12, yy + 18); ctx.textAlign = "left";
+    return y + 30 + 5 * 30 + 22;
+  }
+  // 版块：ETF 涨跌榜 TOP5
+  function blockEtfTop(y){
+    var tiles = (d.tiles || []).slice().sort(function(a, b){ return (b.ret == null ? -9 : b.ret) - (a.ret == null ? -9 : a.ret); });
+    var upTop = tiles.slice(0, 5), dnTop = tiles.slice(-5).reverse();
+    y = sec(y, "ETF 涨跌榜", "观察池极值");
+    [["涨幅 TOP5", upTop], ["跌幅 TOP5", dnTop]].forEach(function(pair, ci){
+      var xx = ci ? x2 : 44;
+      box(xx, y, colW, 26, P.panel2);
+      ctx.fillStyle = ci ? P.downSoft : P.upSoft; ctx.font = "700 13px " + S;
+      ctx.fillText(pair[0], xx + 12, y + 18);
+      pair[1].forEach(function(o, i){
+        var yy = y + 30 + i * 30;
+        box(xx, yy, colW, 26);
+        ctx.fillStyle = P.txt; ctx.font = "13px " + S;
+        ctx.fillText(posterFit(ctx, o.name, 178, "13px " + S), xx + 12, yy + 18);
+        ctx.fillStyle = col(o.ret); ctx.font = "700 13px " + M; ctx.textAlign = "right";
+        ctx.fillText(pctT(o.ret), xx + colW - 12, yy + 18); ctx.textAlign = "left";
+      });
     });
-  });
-  y += 30 + 5 * 30 + 22;
-
-  // 成交额 TOP5
-  var at = d.amount_top || [];
-  if(at.length){
+    return y + 30 + 5 * 30 + 22;
+  }
+  // 版块：成交额 TOP5
+  function blockAmountTop(y){
+    var at = d.amount_top || [];
+    if(!at.length) return y;
     y = sec(y, "成交额 TOP5", d.amount_metric || "");
     at.slice(0, 5).forEach(function(o, i){
       var yy = y + i * 30;
@@ -1277,97 +1347,157 @@ function drawPoster(d){
       ctx.fillStyle = col(o.ret); ctx.font = "700 13px " + M;
       ctx.fillText(pctT(o.ret), W - 60, yy + 18); ctx.textAlign = "left";
     });
-    y += 5 * 30 + 22;
+    return y + 5 * 30 + 22;
   }
-
-  // 市场广度 + 风格
-  var bt = d.breadth_trend || {}, st = d.style || {};
-  y = sec(y, "市场广度与风格", "近 " + (bt.dates || []).length + " 日上涨占比");
-  box(44, y, W - 88, 146, P.panel2);
-  var dates = bt.dates || [], vals = bt.up_ratio || [];
-  if(dates.length > 1){
-    var x0 = 64, x1 = W - 64, y0 = y + 16, y1 = y + 104;
-    var px = function(i){ return x0 + (x1 - x0) * i / (dates.length - 1); };
-    var py = function(v){ return y1 - (y1 - y0) * Math.max(0, Math.min(1, (v - 0.1) / 0.8)); };
-    [0.3, 0.5, 0.7].forEach(function(g){
-      ctx.strokeStyle = P.line; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
-      ctx.beginPath(); ctx.moveTo(x0, py(g)); ctx.lineTo(x1, py(g)); ctx.stroke(); ctx.setLineDash([]);
+  // 版块：市场广度与风格
+  function blockBreadth(y){
+    var bt = d.breadth_trend || {}, st = d.style || {};
+    y = sec(y, "市场广度与风格", "近 " + (bt.dates || []).length + " 日上涨占比");
+    box(44, y, W - 88, 146, P.panel2);
+    var dates = bt.dates || [], vals = bt.up_ratio || [];
+    if(dates.length > 1){
+      var x0 = 64, x1 = W - 64, y0 = y + 16, y1 = y + 104;
+      var px = function(i){ return x0 + (x1 - x0) * i / (dates.length - 1); };
+      var py = function(v){ return y1 - (y1 - y0) * Math.max(0, Math.min(1, (v - 0.1) / 0.8)); };
+      [0.3, 0.5, 0.7].forEach(function(g){
+        ctx.strokeStyle = P.line; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(x0, py(g)); ctx.lineTo(x1, py(g)); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = P.dim; ctx.font = "10px " + M; ctx.fillText((g * 100) + "%", 44, py(g) + 3);
+      });
+      ctx.strokeStyle = P.gold; ctx.lineWidth = 2;
+      ctx.beginPath(); vals.forEach(function(v, i){ if(i === 0) ctx.moveTo(px(i), py(v)); else ctx.lineTo(px(i), py(v)); }); ctx.stroke();
+      vals.forEach(function(v, i){
+        ctx.fillStyle = v >= 0.5 ? P.up : P.down;
+        ctx.beginPath(); ctx.arc(px(i), py(v), 3, 0, Math.PI * 2); ctx.fill();
+      });
       ctx.fillStyle = P.dim; ctx.font = "10px " + M;
-      ctx.fillText((g * 100) + "%", 44, py(g) + 3);
-    });
-    ctx.strokeStyle = P.gold; ctx.lineWidth = 2;
-    ctx.beginPath(); vals.forEach(function(v, i){ if(i === 0) ctx.moveTo(px(i), py(v)); else ctx.lineTo(px(i), py(v)); }); ctx.stroke();
-    vals.forEach(function(v, i){
-      ctx.fillStyle = v >= 0.5 ? P.up : P.down;
-      ctx.beginPath(); ctx.arc(px(i), py(v), 3, 0, Math.PI * 2); ctx.fill();
-    });
-    ctx.fillStyle = P.dim; ctx.font = "10px " + M;
-    ctx.fillText(dates[0].slice(5), x0, y + 122);
-    ctx.textAlign = "right"; ctx.fillText(dates[dates.length - 1].slice(5), x1, y + 122); ctx.textAlign = "left";
+      ctx.fillText(dates[0].slice(5), x0, y + 122);
+      ctx.textAlign = "right"; ctx.fillText(dates[dates.length - 1].slice(5), x1, y + 122); ctx.textAlign = "left";
+    }
+    var vg = st.val_growth || {}, ls = st.large_small || {};
+    var styleTxt = "风格：" + (vg.cur_tone || "—") + " ｜ 中期：" + (vg.mid_tone || "—") + (ls.cur_tone ? " ｜ " + ls.cur_tone : "");
+    ctx.fillStyle = P.muted; ctx.font = "12px " + S;
+    ctx.fillText(posterFit(ctx, styleTxt, W - 124, "12px " + S), 62, y + 138);
+    return y + 164;
   }
-  var vg = st.val_growth || {}, ls = st.large_small || {};
-  var styleTxt = "风格：" + (vg.cur_tone || "—") + " ｜ 中期：" + (vg.mid_tone || "—")
-    + (ls.cur_tone ? " ｜ " + ls.cur_tone : "");
-  ctx.fillStyle = P.muted; ctx.font = "12px " + S;
-  ctx.fillText(posterFit(ctx, styleTxt, W - 124, "12px " + S), 62, y + 138);
-  y += 164;
-
-  // 年线信号命中
-  var hits = d.hits || [];
-  if(hits.length){
+  // 版块：年线信号命中
+  function blockHits(y){
+    var hits = d.hits || [];
+    if(!hits.length) return y;
     y = sec(y, "年线信号命中", hits.length + " 只 ETF");
     hits.slice(0, 6).forEach(function(o, i){
-      var ci = i % 2, yy = y + Math.floor(i / 2) * 30;
-      var xx = ci ? x2 : 44;
+      var xx = (i % 2) ? x2 : 44, yy = y + Math.floor(i / 2) * 30;
       box(xx, yy, colW, 26);
       ctx.fillStyle = P.txt; ctx.font = "12.5px " + S;
       ctx.fillText(posterFit(ctx, o.name, 166, "12.5px " + S), xx + 12, yy + 18);
       ctx.fillStyle = P.gold; ctx.font = "11.5px " + S; ctx.textAlign = "right";
       ctx.fillText(posterFit(ctx, o.status_label, 100, "11.5px " + S), xx + colW - 12, yy + 18); ctx.textAlign = "left";
     });
-    y += Math.ceil(Math.min(6, hits.length) / 2) * 30 + 20;
+    return y + Math.ceil(Math.min(6, hits.length) / 2) * 30 + 20;
   }
-
-  // 板块轮动观点
-  var rot = d.rotation || {}, views = rot.views || [];
-  if(views.length){
-    y = sec(y, "板块轮动观点", (rot.state && rot.state.title) || "");
-    views.slice(0, 4).forEach(function(v){
-      var vlines = posterWrap(ctx, v.body || "", W - 132, "12.5px " + S, 3);
-      var vh = 34 + vlines.length * 19 + 10;
-      box(44, y, W - 88, vh, P.panel2);
-      ctx.fillStyle = P.gold; ctx.font = "700 14px " + S;
-      ctx.fillText(posterFit(ctx, (v.rating ? "[" + v.rating + "] " : "") + (v.title || ""), W - 128, "700 14px " + S), 60, y + 23);
-      vlines.forEach(function(ln, i){
-        ctx.fillStyle = P.muted; ctx.font = "12.5px " + S; ctx.fillText(ln, 60, y + 44 + i * 19);
+  // 版块：轮动状态判定
+  function blockRotState(y){
+    var rot = d.rotation || {}, st = rot.state || {};
+    if(!st.title) return y;
+    y = sec(y, "市场状态判定", st.rating || "中性");
+    var body = posterWrap(ctx, st.body || "", W - 132, "13.5px " + S, 6);
+    var watch = st.watch ? posterWrap(ctx, "结构风险点：" + st.watch, W - 132, "12.5px " + S, 4) : [];
+    var bh = 44 + body.length * 21 + (watch.length ? 12 + watch.length * 20 : 0) + 14;
+    box(44, y, W - 88, bh, P.panel2);
+    var barC = st.cls === "ow" ? P.up : (st.cls === "uw" ? P.down : P.gold);
+    ctx.fillStyle = barC; ctx.fillRect(44, y, 4, bh);
+    ctx.fillStyle = barC; ctx.font = "700 16px " + S;
+    ctx.fillText(posterFit(ctx, st.title, W - 160, "700 16px " + S), 62, y + 28);
+    body.forEach(function(ln, i){
+      ctx.fillStyle = P.txt; ctx.font = "13.5px " + S; ctx.fillText(ln, 62, y + 54 + i * 21);
+    });
+    if(watch.length){
+      var wy = y + 54 + body.length * 21 + 4;
+      watch.forEach(function(ln, i){
+        ctx.fillStyle = i === 0 ? P.down : P.muted; ctx.font = "12.5px " + S; ctx.fillText(ln, 62, wy + i * 20);
       });
-      y += vh + 10;
-    });
-    y += 12;
+    }
+    return y + bh + 20;
   }
-
-  // 风险与关注要点
-  var watch = (rot.state && rot.state.watch) || "";
-  if(watch){
-    var wlines = posterWrap(ctx, "关注：" + watch, W - 132, "13px " + S, 3);
-    y = sec(y, "风险与关注", "");
-    box(44, y, W - 88, 24 + wlines.length * 20, P.panel2);
-    wlines.forEach(function(ln, i){
-      ctx.fillStyle = i === 0 ? P.gold : P.muted; ctx.font = "13px " + S;
-      ctx.fillText(ln, 60, y + 24 + i * 20);
+  // 版块：板块配置观点（全文，含驱动/风险与升降级条件）
+  function blockRotViews(y, maxViews){
+    var views = (d.rotation || {}).views || [];
+    if(!views.length) return y;
+    y = sec(y, "板块配置排序与观点", views.length + " 条");
+    views.slice(0, maxViews || views.length).forEach(function(v, idx){
+      var body = posterWrap(ctx, v.body || "", W - 132, "13px " + S, 14);
+      var trig = v.trigger ? posterWrap(ctx, v.trigger, W - 132, "12px " + S, 5) : [];
+      var tags = [], cur = "";
+      ctx.font = "11.5px " + S;
+      (v.tags || []).forEach(function(t){
+        var next = cur ? cur + "   ·   " + t.text : t.text;
+        if(ctx.measureText(next).width > W - 132 && cur){ tags.push(cur); cur = t.text; }
+        else cur = next;
+      });
+      if(cur) tags.push(cur);
+      tags = tags.slice(0, 3);
+      var ch = 58 + body.length * 20 + (tags.length ? tags.length * 19 + 6 : 0) + (trig.length ? trig.length * 19 + 18 : 0) + 14;
+      box(44, y, W - 88, ch);
+      var bar = v.cls === "ow" ? P.up : (v.cls === "uw" ? P.down : P.gold);
+      ctx.fillStyle = bar; ctx.fillRect(44, y, 4, ch);
+      ctx.fillStyle = P.txt; ctx.font = "700 15.5px " + S;
+      ctx.fillText(posterFit(ctx, (idx + 1) + ". " + (v.title || ""), W - 220, "700 15.5px " + S), 62, y + 26);
+      ctx.fillStyle = bar; ctx.font = "700 12px " + M; ctx.textAlign = "right";
+      ctx.fillText(posterFit(ctx, v.rating || "", 110, "700 12px " + M), W - 62, y + 26); ctx.textAlign = "left";
+      var by = y + 52;
+      body.forEach(function(ln, i){ ctx.fillStyle = P.txt; ctx.font = "13px " + S; ctx.fillText(ln, 62, by + i * 20); });
+      by += body.length * 20 + 4;
+      if(tags.length){
+        tags.forEach(function(ln, i){ ctx.fillStyle = P.gold; ctx.font = "11.5px " + S; ctx.fillText(ln, 62, by + i * 19); });
+        by += tags.length * 19 + 4;
+      }
+      if(trig.length){
+        ctx.fillStyle = P.muted; ctx.fillRect(62, by - 11, 2, trig.length * 19 + 6);
+        trig.forEach(function(ln, i){ ctx.fillStyle = P.muted; ctx.font = "12px " + S; ctx.fillText(ln, 72, by + i * 19 + 2); });
+      }
+      y += ch + 12;
     });
-    y += 24 + wlines.length * 20 + 20;
+    return y + 12;
   }
-
-  // 全部 ETF 明细（双列，按涨跌幅排序）
-  if(tiles.length){
+  // 版块：风格象限校验
+  function blockStyleCheck(y){
+    var sc = (d.rotation || {}).style_check;
+    if(!sc) return y;
+    var lines = posterWrap(ctx, sc, W - 132, "12.5px " + S, 8);
+    y = sec(y, "风格象限校验", "国证四风格 · 当期与中期");
+    var bh = 22 + lines.length * 20;
+    box(44, y, W - 88, bh, P.panel2);
+    lines.forEach(function(ln, i){ ctx.fillStyle = P.txt; ctx.font = "12.5px " + S; ctx.fillText(ln, 62, y + 22 + i * 20); });
+    return y + bh + 20;
+  }
+  // 版块：口径、风险与失效条件
+  function blockFoot(y, maxItems){
+    var foot = (d.rotation || {}).foot || [];
+    if(!foot.length) return y;
+    y = sec(y, "口径说明 · 风险与失效条件", "");
+    foot.slice(0, maxItems || foot.length).forEach(function(txt){
+      var lines = posterWrap(ctx, txt, W - 132, "12.5px " + S, 7);
+      var bh = 20 + lines.length * 20;
+      box(44, y, W - 88, bh, P.panel2);
+      lines.forEach(function(ln, i){
+        ctx.fillStyle = i === 0 ? P.gold : P.muted; ctx.font = "12.5px " + S;
+        ctx.fillText(ln, 62, y + 22 + i * 20);
+      });
+      y += bh + 10;
+    });
+    return y + 10;
+  }
+  // 版块：全部 ETF 明细
+  function blockTiles(y){
+    var tiles = (d.tiles || []).slice().sort(function(a, b){ return (b.ret == null ? -9 : b.ret) - (a.ret == null ? -9 : a.ret); });
+    if(!tiles.length) return y;
+    var pairRows = Math.ceil(tiles.length / 2);
     y = sec(y, "全部 ETF 明细", tiles.length + " 只 · 按涨跌幅排序");
-    box(44, y, colW, 24, P.panel2); box(x2, y, colW, 24, P.panel2);
-    [["名称 / 代码", "涨跌 · 主力"], ["名称 / 代码", "涨跌 · 主力"]].forEach(function(h, ci){
+    [0, 1].forEach(function(ci){
       var xx = ci ? x2 : 44;
-      ctx.fillStyle = P.muted; ctx.font = "11px " + S;
-      ctx.fillText(h[0], xx + 10, y + 16);
-      ctx.textAlign = "right"; ctx.fillText(h[1], xx + colW - 10, y + 16); ctx.textAlign = "left";
+      box(xx, y, colW, 24, P.panel2);
+      ctx.fillStyle = P.muted; ctx.font = "11px " + S; ctx.fillText("名称 / 代码", xx + 10, y + 16);
+      ctx.textAlign = "right"; ctx.fillText("涨跌 · 主力", xx + colW - 10, y + 16); ctx.textAlign = "left";
     });
     y += 28;
     for(var ri = 0; ri < pairRows; ri++){
@@ -1378,8 +1508,7 @@ function drawPoster(d){
         box(xx2, yy, colW, 21);
         ctx.fillStyle = P.txt; ctx.font = "11px " + S;
         ctx.fillText(posterFit(ctx, o.name, 148, "11px " + S), xx2 + 10, yy + 15);
-        ctx.fillStyle = P.dim; ctx.font = "10px " + M;
-        ctx.fillText(o.code, xx2 + 162, yy + 15);
+        ctx.fillStyle = P.dim; ctx.font = "10px " + M; ctx.fillText(o.code, xx2 + 162, yy + 15);
         ctx.fillStyle = col(o.ret); ctx.font = "700 11px " + M; ctx.textAlign = "right";
         ctx.fillText(pctT(o.ret), xx2 + colW - 62, yy + 15);
         ctx.fillStyle = col(o.flow_yi); ctx.font = "10px " + M;
@@ -1387,24 +1516,61 @@ function drawPoster(d){
         ctx.textAlign = "left";
       }
     }
-    y += pairRows * 24 + 20;
+    return y + pairRows * 24 + 20;
+  }
+  // 版块：落款
+  function blockFooter(y){
+    var qy = y + 6;
+    roundRect(ctx, 44, qy, W - 88, 124, 10); ctx.fillStyle = P.panel2; ctx.fill();
+    ctx.strokeStyle = P.line; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = P.gold; ctx.fillRect(66, qy + 20, 4, 24);
+    ctx.fillStyle = P.txt; ctx.font = "700 19px " + S;
+    ctx.fillText(cfg.title + (POSTER_THEME === "print" ? "（打印版）" : ""), 82, qy + 40);
+    ctx.fillStyle = P.muted; ctx.font = "14px " + S;
+    ctx.fillText(cfg.note, 66, qy + 74);
+    ctx.fillStyle = P.dim; ctx.font = "13px " + M;
+    ctx.fillText("数据截至 " + (d.as_of || "—"), 66, qy + 100);
+    ctx.fillStyle = P.cyan; ctx.font = "13px " + S; ctx.textAlign = "right";
+    ctx.fillText("离线图片 · 无需联网即可查看", W - 66, qy + 100); ctx.textAlign = "left";
+    return qy + 140;
   }
 
-  // 底部说明
-  var qy = y + 6;
-  roundRect(ctx, 44, qy, W - 88, 124, 10); ctx.fillStyle = P.panel2; ctx.fill();
-  ctx.strokeStyle = P.line; ctx.lineWidth = 1; ctx.stroke();
-  ctx.fillStyle = P.gold; ctx.fillRect(66, qy + 20, 4, 24);
-  ctx.fillStyle = P.txt; ctx.font = "700 19px " + S; ctx.fillText("ETF量化 · 区间涨跌报告" + (POSTER_THEME === "print" ? "（打印版）" : ""), 82, qy + 40);
-  ctx.fillStyle = P.muted; ctx.font = "14px " + S;
-  ctx.fillText("涨跌家数 · 资金流向 · 板块热力 · 轮动观点 · 全部 ETF 明细", 66, qy + 74);
-  ctx.fillStyle = P.dim; ctx.font = "13px " + M;
-  ctx.fillText("数据截至 " + (d.as_of || "—"), 66, qy + 100);
-  ctx.fillStyle = P.cyan; ctx.font = "13px " + S; ctx.textAlign = "right";
-  ctx.fillText("离线图片 · 无需联网即可查看", W - 66, qy + 100); ctx.textAlign = "left";
-
-  // 裁掉预留空白，保持长图紧凑
-  var finalLogical = Math.ceil(qy + 140);
+  // 按所选分享块组合内容
+  if(mod === "market"){
+    y = blockJudge(y);
+    y = blockIndices(y);
+    y = blockGroups(y);
+    y = blockFlows(y);
+    y = blockBreadth(y);
+    y = blockFoot(y, 1);
+  } else if(mod === "etf"){
+    y = blockKpi(y);
+    y = blockEtfTop(y);
+    y = blockAmountTop(y);
+    y = blockHits(y);
+    y = blockTiles(y);
+  } else if(mod === "rotation"){
+    y = blockRotState(y);
+    y = blockRotViews(y, 99);
+    y = blockStyleCheck(y);
+    y = blockGroups(y);
+    y = blockFoot(y, 99);
+  } else {
+    y = blockKpi(y);
+    y = blockJudge(y);
+    y = blockIndices(y);
+    y = blockGroups(y);
+    y = blockFlows(y);
+    y = blockEtfTop(y);
+    y = blockAmountTop(y);
+    y = blockBreadth(y);
+    y = blockHits(y);
+    y = blockRotState(y);
+    y = blockRotViews(y, 4);
+    y = blockFoot(y, 1);
+    y = blockTiles(y);
+  }
+  var finalLogical = Math.ceil(blockFooter(y));
   var finalPx = Math.round(finalLogical * scale);
   if(finalPx < cv.height){
     var tmp = document.createElement("canvas");
@@ -1418,8 +1584,13 @@ function drawPoster(d){
 }
 function refreshShare(){
   if(!state.data) return;
-  document.getElementById("shareTitle").textContent = "分享" + (PERIOD_TEXT[state.period] || "") + "（数据截至 " + (state.data.as_of || "—") + "）";
-  drawPoster(state.data);
+  var cfg = shareMod();
+  document.getElementById("shareTitle").textContent = "分享 · " + cfg.title + "（"
+    + (PERIOD_TEXT[state.period] || "") + " · 截至 " + (state.data.as_of || "—") + "）";
+  document.querySelectorAll("#shareMods .mod").forEach(function(b){
+    b.classList.toggle("on", b.dataset.mod === SHARE_MOD);
+  });
+  drawPoster(state.data, SHARE_MOD);
   shareGuide(); shareMsg("");
 }
 function openShare(){
@@ -1429,9 +1600,7 @@ function openShare(){
 }
 function closeShare(){ document.getElementById("shareMask").hidden = true; }
 function posterBlob(){
-  return new Promise(function(resolve){
-    document.getElementById("posterCanvas").toBlob(function(b){ resolve(b); }, "image/png");
-  });
+  return new Promise(function(resolve){ document.getElementById("posterCanvas").toBlob(function(b){ resolve(b); }, "image/png"); });
 }
 function downloadBlob(blob, name){
   var u = URL.createObjectURL(blob), a = document.createElement("a");
@@ -1439,51 +1608,49 @@ function downloadBlob(blob, name){
   setTimeout(function(){ URL.revokeObjectURL(u); }, 3000);
 }
 function savePoster(){
-  var cv = document.getElementById("posterCanvas"), d = state.data || {};
-  var name = "ETF区间报告-" + (PERIOD_TEXT[d.period] || "") + "-" + (d.as_of || "") + ".png";
-  if(cv.toBlob){
-    cv.toBlob(function(blob){ if(blob) downloadBlob(blob, name); }, "image/png");
-  } else {
-    var a2 = document.createElement("a"); a2.href = cv.toDataURL("image/png"); a2.download = name; a2.click();
-  }
-  shareMsg("海报已保存；手机浏览器可长按左侧海报图片保存。");
+  var cv = document.getElementById("posterCanvas"), cfg = shareMod(), d = state.data || {};
+  var name = cfg.file + "-" + (PERIOD_TEXT[d.period] || "") + "-" + (d.as_of || "") + ".png";
+  if(cv.toBlob){ cv.toBlob(function(blob){ if(blob) downloadBlob(blob, name); }, "image/png"); }
+  else { var a = document.createElement("a"); a.href = cv.toDataURL("image/png"); a.download = name; a.click(); }
+  shareMsg(cfg.title + "海报已保存；手机浏览器可长按左侧海报图片保存。");
 }
 function offlineHtml(){
-  var d = state.data || {};
-  var doc = document;
+  var d = state.data || {}, doc = document, cfg = shareMod();
   var css = doc.querySelector("style").textContent;
   var sprite = doc.querySelector("body > svg") ? doc.querySelector("body > svg").outerHTML : "";
   var hd = doc.querySelector("header").outerHTML
+    .replace(/<h1>[^<]*<\/h1>/, "<h1>" + cfg.title + "</h1>")
     .replace('<b id="asOf">—</b>', '<b>' + (d.as_of || "—") + '</b>')
     .replace('<b id="genAt">—</b>', '<b>' + (d.generated_at || "").replace(/^\d{4}-/, "") + '</b>')
     .replace(/<a class="nav[^"]*"[\s\S]*?<\/a>/g, "");
-  var extraCss = "\n.offline-badge{display:inline-block;margin-bottom:12px;padding:5px 10px;border:1px solid rgba(245,185,66,.45);"
-    + "border-radius:6px;background:rgba(245,185,66,.1);color:#f5b942;font-size:11.5px;font-weight:700}"
-    + "\n.offline-foot{margin:22px 0 8px;padding-top:12px;border-top:1px solid #1e2b40;color:#62748f;font-size:11px;text-align:center}"
-    + "\n#hTop,#hAll,#chartBtn,#tableBtn,#rotPageLink,.share-mask{display:none!important}";
-  var title = "ETF区间涨跌报告-" + (PERIOD_TEXT[d.period] || "") + "-" + (d.as_of || "");
+  var extraCss = "\n#hTop,#hAll,#chartBtn,#tableBtn,.share-mask{display:none!important}";
+  var sections = Array.prototype.slice.call(doc.querySelectorAll("#content section"));
+  var body = sections.filter(function(el){
+    var m = el.getAttribute("data-mod") || "";
+    return SHARE_MOD === "all" || m.split(/\s+/).indexOf(SHARE_MOD) >= 0;
+  }).map(function(el){ return el.outerHTML; }).join("");
+  var title = cfg.file + "-" + (PERIOD_TEXT[d.period] || "") + "-" + (d.as_of || "");
   return '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8">'
     + '<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">'
     + '<meta name="theme-color" content="#070b12"><title>' + title + '</title>'
     + '<style>' + css + extraCss + '</style></head><body>' + sprite + hd
-    + '<div class="wrap"><div class="offline-badge">离线报告快照 · ' + (PERIOD_TEXT[d.period] || "")
-    + ' · 无需联网或访问内网服务</div>'
-    + doc.getElementById("content").innerHTML.replace(/<a[^>]*id="rotPageLink"[^>]*>[\s\S]*?<\/a>/g, "")
+    + '<div class="wrap"><div class="offline-badge">离线快照 · ' + cfg.title + ' · ' + (PERIOD_TEXT[d.period] || "")
+    + ' · 无需联网或访问内网服务</div>' + body
     + '<div class="offline-foot">ETF量化 · 数据截至 ' + (d.as_of || "—") + ' · 生成于 ' + (d.generated_at || "—")
-    + ' · 本页面为离线报告，可直接在微信或浏览器中打开查看</div></div></body></html>';
+    + ' · 本页面为离线快照，可直接在微信或浏览器中打开查看</div></div></body></html>';
 }
 function saveOffline(){
-  var d = state.data || {};
-  var name = "ETF区间报告-" + (PERIOD_TEXT[d.period] || "") + "-" + (d.as_of || "") + ".html";
+  var cfg = shareMod(), d = state.data || {};
+  var name = cfg.file + "-" + (PERIOD_TEXT[d.period] || "") + "-" + (d.as_of || "") + ".html";
   downloadBlob(new Blob(["\ufeff" + offlineHtml()], {type: "text/html;charset=utf-8"}), name);
-  shareMsg("离线报告已下载：把该 HTML 文件发给微信好友，对方点开即可查看完整报告，无需访问内网服务。");
+  shareMsg("「" + cfg.title + "」离线报告已下载：发给微信好友，点开即可查看，无需访问内网服务。");
 }
 function nativeShare(blob){
   if(!navigator.share) return Promise.resolve(false);
-  var d = state.data || {}, title = "ETF区间涨跌报告 · " + (PERIOD_TEXT[d.period] || ""), text = shareSummary(d);
+  var cfg = shareMod(), title = cfg.title + " · " + (PERIOD_TEXT[state.period] || ""), text = shareSummary(state.data || {}, SHARE_MOD);
   if(blob && navigator.canShare){
     try{
-      var file = new File([blob], "ETF区间报告.png", {type: "image/png"});
+      var file = new File([blob], cfg.file + ".png", {type: "image/png"});
       if(navigator.canShare({files: [file]})) return navigator.share({files: [file], title: title, text: text}).then(function(){ return true; });
     }catch(e){}
   }
@@ -1495,7 +1662,7 @@ function copyText(text, okMsg){
     var ta = document.createElement("textarea");
     ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
     document.body.appendChild(ta); ta.select();
-    try { document.execCommand("copy"); ok(); } catch(e){ shareMsg("复制失败，请手动选中上方内容复制"); }
+    try { document.execCommand("copy"); ok(); } catch(e){ shareMsg("复制失败，请手动复制文字摘要"); }
     ta.remove();
   };
   if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok).catch(fallback);
@@ -1504,7 +1671,7 @@ function copyText(text, okMsg){
 function togglePrintTheme(){
   POSTER_THEME = POSTER_THEME === "dark" ? "print" : "dark";
   document.getElementById("sharePrintMode").textContent = POSTER_THEME === "print" ? "切换深色版（分享）" : "切换打印版（白底）";
-  if(state.data) drawPoster(state.data);
+  if(state.data) drawPoster(state.data, SHARE_MOD);
   shareMsg(POSTER_THEME === "print" ? "已切换为白底省墨打印版" : "已切换为深色分享版");
 }
 function printPoster(){
@@ -1512,30 +1679,36 @@ function printPoster(){
   if(POSTER_THEME !== "print"){
     POSTER_THEME = "print";
     document.getElementById("sharePrintMode").textContent = "切换深色版（分享）";
-    drawPoster(state.data);
+    drawPoster(state.data, SHARE_MOD);
   }
-  var cv = document.getElementById("posterCanvas");
+  var cv = document.getElementById("posterCanvas"), cfg = shareMod();
   var w = window.open("", "_blank");
   if(!w){ shareMsg("浏览器拦截了打印窗口，请允许弹窗后重试，或保存海报图片后直接打印"); return; }
-  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>ETF区间涨跌报告 · 打印长图</title>'
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + cfg.title + ' · 打印长图</title>'
     + '<style>@page{size:auto;margin:8mm}html,body{margin:0;padding:0;background:#fff}img{display:block;width:100%;height:auto}</style>'
-    + '</head><body><img alt="ETF区间涨跌报告" src="' + cv.toDataURL("image/png") + '"></body></html>');
-  w.document.close();
-  w.focus();
+    + '</head><body><img alt="' + cfg.title + '" src="' + cv.toDataURL("image/png") + '"></body></html>');
+  w.document.close(); w.focus();
   setTimeout(function(){ try{ w.print(); }catch(e){} }, 400);
-  shareMsg("已打开打印版长图（白底省墨），可在打印对话框中选择分页或另存为 PDF");
+  shareMsg("已打开「" + cfg.title + "」打印版长图（白底省墨），可分页打印或另存 PDF");
 }
 function bindShare(){
   document.getElementById("shareBtn").addEventListener("click", openShare);
   document.getElementById("shareClose").addEventListener("click", closeShare);
   document.getElementById("shareMask").addEventListener("click", function(e){ if(e.target === this) closeShare(); });
   document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeShare(); });
+  document.querySelectorAll("#shareMods .mod").forEach(function(b){
+    b.addEventListener("click", function(){
+      SHARE_MOD = b.dataset.mod;
+      refreshShare();
+      shareMsg("已切换为「" + shareMod().title + "」，海报、离线报告与文字摘要已同步更新");
+    });
+  });
   document.getElementById("shareSave").addEventListener("click", savePoster);
   document.getElementById("shareOffline").addEventListener("click", saveOffline);
   document.getElementById("sharePrintMode").addEventListener("click", togglePrintTheme);
   document.getElementById("sharePrint").addEventListener("click", printPoster);
   document.getElementById("shareCopyText").addEventListener("click", function(){
-    copyText(shareSummary(state.data || {}), "报告文字摘要已复制，可直接粘贴到微信/抖音等对话中");
+    copyText(shareSummary(state.data || {}, SHARE_MOD), "「" + shareMod().title + "」文字摘要已复制，可直接粘贴到微信/抖音等对话中");
   });
   document.getElementById("shareSystem").addEventListener("click", function(){
     posterBlob().then(function(b){

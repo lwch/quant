@@ -58,6 +58,8 @@ section{margin-top:20px}
 .sec-title{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:700;letter-spacing:.3px}
 .sec-title::before{content:"";width:3px;height:15px;background:var(--gold);border-radius:2px}
 .sec-note{font-size:11px;color:var(--dim);line-height:1.6}
+.rot-link{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border:1px solid rgba(245,185,66,.45);border-radius:5px;background:rgba(245,185,66,.1);color:var(--gold);font-size:11.5px;font-weight:600;text-decoration:none;white-space:nowrap}
+.rot-link:hover{border-color:var(--gold);background:rgba(245,185,66,.2)}
 .panel-hd{font-size:11.5px;color:var(--cyan);font-weight:700;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .panel-sub{font-size:10px;color:var(--dim);font-weight:400;font-family:var(--mono)}
 .toolbar{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:10px}
@@ -821,7 +823,9 @@ function render(d, anchor){
   var st = rot.state || {};
   var stCls = st.cls === "ow" ? "ow" : (st.cls === "uw" ? "uw" : "n");
   html += '<section><div class="sec-hd"><div class="sec-title">轮动研判 · 板块配置排序</div>'
-    + '<div class="sec-note">基于区间收益 / 主力资金 / 风格象限交叉统计的条件化判断，含驱动、风险与失效条件</div></div>';
+    + '<div class="sec-note">基于区间收益 / 主力资金 / 风格象限交叉统计的条件化判断，含驱动、风险与失效条件</div>'
+    + '<a class="rot-link" id="rotPageLink" href="/rotation?period=' + encodeURIComponent(d.period || state.period)
+    + '">单独转发轮动观点 ↗</a></div>';
   if(st.title){
     html += '<div class="rot-state ' + stCls + '"><div class="rs-hd"><div class="rs-title">市场状态判定：'
       + st.title + '</div><div class="v-rating">' + (st.rating || "中性") + '</div></div>'
@@ -1456,14 +1460,15 @@ function offlineHtml(){
   var extraCss = "\n.offline-badge{display:inline-block;margin-bottom:12px;padding:5px 10px;border:1px solid rgba(245,185,66,.45);"
     + "border-radius:6px;background:rgba(245,185,66,.1);color:#f5b942;font-size:11.5px;font-weight:700}"
     + "\n.offline-foot{margin:22px 0 8px;padding-top:12px;border-top:1px solid #1e2b40;color:#62748f;font-size:11px;text-align:center}"
-    + "\n#hTop,#hAll,#chartBtn,#tableBtn,.share-mask{display:none!important}";
+    + "\n#hTop,#hAll,#chartBtn,#tableBtn,#rotPageLink,.share-mask{display:none!important}";
   var title = "ETF区间涨跌报告-" + (PERIOD_TEXT[d.period] || "") + "-" + (d.as_of || "");
   return '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8">'
     + '<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">'
     + '<meta name="theme-color" content="#070b12"><title>' + title + '</title>'
     + '<style>' + css + extraCss + '</style></head><body>' + sprite + hd
     + '<div class="wrap"><div class="offline-badge">离线报告快照 · ' + (PERIOD_TEXT[d.period] || "")
-    + ' · 无需联网或访问内网服务</div>' + doc.getElementById("content").innerHTML
+    + ' · 无需联网或访问内网服务</div>'
+    + doc.getElementById("content").innerHTML.replace(/<a[^>]*id="rotPageLink"[^>]*>[\s\S]*?<\/a>/g, "")
     + '<div class="offline-foot">ETF量化 · 数据截至 ' + (d.as_of || "—") + ' · 生成于 ' + (d.generated_at || "—")
     + ' · 本页面为离线报告，可直接在微信或浏览器中打开查看</div></div></body></html>';
 }

@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#070b12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ETF量化">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<title>ETF量化 · 板块轮动观点</title>
+<style>
+:root{
+  --bg:#070b12; --panel:#0e1522; --panel2:#131c2c; --panel3:#182338;
+  --border:#1e2b40; --border2:#2a3a54;
+  --txt:#e7eef9; --muted:#93a4bd; --dim:#62748f;
+  --up:#ff4d5e; --up-soft:#ff8592; --down:#14c38e; --down-soft:#4ee0b2;
+  --gold:#f5b942; --cyan:#38bdf8;
+  --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font-family:var(--sans);font-size:13px;line-height:1.5;
+  background-image:radial-gradient(circle at 12% 0%,rgba(56,189,248,.06),transparent 42%),
+                   radial-gradient(circle at 88% 2%,rgba(245,185,66,.05),transparent 38%);}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--muted)}
+.wrap{max-width:1480px;margin:0 auto;padding:0 20px 48px}
+/* 顶部固定标题栏（三页统一） */
+header{position:sticky;top:0;z-index:30;background:rgba(7,11,18,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+.hd{max-width:1480px;margin:0 auto;padding:10px 20px;min-height:56px;display:flex;align-items:center;justify-content:space-between;gap:12px 16px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{width:34px;height:34px;border:1px solid rgba(120,155,200,.32);border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,rgba(30,45,68,.8),rgba(14,22,38,.92));box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 0 12px rgba(56,189,248,.06);flex:none}
+.logo svg{width:22px;height:22px;display:block}
+.ico{width:17px;height:17px;flex:none;display:block}
+.brand h1{font-size:16px;font-weight:700;letter-spacing:.5px;margin:0;white-space:nowrap}
+.brand .sub{font-size:11px;color:var(--dim);letter-spacing:1.2px;font-family:var(--mono);margin-top:1px}
+.hd-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hd-pill{display:inline-block;height:28px;line-height:26px;max-width:280px;overflow:hidden;text-overflow:ellipsis;padding:0 10px;border:1px solid var(--border2);border-radius:6px;background:var(--panel);font-size:11px;color:var(--muted);white-space:nowrap;vertical-align:middle}
+.hd-pill b{color:var(--txt);font-family:var(--mono);font-weight:600}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--dim);display:inline-block;margin-right:5px;vertical-align:-1px}
+a.nav{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border:1px solid var(--border2);border-radius:6px;background:var(--panel);color:var(--cyan);font-size:12px;text-decoration:none;white-space:nowrap}
+a.nav:hover{border-color:var(--cyan)}
+a.nav.on{border-color:var(--gold);background:rgba(245,185,66,.12);color:var(--gold)}
+.nav-group{display:flex;align-items:center;gap:8px}
+.hd-tabs{position:sticky;top:56px;z-index:25;background:rgba(7,11,18,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);padding:10px 20px}
+.hd-tabs .tabs{max-width:1480px;margin:0 auto}
+.tabs{display:flex;gap:8px;align-items:center}
+.tab{flex:1;max-width:200px;text-align:center;border:1px solid var(--border2);background:var(--panel);
+  color:var(--muted);border-radius:6px;padding:7px 0;font-size:13px;cursor:pointer;transition:.15s;user-select:none}
+.tab small{display:block;font-size:10px;color:var(--dim);margin-top:2px}
+.tab.on{background:rgba(245,185,66,.12);border-color:var(--gold);color:var(--gold)}
+.tab.on small{color:rgba(245,185,66,.7)}
+.back-link{margin-left:auto;display:inline-flex;align-items:center;gap:5px;height:36px;padding:0 12px;border:1px solid var(--border2);border-radius:6px;background:var(--panel);color:var(--cyan);font-size:12px;text-decoration:none;white-space:nowrap}
+.back-link:hover{border-color:var(--cyan)}
+section{margin-top:20px}
+.sec-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;flex-wrap:wrap;min-height:22px}
+.sec-title{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:700;letter-spacing:.3px}
+.sec-title::before{content:"";width:3px;height:15px;background:var(--gold);border-radius:2px}
+.sec-note{font-size:11px;color:var(--dim);line-height:1.6}
+/* 轮动观点专属布局 */
+.intro-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 16px;margin-top:18px}
+.intro-badge{font-family:var(--mono);font-size:11px;font-weight:700;padding:4px 9px;border-radius:4px;background:rgba(245,185,66,.12);border:1px solid rgba(245,185,66,.35);color:var(--gold)}
+.intro-txt{font-size:12px;color:var(--muted)}
+.intro-txt b{color:var(--txt)}
+.rot-state{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:18px 20px;position:relative;overflow:hidden}
+.rot-state::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:var(--gold)}
+.rot-state.ow::before{background:var(--up)} .rot-state.uw::before{background:var(--down)}
+.rot-state .rs-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.rot-state .rs-title{font-size:17px;font-weight:700}
+.rot-state .rs-body{font-size:13px;color:#c8d4e6;line-height:2}
+.rot-state .rs-body b{color:var(--txt)}
+.rot-state .rs-watch{margin-top:12px;padding:10px 12px;border-radius:6px;background:var(--panel2);border-left:2px solid var(--down);font-size:12px;color:var(--muted);line-height:1.9}
+.rot-state .rs-watch b{color:var(--down-soft)}
+.v-rating{font-family:var(--mono);font-size:11px;font-weight:800;padding:4px 10px;border-radius:4px}
+.rot-state.ow .v-rating,.view.ow .v-rating{color:var(--up);background:rgba(255,77,94,.12);border:1px solid rgba(255,77,94,.35)}
+.rot-state.n .v-rating,.view.n .v-rating{color:var(--gold);background:rgba(245,185,66,.12);border:1px solid rgba(245,185,66,.35)}
+.rot-state.uw .v-rating,.view.uw .v-rating{color:var(--down);background:rgba(20,195,142,.12);border:1px solid rgba(20,195,142,.35)}
+.views{display:grid;grid-template-columns:1fr;gap:12px}
+.view{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:16px 20px;position:relative;overflow:hidden}
+.view::before{content:"";position:absolute;top:0;left:0;right:0;height:3px}
+.view.ow::before{background:var(--up)} .view.n::before{background:var(--gold)} .view.uw::before{background:var(--down)}
+.v-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.v-title{font-size:15px;font-weight:700}
+.v-body{font-size:12.5px;color:#c8d4e6;line-height:2}
+.v-body b{color:var(--txt)}
+.v-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.tag{font-size:10.5px;padding:3px 8px;border-radius:3px;background:var(--panel3);border:1px solid var(--border2);color:var(--muted);font-family:var(--mono)}
+.tag.drv{color:var(--up);background:rgba(255,77,94,.09);border-color:rgba(255,77,94,.3)}
+.tag.rsk{color:var(--down);background:rgba(20,195,142,.09);border-color:rgba(20,195,142,.3)}
+.v-trig{margin-top:12px;padding:10px 12px;border-left:2px solid var(--gold);background:var(--panel2);font-size:11.5px;color:var(--muted);line-height:1.9;border-radius:0 5px 5px 0}
+.v-trig b{color:var(--gold)}
+.prose-card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:15px 18px;font-size:12.5px;color:#c8d4e6;line-height:2}
+.prose-card b{color:var(--txt)}
+.foot-list{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:14px 18px;display:flex;flex-direction:column;gap:10px}
+.foot-item{font-size:12px;color:var(--muted);line-height:1.9;padding-left:12px;border-left:2px solid var(--border2)}
+.foot-item b{color:var(--txt)}
+.page-note{margin-top:22px;padding-top:12px;border-top:1px solid var(--border);color:var(--dim);font-size:11px;text-align:center}
+.mini-table{width:100%;border-collapse:collapse;font-size:12px}
+.mini-table th{text-align:left;color:var(--dim);font-weight:600;padding:7px 10px;border-bottom:1px solid var(--border2);font-size:11px}
+.mini-table td{padding:8px 10px;border-bottom:1px solid var(--border)}
+.mini-table tr:last-child td{border-bottom:none}
+.mini-table .r{text-align:right}
+/* 分享弹窗与海报 */
+.share-btn{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border:1px solid var(--gold);border-radius:6px;background:rgba(245,185,66,.12);color:var(--gold);font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:.15s;font-family:var(--sans)}
+.share-btn:hover{background:rgba(245,185,66,.22)}
+.share-btn svg{width:16px;height:16px;flex:none}
+.share-mask{position:fixed;inset:0;z-index:60;background:rgba(3,6,12,.78);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px}
+.share-mask[hidden]{display:none}
+.share-modal{width:min(880px,100%);max-height:92vh;overflow:auto;background:var(--panel);border:1px solid var(--border2);border-radius:12px}
+.share-hd{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border);font-size:14px;font-weight:700;color:var(--gold)}
+.share-x{border:none;background:transparent;color:var(--muted);font-size:18px;cursor:pointer;line-height:1;padding:2px 6px}
+.share-body{display:grid;grid-template-columns:minmax(0,290px) minmax(0,1fr);gap:18px;padding:16px}
+.share-poster{width:100%;height:auto;border-radius:8px;border:1px solid var(--border);display:block}
+.share-side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.share-row{display:flex;gap:8px;flex-wrap:wrap}
+.share-plat{flex:1;min-width:130px;display:flex;align-items:center;justify-content:center;gap:6px;height:38px;border:1px solid var(--border2);border-radius:7px;background:var(--panel2);color:var(--txt);font-size:12.5px;font-weight:600;cursor:pointer;font-family:var(--sans)}
+.share-plat:hover{border-color:var(--gold);color:var(--gold)}
+.share-plat.wx{border-color:rgba(20,195,142,.45);color:#4ee0b2}
+.share-plat.dy{border-color:rgba(255,77,94,.45);color:#ff8592}
+.share-tip{font-size:11px;color:var(--muted);line-height:1.75;background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:9px 12px}
+.share-tip b{color:var(--gold)}
+.share-msg{font-size:11.5px;color:var(--gold);min-height:18px}
+.btn{height:34px;padding:0 12px;border:1px solid var(--border2);border-radius:6px;background:var(--panel2);color:var(--txt);font-size:12px;cursor:pointer;font-family:var(--sans)}
+.btn:hover{border-color:var(--cyan);color:var(--cyan)}
+.offline-badge{display:inline-block;margin-bottom:12px;padding:5px 10px;border:1px solid rgba(245,185,66,.45);border-radius:6px;background:rgba(245,185,66,.1);color:var(--gold);font-size:11.5px;font-weight:700}
+.offline-foot{margin:22px 0 8px;padding-top:12px;border-top:1px solid var(--border);color:var(--dim);font-size:11px;text-align:center}
+@media(max-width:760px){
+  .hd-pill.hide-sm,.brand .sub{display:none}
+  .nav-group{gap:5px}
+  a.nav{height:26px;padding:0 8px;font-size:11px}
+  .tabs{flex-wrap:wrap}
+  .tab{max-width:none;flex:1 1 90px}
+  .back-link{margin-left:0}
+  .share-btn{padding:0 9px;font-size:11.5px;height:34px}
+}
+@media(max-width:680px){
+  .share-body{grid-template-columns:1fr}
+  .share-poster{max-width:320px;margin:0 auto}
+  .share-plat{min-width:100px}
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+<!-- Icons8 Flat Color Icons (MIT License, https://icons8.com/icons/set/flat-color) -->
+<symbol id="ic-kline" viewBox="0 0 48 48">
+  <path fill="#546E7A" d="M38 4h2v20h-2zM15 7h2v17h-2zM8 27h2v17H8zm20-8h2v22h-2z"/>
+  <path fill="#4CAF50" d="M36 7h6c1.1 0 2 .9 2 2v10c0 1.1-.9 2-2 2h-6c-1.1 0-2-.9-2-2V9c0-1.1.9-2 2-2m-23 3h6c1.1 0 2 .9 2 2v7c0 1.1-.9 2-2 2h-6c-1.1 0-2-.9-2-2v-7c0-1.1.9-2 2-2"/>
+  <path fill="#F44336" d="M6 30h6c1.1 0 2 .9 2 2v7c0 1.1-.9 2-2 2H6c-1.1 0-2-.9-2-2v-7c0-1.1.9-2 2-2m20-8h6c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2h-6c-1.1 0-2-.9-2-2V24c0-1.1.9-2 2-2"/>
+</symbol>
+<symbol id="ic-radar" viewBox="0 0 48 48">
+  <path fill="#CFD8DC" d="M38.4 13L24.1 6.4L4.6 12.1l8.8 13.2l-2.2 15.1h22.7l6.6-13.3zm-6.3 24.5H14.7l1.8-12.9l-7.1-10.7l14.5-4.3L35.6 15l1.8 11.7z"/>
+  <g fill="#00BCD4"><circle cx="24" cy="8" r="4"/><circle cx="37" cy="14" r="4"/><circle cx="39" cy="27" r="4"/><circle cx="7" cy="13" r="4"/><circle cx="13" cy="39" r="4"/><circle cx="15" cy="25" r="4"/><circle cx="33" cy="39" r="4"/></g>
+</symbol>
+<symbol id="ic-report" viewBox="0 0 48 48">
+  <path fill="#00BCD4" d="M37 18h6v24h-6zm-8 8h6v16h-6zm-8-4h6v20h-6zm-8 10h6v10h-6zm-8-4h6v14H5z"/>
+  <g fill="#3F51B5"><circle cx="8" cy="16" r="3"/><circle cx="16" cy="18" r="3"/><circle cx="24" cy="11" r="3"/><circle cx="32" cy="13" r="3"/><circle cx="40" cy="9" r="3"/><path d="m39.1 7.2l-7.3 3.7l-8.3-2.1l-8 7l-7-1.7l-1 3.8l9 2.3l8-7l7.7 1.9l8.7-4.3z"/></g>
+</symbol>
+</svg>
+<header>
+  <div class="hd">
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 24 24"><use href="#ic-report"/></svg></div>
+      <div><h1>ETF 板块轮动观点</h1><div class="sub">SECTOR ROTATION VIEW · 独立转发页</div></div>
+    </div>
+    <div class="hd-right">
+      <span class="hd-pill"><i class="dot"></i>数据截至 <b id="asOf">—</b></span>
+      <span class="hd-pill hide-sm">生成 <b id="genAt">—</b></span>
+      <div class="nav-group">
+        <a class="nav" href="/"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-kline"/></svg>回测系统</a>
+        <a class="nav" href="/bull"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-radar"/></svg>牛市雷达</a>
+        <a class="nav on" href="/report"><svg class="ico" viewBox="0 0 24 24"><use href="#ic-report"/></svg>区间报告</a>
+      </div>
+    </div>
+  </div>
+</header>
+<div class="hd-tabs">
+  <div class="tabs">
+    <div class="tab" data-period="daily">日报<small>近 1 个交易日</small></div>
+    <div class="tab" data-period="weekly">周报<small>近 5 个交易日</small></div>
+    <div class="tab" data-period="monthly">月报<small>近 20 个交易日</small></div>
+    <a class="back-link" id="backReport" href="/report">查看完整报告 ↗</a>
+    <button class="share-btn" id="shareBtn" title="生成轮动观点分享海报，分享到微信、抖音等">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3" fill="#f5b942"/><circle cx="6" cy="12" r="3" fill="#38bdf8"/><circle cx="18" cy="19" r="3" fill="#14c38e"/><path d="M8.6 10.6l6.8-4.2M8.6 13.4l6.8 4.2" stroke="#93a4bd" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>分享
+    </button>
+  </div>
+</div>
+
+<div class="wrap">
+  <div id="status">加载中…</div>
+  <div id="content" style="display:none"></div>
+</div>
+
+<div class="share-mask" id="shareMask" hidden>
+  <div class="share-modal" role="dialog" aria-label="分享板块轮动观点">
+    <div class="share-hd"><span id="shareTitle">分享板块轮动观点</span><button class="share-x" id="shareClose" aria-label="关闭">✕</button></div>
+    <div class="share-body">
+      <canvas class="share-poster" id="posterCanvas" width="1500" height="8000"></canvas>
+      <div class="share-side">
+        <div class="share-row">
+          <button class="share-plat wx" id="shareWechat">微信分享</button>
+          <button class="share-plat dy" id="shareDouyin">分享到抖音</button>
+          <button class="share-plat" id="shareSystem">系统分享</button>
+        </div>
+        <div class="share-row">
+          <button class="btn" id="shareSave" style="flex:1;height:34px">保存海报图片</button>
+          <button class="btn" id="shareOffline" style="flex:1;height:34px">下载离线观点</button>
+          <button class="btn" id="shareCopyText" style="flex:1;height:34px">复制文字摘要</button>
+        </div>
+        <div class="share-row">
+          <button class="btn" id="sharePrintMode" style="flex:1;height:34px">切换打印版（白底）</button>
+          <button class="btn" id="sharePrint" style="flex:1;height:34px">打印长图</button>
+        </div>
+        <div class="share-msg" id="shareMsg"></div>
+        <div class="share-tip" id="shareGuide"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+var PERIOD_TEXT = {daily:"日报", weekly:"周报", monthly:"月报"};
+var state = {period:"daily", data:null};
+var CACHE = {}, POSTER_THEME = "dark";
+
+function sgn(v,d){ return (v>0?"+":"") + Number(v).toFixed(d===undefined?2:d); }
+function pctT(v){ return v==null?"—":sgn(v*100)+"%"; }
+function yiT(v){ return v==null?"—":sgn(v,1)+"亿"; }
+function cls(v){ return v>0?"up":(v<0?"down":"flat"); }
+
+function load(period){
+  state.period = period || "daily";
+  document.querySelectorAll(".tab").forEach(function(t){
+    t.classList.toggle("on", t.dataset.period === state.period);
+  });
+  document.getElementById("backReport").href = "/report?period=" + encodeURIComponent(state.period);
+  try { history.replaceState(null, "", "/rotation?period=" + encodeURIComponent(state.period)); } catch(e){}
+  var done = function(d){
+    state.data = d;
+    render(d);
+    document.getElementById("status").style.display = "none";
+    document.getElementById("content").style.display = "";
+    document.getElementById("asOf").textContent = d.as_of || "—";
+    document.getElementById("genAt").textContent = (d.generated_at || "—").replace(/^\d{4}-/, "");
+  };
+  if(CACHE[state.period]){ done(CACHE[state.period]); return; }
+  document.getElementById("status").textContent = "加载中…";
+  fetch("/api/report?period=" + encodeURIComponent(state.period))
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      if(!j || !j.success) throw new Error((j && j.error) || "报告加载失败");
+      CACHE[state.period] = j.data; done(j.data);
+    })
+    .catch(function(e){
+      document.getElementById("status").textContent = "加载失败：" + (e.message || e);
+    });
+}
+
+function render(d){
+  var rot = d.rotation || {}, st = rot.state || {}, views = rot.views || [];
+  var stCls = st.cls === "ow" ? "ow" : (st.cls === "uw" ? "uw" : "n");
+  var k = d.kpi || {}, meta = rot.meta || {};
+  var html = '<div class="intro-bar">'
+    + '<span class="intro-badge">' + (PERIOD_TEXT[d.period] || "") + ' · ' + (d.days_text || "") + '</span>'
+    + '<span class="intro-txt">市场状态 <b>' + (st.title || "—") + '</b> · 评级 <b>' + (st.rating || "中性")
+    + '</b> · 共 <b>' + views.length + '</b> 条板块配置观点 · 口径 ' + (meta.flow_scope || "主力资金") + '</span>'
+    + '</div>';
+
+  html += '<section><div class="sec-hd"><div class="sec-title">市场状态判定</div>'
+    + '<div class="sec-note">区间收益 / 广度 / 资金 / 年线位置交叉评估</div></div>';
+  if(st.title){
+    html += '<div class="rot-state ' + stCls + '"><div class="rs-hd"><div class="rs-title">'
+      + st.title + '</div><div class="v-rating">' + (st.rating || "中性") + '</div></div>'
+      + '<div class="rs-body">' + (st.body || "") + '</div>'
+      + (st.watch ? '<div class="rs-watch"><b>结构风险点：</b>' + st.watch + '</div>' : '')
+      + '</div>';
+  } else {
+    html += '<div class="prose-card">暂无状态判定</div>';
+  }
+  html += '</section>';
+
+  html += '<section><div class="sec-hd"><div class="sec-title">板块配置排序与观点</div>'
+    + '<div class="sec-note">每条含驱动逻辑、风险约束与升降级 / 失效条件</div></div><div class="views">';
+  views.forEach(function(v){
+    html += '<div class="view ' + (v.cls || "n") + '"><div class="v-hd"><div class="v-title">'
+      + (v.title || "") + '</div><div class="v-rating">' + (v.rating || "") + '</div></div>'
+      + '<div class="v-body">' + (v.body || "") + '</div>';
+    if(v.tags && v.tags.length){
+      html += '<div class="v-tags">' + v.tags.map(function(t){
+        return '<span class="tag ' + (t.kind || "") + '">' + t.text + '</span>';
+      }).join("") + '</div>';
+    }
+    if(v.trigger){ html += '<div class="v-trig">' + v.trigger + '</div>'; }
+    html += '</div>';
+  });
+  if(!views.length) html += '<div class="prose-card">暂无板块观点</div>';
+  html += '</div></section>';
+
+  if(rot.style_check){
+    html += '<section><div class="sec-hd"><div class="sec-title">风格象限校验</div>'
+      + '<div class="sec-note">国证四风格当期与中期 120 日强弱对照</div></div>'
+      + '<div class="prose-card">' + rot.style_check + '</div></section>';
+  }
+
+  var gs = d.groups || [];
+  if(gs.length){
+    var sorted = gs.slice().sort(function(a,b){ return (b.mean==null?-9:b.mean) - (a.mean==null?-9:a.mean); });
+    html += '<section><div class="sec-hd"><div class="sec-title">板块表现速览</div>'
+      + '<div class="sec-note">按区间涨跌均值排序 · 观点依据</div></div>'
+      + '<div class="prose-card" style="padding:6px 12px"><table class="mini-table"><thead><tr>'
+      + '<th>板块</th><th class="r">涨跌均值</th><th class="r">涨 / 跌</th><th class="r">主力净流入</th>'
+      + '</tr></thead><tbody>';
+    sorted.forEach(function(g){
+      html += '<tr><td>' + g.group + '</td><td class="r num ' + cls(g.mean) + '">' + pctT(g.mean)
+        + '</td><td class="r num">' + g.up + ' / ' + g.down + '</td><td class="r num '
+        + cls(g.flow_main_yi) + '">' + yiT(g.flow_main_yi) + '</td></tr>';
+    });
+    html += '</tbody></table></div></section>';
+  }
+
+  var foot = rot.foot || [];
+  if(foot.length){
+    html += '<section><div class="sec-hd"><div class="sec-title">口径说明、风险与整体失效条件</div></div>'
+      + '<div class="foot-list">' + foot.map(function(f){
+        return '<div class="foot-item">' + f + '</div>';
+      }).join("") + '</div></section>';
+  }
+  html += '<div class="page-note">本页为板块轮动观点独立快照，可通过「分享」生成图片、离线 HTML 或文字摘要转发；'
+    + '内容不含内网访问地址，接收方无需连接本服务。</div>';
+  document.getElementById("content").innerHTML = html;
+}
+
+/* ---------- 分享：轮动观点专属海报 + 离线 HTML + 文字摘要（纯内容，无链接） ---------- */
+function posterPlain(s){
+  return String(s || "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ").replace(/&gt;/g, ">").replace(/&lt;/g, "<")
+    .replace(/&amp;/g, "&").replace(/&quot;/g, "\"").replace(/&#39;/g, "'")
+    .replace(/\s+\n/g, "\n").replace(/\n{2,}/g, "\n").trim();
+}
+function posterWrap(ctx, text, maxW, font, maxLines){
+  var raw = posterPlain(text), out = [], paras = raw.split("\n");
+  ctx.font = font;
+  paras.forEach(function(p){
+    var line = "";
+    for(var i = 0; i < p.length; i++){
+      var next = line + p[i];
+      if(ctx.measureText(next).width > maxW && line){
+        out.push(line); line = p[i];
+      } else line = next;
+    }
+    if(line) out.push(line);
+  });
+  if(maxLines && out.length > maxLines){
+    out = out.slice(0, maxLines);
+    var last = out[maxLines - 1];
+    while(ctx.measureText(last + "…").width > maxW && last.length > 4) last = last.slice(0, -1);
+    out[maxLines - 1] = last + "…";
+  }
+  return out;
+}
+function posterFit(ctx, text, maxW, font){
+  var t = posterPlain(text);
+  ctx.font = font;
+  if(ctx.measureText(t).width <= maxW) return t;
+  while(ctx.measureText(t + "…").width > maxW && t.length > 3) t = t.slice(0, -1);
+  return t + "…";
+}
+function posterPalette(){
+  return POSTER_THEME === "print"
+    ? {bg:"#ffffff", panel:"#ffffff", panel2:"#f1f5f9", line:"#cbd5e1", txt:"#0f172a",
+       muted:"#475569", dim:"#64748b", gold:"#b45309", goldBg:"#fef3c7", goldLine:"#f59e0b",
+       cyan:"#0369a1", up:"#dc2626", down:"#15803d"}
+    : {bg:"#070b12", panel:"#0e1522", panel2:"#111b2b", line:"#1e2b40", txt:"#e7eef9",
+       muted:"#93a4bd", dim:"#62748f", gold:"#f5b942", goldBg:"rgba(245,185,66,.14)", goldLine:"rgba(245,185,66,.45)",
+       cyan:"#38bdf8", up:"#ff4d5e", down:"#14c38e"};
+}
+function roundRect(ctx, x, y, w, h, r){
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+}
+
+function drawPoster(d){
+  var cv = document.getElementById("posterCanvas"), scale = 2, W = 750;
+  var logicalH = 6000;
+  cv.width = Math.round(W * scale); cv.height = Math.round(logicalH * scale);
+  var ctx = cv.getContext("2d");
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  var H = logicalH, P = posterPalette();
+  var S = '-apple-system,"PingFang SC","Microsoft YaHei",sans-serif', M = 'Menlo,Consolas,monospace';
+  var col = function(v){ return v == null ? P.muted : (v > 0 ? P.up : (v < 0 ? P.down : P.muted)); };
+  var box = function(x, y, w, h, bg){
+    roundRect(ctx, x, y, w, h, 7); ctx.fillStyle = bg || P.panel; ctx.fill();
+    ctx.strokeStyle = P.line; ctx.lineWidth = 1; ctx.stroke();
+  };
+  var sec = function(y, title, note){
+    ctx.fillStyle = P.gold; ctx.fillRect(44, y - 16, 4, 18);
+    ctx.fillStyle = P.txt; ctx.font = "700 19px " + S; ctx.fillText(title, 58, y);
+    if(note){
+      ctx.font = "12px " + S; ctx.textAlign = "right"; ctx.fillStyle = P.dim;
+      ctx.fillText(posterFit(ctx, note, 320, "12px " + S), W - 44, y); ctx.textAlign = "left";
+    }
+    return y + 20;
+  };
+  ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H);
+  if(POSTER_THEME !== "print"){
+    var g1 = ctx.createRadialGradient(110, 50, 10, 110, 50, 420);
+    g1.addColorStop(0, "rgba(56,189,248,.16)"); g1.addColorStop(1, "rgba(56,189,248,0)");
+    ctx.fillStyle = g1; ctx.fillRect(0, 0, W, H);
+    var g2 = ctx.createRadialGradient(660, 110, 10, 660, 110, 390);
+    g2.addColorStop(0, "rgba(245,185,66,.14)"); g2.addColorStop(1, "rgba(245,185,66,0)");
+    ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
+  }
+
+  var rot = d.rotation || {}, st = rot.state || {}, views = rot.views || [];
+  ctx.fillStyle = P.gold; ctx.fillRect(44, 48, 5, 48);
+  ctx.fillStyle = P.txt; ctx.font = "700 34px " + S; ctx.fillText("ETF 板块轮动观点", 64, 84);
+  var badge = (PERIOD_TEXT[d.period] || "") + " · " + (d.days_text || "");
+  ctx.font = "600 17px " + S;
+  var bw = ctx.measureText(badge).width + 30;
+  roundRect(ctx, 44, 116, bw, 34, 6); ctx.fillStyle = P.goldBg; ctx.fill();
+  ctx.strokeStyle = P.goldLine; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = P.gold; ctx.fillText(badge, 59, 139);
+  ctx.fillStyle = P.muted; ctx.font = "15px " + M; ctx.textAlign = "right";
+  ctx.fillText("截至 " + (d.as_of || "—"), W - 44, 139); ctx.textAlign = "left";
+  var y = 180;
+
+  // 市场状态判定
+  y = sec(y, "市场状态判定", st.rating || "中性");
+  var stBody = posterWrap(ctx, st.body || "", W - 132, "14px " + S, 6);
+  var stWatch = st.watch ? posterWrap(ctx, "结构风险点：" + st.watch, W - 132, "13px " + S, 4) : [];
+  var stH = 44 + stBody.length * 23 + (stWatch.length ? 14 + stWatch.length * 21 : 0) + 14;
+  box(44, y, W - 88, stH, P.panel2);
+  ctx.fillStyle = st.cls === "ow" ? P.up : (st.cls === "uw" ? P.down : P.gold);
+  ctx.font = "700 17px " + S;
+  ctx.fillText(posterFit(ctx, st.title || "", W - 132, "700 17px " + S), 62, y + 28);
+  stBody.forEach(function(ln, i){
+    ctx.fillStyle = P.txt; ctx.font = "14px " + S; ctx.fillText(ln, 62, y + 56 + i * 23);
+  });
+  if(stWatch.length){
+    var wy = y + 56 + stBody.length * 23 + 6;
+    stWatch.forEach(function(ln, i){
+      ctx.fillStyle = i === 0 ? P.down : P.muted; ctx.font = "13px " + S;
+      ctx.fillText(ln, 62, wy + i * 21);
+    });
+  }
+  y += stH + 24;
+
+  // 板块配置观点（全文）
+  y = sec(y, "板块配置排序与观点", views.length + " 条");
+  views.forEach(function(v, idx){
+    var bodyLines = posterWrap(ctx, v.body || "", W - 132, "13.5px " + S, 14);
+    var trigLines = v.trigger ? posterWrap(ctx, v.trigger, W - 132, "12.5px " + S, 5) : [];
+    var tags = (v.tags || []).map(function(t){ return t.text; });
+    var tagLines = [], cur = "";
+    ctx.font = "11.5px " + S;
+    tags.forEach(function(t){
+      var next = cur ? cur + "   ·   " + t : t;
+      if(ctx.measureText(next).width > W - 132 && cur){ tagLines.push(cur); cur = t; }
+      else cur = next;
+    });
+    if(cur) tagLines.push(cur);
+    tagLines = tagLines.slice(0, 3);
+    var ch = 62 + bodyLines.length * 21 + (tagLines.length ? tagLines.length * 20 + 8 : 0)
+      + (trigLines.length ? trigLines.length * 19 + 18 : 0) + 14;
+    box(44, y, W - 88, ch);
+    var bar = v.cls === "ow" ? P.up : (v.cls === "uw" ? P.down : P.gold);
+    ctx.fillStyle = bar; ctx.fillRect(44, y, 4, ch);
+    ctx.fillStyle = P.txt; ctx.font = "700 16px " + S;
+    ctx.fillText(posterFit(ctx, (idx + 1) + ". " + (v.title || ""), W - 220, "700 16px " + S), 62, y + 28);
+    ctx.font = "700 12px " + M; ctx.textAlign = "right"; ctx.fillStyle = bar;
+    ctx.fillText(posterFit(ctx, v.rating || "", 110, "700 12px " + M), W - 62, y + 28); ctx.textAlign = "left";
+    var by = y + 56;
+    bodyLines.forEach(function(ln, i){
+      ctx.fillStyle = P.txt; ctx.font = "13.5px " + S; ctx.fillText(ln, 62, by + i * 21);
+    });
+    by += bodyLines.length * 21 + 4;
+    if(tagLines.length){
+      tagLines.forEach(function(ln, i){
+        ctx.fillStyle = P.gold; ctx.font = "11.5px " + S; ctx.fillText(ln, 62, by + i * 20);
+      });
+      by += tagLines.length * 20 + 4;
+    }
+    if(trigLines.length){
+      ctx.fillStyle = P.muted; ctx.fillRect(62, by - 11, 2, trigLines.length * 19 + 6);
+      trigLines.forEach(function(ln, i){
+        ctx.fillStyle = P.muted; ctx.font = "12.5px " + S; ctx.fillText(ln, 72, by + i * 19 + 2);
+      });
+    }
+    y += ch + 12;
+  });
+  y += 12;
+
+  // 风格象限校验
+  if(rot.style_check){
+    var sc = posterWrap(ctx, rot.style_check, W - 132, "13px " + S, 8);
+    y = sec(y, "风格象限校验", "国证四风格 · 当期与中期");
+    var sh = 26 + sc.length * 21;
+    box(44, y, W - 88, sh, P.panel2);
+    sc.forEach(function(ln, i){
+      ctx.fillStyle = P.txt; ctx.font = "13px " + S; ctx.fillText(ln, 62, y + 24 + i * 21);
+    });
+    y += sh + 22;
+  }
+
+  // 板块表现速览
+  var gs = (d.groups || []).slice().sort(function(a,b){ return (b.mean==null?-9:b.mean) - (a.mean==null?-9:a.mean); });
+  if(gs.length){
+    y = sec(y, "板块表现速览", "按区间涨跌均值排序");
+    gs.forEach(function(g, i){
+      var yy = y + i * 28;
+      box(44, yy, W - 88, 24);
+      ctx.fillStyle = P.txt; ctx.font = "13px " + S; ctx.fillText(g.group, 60, yy + 17);
+      ctx.fillStyle = P.dim; ctx.font = "11.5px " + S; ctx.fillText(g.up + "涨/" + g.down + "跌", 150, yy + 17);
+      ctx.fillStyle = col(g.mean); ctx.font = "700 13px " + M; ctx.textAlign = "right";
+      ctx.fillText(pctT(g.mean), W - 190, yy + 17);
+      ctx.fillStyle = col(g.flow_main_yi); ctx.font = "12.5px " + M;
+      ctx.fillText(yiT(g.flow_main_yi), W - 60, yy + 17); ctx.textAlign = "left";
+    });
+    y += gs.length * 28 + 22;
+  }
+
+  // 口径说明、风险与失效条件
+  var foot = rot.foot || [];
+  if(foot.length){
+    y = sec(y, "口径说明 · 风险与失效条件", "");
+    foot.forEach(function(f){
+      var lines = posterWrap(ctx, f, W - 132, "12.5px " + S, 7);
+      var fh = 20 + lines.length * 20;
+      box(44, y, W - 88, fh, P.panel2);
+      lines.forEach(function(ln, i){
+        ctx.fillStyle = i === 0 ? P.gold : P.muted; ctx.font = "12.5px " + S;
+        ctx.fillText(ln, 62, y + 22 + i * 20);
+      });
+      y += fh + 10;
+    });
+    y += 12;
+  }
+
+  // 落款
+  var qy = y + 6;
+  roundRect(ctx, 44, qy, W - 88, 124, 10); ctx.fillStyle = P.panel2; ctx.fill();
+  ctx.strokeStyle = P.line; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = P.gold; ctx.fillRect(66, qy + 20, 4, 24);
+  ctx.fillStyle = P.txt; ctx.font = "700 19px " + S;
+  ctx.fillText("ETF量化 · 板块轮动观点" + (POSTER_THEME === "print" ? "（打印版）" : ""), 82, qy + 40);
+  ctx.fillStyle = P.muted; ctx.font = "14px " + S;
+  ctx.fillText("市场状态 · 配置排序 · 风格校验 · 风险与失效条件", 66, qy + 74);
+  ctx.fillStyle = P.dim; ctx.font = "13px " + M;
+  ctx.fillText("数据截至 " + (d.as_of || "—"), 66, qy + 100);
+  ctx.fillStyle = P.cyan; ctx.font = "13px " + S; ctx.textAlign = "right";
+  ctx.fillText("离线图片 · 无需联网即可查看", W - 66, qy + 100); ctx.textAlign = "left";
+
+  var finalLogical = Math.ceil(qy + 140);
+  var finalPx = Math.round(finalLogical * scale);
+  if(finalPx < cv.height){
+    var tmp = document.createElement("canvas");
+    tmp.width = cv.width; tmp.height = finalPx;
+    tmp.getContext("2d").drawImage(cv, 0, 0, cv.width, finalPx, 0, 0, cv.width, finalPx);
+    cv.height = finalPx;
+    ctx = cv.getContext("2d");
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.drawImage(tmp, 0, 0, tmp.width, tmp.height, 0, 0, W, finalLogical);
+  }
+}
+function shareSummary(d){
+  var rot = d.rotation || {}, st = rot.state || {}, views = rot.views || [];
+  var lines = ["【ETF板块轮动观点 · " + (PERIOD_TEXT[d.period] || "") + "】" + (d.as_of || "")];
+  lines.push("市场状态：" + posterPlain(st.title || "—") + "（" + (st.rating || "中性") + "）");
+  views.forEach(function(v, i){
+    lines.push((i + 1) + ". " + posterPlain(v.rating || "") + " " + posterPlain(v.title || ""));
+    var drv = (v.tags || []).filter(function(t){ return t.kind === "drv"; }).slice(0, 3).map(function(t){ return t.text; });
+    if(drv.length) lines.push("   驱动：" + drv.join(" / "));
+  });
+  if(st.watch) lines.push("结构风险：" + posterPlain(st.watch));
+  if(rot.foot && rot.foot.length) lines.push("失效条件：" + posterPlain(rot.foot[rot.foot.length - 1]));
+  return lines.join("\n");
+}
+function shareMsg(t){ document.getElementById("shareMsg").textContent = t || ""; }
+function shareGuide(){
+  document.getElementById("shareGuide").innerHTML =
+    "<b>纯内容分享</b>：海报、离线观点与文字摘要均不含任何访问链接，对方无需连接你的内网服务。<br>"
+    + "<b>微信</b>：手机端点「微信分享」或系统分享发送海报；电脑端保存图片 / 下载离线观点后在微信发送图片或文件，也可粘贴文字摘要。<br>"
+    + "<b>抖音</b>：点「分享到抖音」保存竖版海报，在抖音发布图文时选用；手机端支持系统分享时可直接选抖音。<br>"
+    + "<b>打印</b>：「切换打印版」为白底省墨样式，「打印长图」可调起打印或另存 PDF。";
+}
+function refreshShare(){
+  if(!state.data) return;
+  document.getElementById("shareTitle").textContent = "分享板块轮动观点 · "
+    + (PERIOD_TEXT[state.period] || "") + "（截至 " + (state.data.as_of || "—") + "）";
+  drawPoster(state.data); shareGuide(); shareMsg("");
+}
+function openShare(){
+  if(!state.data){ shareMsg("观点尚未加载完成，请稍候"); return; }
+  document.getElementById("shareMask").hidden = false; refreshShare();
+}
+function closeShare(){ document.getElementById("shareMask").hidden = true; }
+function posterBlob(){
+  return new Promise(function(resolve){ document.getElementById("posterCanvas").toBlob(function(b){ resolve(b); }, "image/png"); });
+}
+function downloadBlob(blob, name){
+  var u = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(u); }, 3000);
+}
+function savePoster(){
+  var cv = document.getElementById("posterCanvas"), d = state.data || {};
+  var name = "ETF板块轮动观点-" + (PERIOD_TEXT[d.period] || "") + "-" + (d.as_of || "") + ".png";
+  if(cv.toBlob){ cv.toBlob(function(blob){ if(blob) downloadBlob(blob, name); }, "image/png"); }
+  else { var a = document.createElement("a"); a.href = cv.toDataURL("image/png"); a.download = name; a.click(); }
+  shareMsg("轮动观点海报已保存；手机浏览器可长按左侧海报图片保存。");
+}
+function offlineHtml(){
+  var d = state.data || {}, doc = document;
+  var css = doc.querySelector("style").textContent;
+  var sprite = doc.querySelector("body > svg") ? doc.querySelector("body > svg").outerHTML : "";
+  var hd = doc.querySelector("header").outerHTML
+    .replace('<b id="asOf">—</b>', '<b>' + (d.as_of || "—") + '</b>')
+    .replace('<b id="genAt">—</b>', '<b>' + (d.generated_at || "").replace(/^\d{4}-/, "") + '</b>')
+    .replace(/<a class="nav[^"]*"[\s\S]*?<\/a>/g, "");
+  var extraCss = "\n#backReport,.share-mask{display:none!important}"
+    + "\n.offline-foot{margin:22px 0 8px;padding-top:12px;border-top:1px solid #1e2b40;color:#62748f;font-size:11px;text-align:center}";
+  var title = "ETF板块轮动观点-" + (PERIOD_TEXT[d.period] || "") + "-" + (d.as_of || "");
+  return '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8">'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">'
+    + '<meta name="theme-color" content="#070b12"><title>' + title + '</title>'
+    + '<style>' + css + extraCss + '</style></head><body>' + sprite + hd
+    + '<div class="wrap"><div class="offline-badge">离线观点快照 · ' + (PERIOD_TEXT[d.period] || "")
+    + ' · 无需联网或访问内网服务</div>' + doc.getElementById("content").innerHTML
+    + '<div class="offline-foot">ETF量化 · 数据截至 ' + (d.as_of || "—") + ' · 生成于 ' + (d.generated_at || "—")
+    + ' · 本页面为离线观点，可直接在微信或浏览器中打开查看</div></div></body></html>';
+}
+function saveOffline(){
+  var d = state.data || {};
+  var name = "ETF板块轮动观点-" + (PERIOD_TEXT[d.period] || "") + "-" + (d.as_of || "") + ".html";
+  downloadBlob(new Blob(["\ufeff" + offlineHtml()], {type: "text/html;charset=utf-8"}), name);
+  shareMsg("离线观点已下载：把该 HTML 文件发给微信好友，对方点开即可查看完整轮动观点，无需访问内网服务。");
+}
+function nativeShare(blob){
+  if(!navigator.share) return Promise.resolve(false);
+  var d = state.data || {}, title = "ETF板块轮动观点 · " + (PERIOD_TEXT[d.period] || ""), text = shareSummary(d);
+  if(blob && navigator.canShare){
+    try{
+      var file = new File([blob], "ETF板块轮动观点.png", {type: "image/png"});
+      if(navigator.canShare({files: [file]})) return navigator.share({files: [file], title: title, text: text}).then(function(){ return true; });
+    }catch(e){}
+  }
+  return navigator.share({title: title, text: text}).then(function(){ return true; });
+}
+function copyText(text, okMsg){
+  var ok = function(){ shareMsg(okMsg); };
+  var fallback = function(){
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); ok(); } catch(e){ shareMsg("复制失败，请手动复制文字摘要"); }
+    ta.remove();
+  };
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok).catch(fallback);
+  else fallback();
+}
+function togglePrintTheme(){
+  POSTER_THEME = POSTER_THEME === "dark" ? "print" : "dark";
+  document.getElementById("sharePrintMode").textContent = POSTER_THEME === "print" ? "切换深色版（分享）" : "切换打印版（白底）";
+  if(state.data) drawPoster(state.data);
+  shareMsg(POSTER_THEME === "print" ? "已切换为白底省墨打印版" : "已切换为深色分享版");
+}
+function printPoster(){
+  if(!state.data){ shareMsg("观点尚未加载完成，请稍候"); return; }
+  if(POSTER_THEME !== "print"){
+    POSTER_THEME = "print";
+    document.getElementById("sharePrintMode").textContent = "切换深色版（分享）";
+    drawPoster(state.data);
+  }
+  var cv = document.getElementById("posterCanvas");
+  var w = window.open("", "_blank");
+  if(!w){ shareMsg("浏览器拦截了打印窗口，请允许弹窗后重试，或保存海报图片后直接打印"); return; }
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>ETF板块轮动观点 · 打印长图</title>'
+    + '<style>@page{size:auto;margin:8mm}html,body{margin:0;padding:0;background:#fff}img{display:block;width:100%;height:auto}</style>'
+    + '</head><body><img alt="ETF板块轮动观点" src="' + cv.toDataURL("image/png") + '"></body></html>');
+  w.document.close(); w.focus();
+  setTimeout(function(){ try{ w.print(); }catch(e){} }, 400);
+  shareMsg("已打开打印版长图（白底省墨），可在打印对话框中选择分页或另存为 PDF");
+}
+function bindShare(){
+  document.getElementById("shareBtn").addEventListener("click", openShare);
+  document.getElementById("shareClose").addEventListener("click", closeShare);
+  document.getElementById("shareMask").addEventListener("click", function(e){ if(e.target === this) closeShare(); });
+  document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeShare(); });
+  document.getElementById("shareSave").addEventListener("click", savePoster);
+  document.getElementById("shareOffline").addEventListener("click", saveOffline);
+  document.getElementById("sharePrintMode").addEventListener("click", togglePrintTheme);
+  document.getElementById("sharePrint").addEventListener("click", printPoster);
+  document.getElementById("shareCopyText").addEventListener("click", function(){
+    copyText(shareSummary(state.data || {}), "轮动观点文字摘要已复制，可直接粘贴到微信/抖音等对话中");
+  });
+  document.getElementById("shareSystem").addEventListener("click", function(){
+    posterBlob().then(function(b){
+      return nativeShare(b).then(function(ok){
+        if(!ok) shareMsg("当前浏览器不支持系统分享，请使用「保存海报图片」或「下载离线观点」");
+      });
+    }).catch(function(){ shareMsg("分享调用失败，请改用保存海报或下载离线观点"); });
+  });
+  document.getElementById("shareWechat").addEventListener("click", function(){
+    if(navigator.share){
+      posterBlob().then(function(b){
+        return nativeShare(b).then(function(ok){ if(!ok) shareMsg("请保存海报或下载离线观点，在微信中发送给好友或发朋友圈"); });
+      }).catch(function(){ shareMsg("请保存海报或下载离线观点，在微信中发送给好友或发朋友圈"); });
+    } else {
+      shareMsg("电脑端请保存海报图片或下载离线观点，在微信中发送图片/文件，或粘贴文字摘要");
+    }
+  });
+  document.getElementById("shareDouyin").addEventListener("click", function(){
+    if(navigator.share){
+      posterBlob().then(function(b){
+        return nativeShare(b).then(function(ok){ if(!ok) savePoster(); });
+      }).catch(function(){ savePoster(); });
+    } else {
+      savePoster();
+      shareMsg("海报已保存：打开抖音 → 发布 → 选择该海报即可生成图文作品");
+    }
+  });
+}
+bindShare();
+document.querySelectorAll(".tab").forEach(function(t){
+  t.addEventListener("click", function(){ load(t.dataset.period); });
+});
+var q = new URLSearchParams(location.search).get("period");
+load(PERIOD_TEXT[q] ? q : "daily");
+if("serviceWorker" in navigator){ navigator.serviceWorker.register("/sw.js"); }
+</script>
+</body>
+</html>

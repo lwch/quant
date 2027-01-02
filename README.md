@@ -117,7 +117,7 @@ python3 web.py --port 9000
 - **ETF 走势对比**：白名单前两只标的按共同交易日归一化到 100 的双线对比与相对强弱副图。
 - **每月持仓**：每月最后一个交易日的持仓快照（100% 堆叠柱状图）。
 - **操作详情**：逐笔成交明细（日期、方向、成交价、前复权价、数量、金额、费用、卖出原因、持有天数、已实现盈亏），支持按标的筛选。
-- 基准对照开关、调仓点标注开关、微信推送配置卡片与每日定时推送卡片。
+- 基准对照开关、调仓点标注开关；微信推送与每日定时任务已统一集中在设置页 `/settings`。
 
 ### 区间报告 `/report`
 
@@ -173,7 +173,7 @@ python3 web.py --port 9000
 | 每日日报自动存档（`report`） | 18:20 | 生成自包含离线日报 HTML 保存至 `output/reports/ETF区间报告-日报-YYYY-MM-DD.html`；文件名中的日期为**报告数据所在交易日**（`as_of`），而非保存当天，无需配置推送通道 |
 
 - 后台线程随 Web 服务启动，不依赖外部 cron 或 WorkBuddy 自动化；三项任务独立开关、时间与执行历史，支持手动执行、归档下载与清理。
-- 配置保存在 `data/scheduler_config.json`（Docker 下位于 `/app/config/scheduler_config.json`，可用 `SCHEDULER_CONFIG_PATH` 覆盖）；默认值在 `scheduler.py` 的 `DEFAULT_CONFIG`，页面时间输入框默认值与之一致。
+- 配置保存在 `data/scheduler_config.json`（Docker 下位于 `/app/config/scheduler_config.json`，可用 `SCHEDULER_CONFIG_PATH` 覆盖）；默认值在 `quant/service/scheduler.py` 的 `DEFAULT_CONFIG`，页面时间输入框默认值与之一致。
 - 页面或接口可改时间、运行状态查询与手动执行：`GET/POST /api/scheduler`、`POST /api/scheduler/run`（`{"task":"signal"|"bull"|"report"}`）。
 - 已存档日报在设置页「定时任务」中列出，支持下载、并排对比、逐份删除与清空全部；列表按数据日期倒序、每页 12 份分页展示。`/api/report/archive` 支持 `?page=1&size=20` 服务端分页（不传参数返回全量并附带 `total/page/size/pages`）；清理接口：`DELETE /api/report/archive/<filename>`（单删）、`DELETE /api/report/archive`（清空）。
 
@@ -343,8 +343,14 @@ python3 cli.py sim --strategy cycle_rotation        # 生成模拟盘信号
 | GET | `/api/health` | 健康检查 |
 | GET | `/api/config` | 白名单、策略、参数与基准配置 |
 | GET | `/api/report?period=daily\|weekly\|monthly&refresh=1` | 区间报告数据（`refresh=1` 强制重抓行情） |
+| GET | `/api/report/archive?page=1&size=20` | 日报存档清单（支持分页，不传参数返回全量） |
+| POST | `/api/report/archive/run` | 手动生成并保存当天日报离线 HTML 存档 |
+| GET | `/api/report/archive/<filename>?inline=1` | 下载或内联查看指定存档（`inline=1` 供对比页 iframe 使用） |
+| DELETE | `/api/report/archive/<filename>`、`/api/report/archive` | 删除指定存档 / 清空全部存档 |
 | GET | `/api/bull-radar?threshold=0.03&refresh=0` | 牛市雷达扫描结果 |
 | GET | `/api/bull-radar/kline?code=515220&period=day\|week\|month\|quarter&bars=120` | 雷达标的 K 线（OHLCV、MA5/20/60/120/260、MACD、折算记录） |
+| GET | `/api/bull-radar/detail?code=515220` | 雷达标的当日涨跌与主力资金流详情 |
+| GET | `/api/bull-radar/table-stats` | 雷达观察池表格批量统计（当日涨跌与主力净流入） |
 | GET | `/api/kline?code=159915&start=2019-01-01&end=2025-12-31` | 前复权 K 线、均线、MACD、分红事件 |
 | POST | `/api/backtest` | 运行回测（结果含逐笔 `trades` 与 `monthly_holdings`） |
 | POST | `/api/sim` | 生成模拟盘信号 |
@@ -387,7 +393,8 @@ quant/                        # 仓库根目录即工作目录，web.py / cli.py
 │   │   ├── index.html        # 回测页
 │   │   ├── report.html       # 区间报告页（终端风格，适配手机）
 │   │   ├── bull.html         # 牛市雷达页
-│   │   └── settings.html     # 设置页（微信推送、定时任务与主题外观）
+│   │   ├── settings.html     # 设置页（微信推送、定时任务与主题外观）
+│   │   └── compare.html      # 日报对比页（多份同步滚动）
 │   ├── css/
 │   │   ├── header.css        # 公共顶部标题栏样式
 │   │   └── theme.css         # 公共主题外观样式

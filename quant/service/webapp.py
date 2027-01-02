@@ -1,7 +1,7 @@
 """
 web.py - 本地 Web 回测界面后端
 
-启动（在本文件所在目录执行）：
+启动（在仓库根目录执行）：
     python3 web.py            # 默认 http://127.0.0.1:9000
     python3 web.py --port 9000
 
@@ -23,7 +23,12 @@ web.py - 本地 Web 回测界面后端
     GET  /api/bull-radar/detail 牛市雷达详情（涨跌情况与主力资金流）
     GET  /api/bull-radar/table-stats 牛市雷达表格批量统计（当日涨跌与主力净流入）
     GET  /report           区间涨跌报告页面（日报/周报/月报）
+    GET  /compare          日报对比页面（多份存档同步滚动）
     GET  /settings         设置页面（微信推送、定时任务与主题外观）
+    GET  /api/report/archive            日报存档清单（支持 ?page=&size= 分页）
+    POST /api/report/archive/run        手动生成并保存当天日报离线 HTML
+    GET  /api/report/archive/<filename> 下载或内联查看存档（?inline=1）
+    DELETE /api/report/archive[/<filename>] 清空或删除指定存档
     GET  /header.css       公共顶部标题栏样式
     GET  /header.js        公共顶部标题栏与彩色图标
     GET  /theme.css        公共主题外观样式
